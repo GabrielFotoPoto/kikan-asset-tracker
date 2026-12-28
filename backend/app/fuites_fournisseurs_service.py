@@ -522,9 +522,6 @@ def lister_propositions(
     manquees, manquees_le, manquees_depuis = _entrees_manquees_actives(
         etat, maintenant, reg["bandeau_manquees_jours"]
     )
-    ignores = etat.get("ignores", 0)
-    if isinstance(ignores, bool) or not isinstance(ignores, int) or ignores < 0:
-        ignores = 0
     ignorees = etat.get("ignorees", 0)
     if isinstance(ignorees, bool) or not isinstance(ignorees, int) or ignorees < 0:
         ignorees = 0
@@ -538,9 +535,7 @@ def lister_propositions(
             "erreur": etat.get("erreur") if isinstance(etat.get("erreur"), str) else None,
             "derniere_erreur_le": _instant(etat, "derniere_erreur_le"),
             "alerte_panne": _alerte_panne(reg["active"], etat, maintenant, reg["alerte_heures"]),
-            "ignores": ignores,
             "ignorees": ignorees,
-            "trou_possible": manquees,
             "entrees_manquees": manquees,
             "entrees_manquees_detecte_le": manquees_le,
             "entrees_manquees_depuis": manquees_depuis,
@@ -926,49 +921,105 @@ def _enregistrer_resultat(
                 dernier_succes_precedent.isoformat() if dernier_succes_precedent is not None else None
             )
 
-        existants_ids = {
-            int(fid)
-            for fid in session.exec(select(FuiteFournisseurSuivi.id)).all()
-            if fid is not None
-        }
+        limite_creation = maintenant - timedelta(
+            days=min(
+                _lire_entier(session, "conservation_decision_jours"),
+                _lire_entier(session, "conservation_sans_decision_jours"),
+            )
+        )
+
+        # Ordre des verrous (rang 7) : fournisseurs concernes par id croissant (FOR KEY SHARE) AVANT les propositions
+        fids_concernes = sorted(
+            {int(corr.fournisseur_id) for _entree, corrs in paires_correspondances for corr in corrs}
+        )
+        if fids_concernes:
+            existants_ids = {
+                int(fid)
+                for fid in session.exec(
+                    select(FuiteFournisseurSuivi.id)
+                    .where(col(FuiteFournisseurSuivi.id).in_(fids_concernes))
+                    .order_by(FuiteFournisseurSuivi.id)
+                    .with_for_update(read=True, key_share=True)
+                ).all()
+                if fid is not None
+            }
+        else:
+            existants_ids = set()
+
+        empreintes_candidates: list[str] = []
+        vus_emp: set[str] = set()
+        for entree, corrs in paires_correspondances:
+            for corr in corrs:
+                emp = _empreinte_entree(entree, int(corr.fournisseur_id))
+                if emp not in vus_emp:
+                    vus_emp.add(emp)
+                    empreintes_candidates.append(emp)
+
+        existantes_par_empreinte: dict[str, FuiteProposition] = {}
+        if empreintes_candidates:
+            lignes_existantes = session.exec(
+                select(FuiteProposition)
+                .where(col(FuiteProposition.empreinte).in_(empreintes_candidates))
+                .order_by(FuiteProposition.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).all()
+            existantes_par_empreinte = {p.empreinte: p for p in lignes_existantes}
 
         creees = 0
         mises_a_jour = 0
+        reouvertes_ids: list[int] = []
+        nouvelles_empreintes: set[str] = set()
         for entree, corrs in paires_correspondances:
             niveau = entree.niveau if entree.niveau in MENTIONS_NIVEAU else "non_confirme"
             confirme = niveau in NIVEAUX_CONFIRMES
+            publie_le_utc = _utc_naive(entree.publie_le)
+            titre_propre = entree.titre[:300]
             for corr in corrs:
                 fid = int(corr.fournisseur_id)
                 empreinte = _empreinte_entree(entree, fid)
-                existante = session.exec(
-                    select(FuiteProposition)
-                    .where(FuiteProposition.empreinte == empreinte)
-                    .with_for_update()
-                    .execution_options(populate_existing=True)
-                ).first()
+                existante = existantes_par_empreinte.get(empreinte)
                 if existante is None:
+                    if empreinte in nouvelles_empreintes:
+                        continue
+                    if fid not in existants_ids:
+                        continue
+                    if publie_le_utc < limite_creation:
+                        continue
                     session.add(
                         FuiteProposition(
                             empreinte=empreinte,
-                            titre=entree.titre[:300],
+                            titre=titre_propre,
                             niveau=niveau,
                             confirme=confirme,
-                            publie_le=_utc_naive(entree.publie_le),
+                            publie_le=publie_le_utc,
                             lien=entree.lien,
                             fournisseur_touche=_formater_fournisseur_touche(corr),
-                            fournisseur_id=fid if fid in existants_ids else None,
+                            fournisseur_id=fid,
                             lu_le=maintenant,
                             statut=A_VALIDER,
                         )
                     )
+                    nouvelles_empreintes.add(empreinte)
                     creees += 1
                 elif existante.statut == A_VALIDER:
-                    if existante.niveau != niveau or existante.confirme != confirme or existante.titre != entree.titre[:300]:
+                    if existante.niveau != niveau or existante.confirme != confirme or existante.titre != titre_propre:
                         existante.niveau = niveau
                         existante.confirme = confirme
-                        existante.titre = entree.titre[:300]
+                        existante.titre = titre_propre
                         session.add(existante)
                         mises_a_jour += 1
+                elif existante.statut == ECARTE and not existante.confirme and confirme:
+                    existante.statut = A_VALIDER
+                    existante.niveau = niveau
+                    existante.confirme = True
+                    existante.titre = titre_propre
+                    existante.traite_le = None
+                    existante.traite_par_account_id = None
+                    session.add(existante)
+                    if existante.id is not None:
+                        reouvertes_ids.append(existante.id)
+                    mises_a_jour += 1
 
         ignorees_analyse = getattr(lecture, "ignorees", 0)
         if isinstance(ignorees_analyse, bool) or not isinstance(ignorees_analyse, int) or ignorees_analyse < 0:
@@ -977,12 +1028,21 @@ def _enregistrer_resultat(
         etat["erreur"] = None
         etat["dernier_succes"] = maintenant.isoformat()
         etat["ignorees"] = ignorees_analyse
-        etat["ignores"] = sans_correspondance + ignorees_analyse
+        etat.pop("ignores", None)
         etat.pop("liens_precedents", None)
         etat["liens_empreintes_precedents"] = sorted(
             {_empreinte_lien(e.lien) for e in lecture.entrees if e.lien}
         )[:fuites_flux.MAX_ENTREES_FLUX]
         _ecrire_etat(session, etat)
+        session.flush()
+        if reouvertes_ids:
+            audit_scelle(
+                session,
+                "systeme",
+                "fuites_proposition_reouverte",
+                target="fuites-fournisseurs/propositions",
+                detail=f"ids={','.join(str(i) for i in sorted(reouvertes_ids))}",
+            )
         session.commit()
         log.info(
             "Veille fuites fournisseurs : lecture ok (entrees=%d, creees=%d, maj=%d, ignorees=%d, trou=%s)",

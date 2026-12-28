@@ -246,7 +246,7 @@ def test_propositions_liste_filtres_bandeau_et_ecarter_retablir(session_memoire:
     appsettings.put(
         session_memoire,
         service.CLE_ETAT,
-        json.dumps({"trou_detecte_le": (NOW - timedelta(days=3)).isoformat(), "ignores": 12}),
+        json.dumps({"trou_detecte_le": (NOW - timedelta(days=3)).isoformat(), "ignorees": 12}),
     )
     session_memoire.commit()
 
@@ -254,7 +254,10 @@ def test_propositions_liste_filtres_bandeau_et_ecarter_retablir(session_memoire:
     assert vue["total"] == 2
     assert vue["compteurs"]["a_valider"] == 2
     assert vue["veille"]["entrees_manquees"] is True
-    assert vue["veille"]["ignores"] == 12
+    assert vue["veille"]["ignorees"] == 12
+    assert "trou_possible" not in vue["veille"]
+    assert "ignores" not in vue["veille"]
+    assert "activee_le" not in vue["veille"]
     # Plus recent en premier par defaut (p2 puis p1)
     assert [l["id"] for l in vue["lignes"]] == [p2.id, p1.id]
     assert vue["lignes"][0]["confirme"] is False
@@ -506,8 +509,12 @@ def test_partie_b_dedoublonnage_mise_a_jour_niveau_et_ne_rouvre_pas_decidee(sess
     assert props2[0].statut == "a_valider"
     assert props2[0].niveau == "confirmed"
     assert props2[0].confirme is True
-    # La 2e (ecarte) n'est PAS rouverte
-    assert props2[1].statut == "ecarte"
+    # La 2e (ecarte alors que non confirmee) repasse en a_valider une fois devenue confirmee
+    assert props2[1].statut == "a_valider"
+    assert props2[1].niveau == "confirmed"
+    assert props2[1].confirme is True
+    assert props2[1].traite_le is None
+    assert props2[1].traite_par_account_id is None
 
 
 def test_partie_b_lien_absent_dedoublonnage_titre_date(session_memoire: Session, monkeypatch):
@@ -582,9 +589,10 @@ def test_partie_b_trou_possible_et_ignorees_visibles_dans_etat_api(session_memoi
 
     assert service.lire_si_due(maintenant=NOW) is True
     vue = service.lister_propositions(session_memoire, maintenant=NOW)
-    assert vue["veille"]["trou_possible"] is True
     assert vue["veille"]["entrees_manquees"] is True
     assert vue["veille"]["ignorees"] == 3
+    assert "trou_possible" not in vue["veille"]
+    assert "ignores" not in vue["veille"]
 
 
 def test_partie_b_echec_lecture_garde_code_date_et_dernier_succes_et_logs_propres(
@@ -837,10 +845,303 @@ def test_precision_p1_p2_to_thread_et_empreintes_sha256_sans_url_en_clair(sessio
     assert len(etat.get("liens_empreintes_precedents", [])) == 100
     assert "liens_precedents" not in etat
 
-    # 2e lecture pleine sans chevauchement d'empreintes SHA-256 -> trou_possible=True
+    # 2e lecture pleine sans chevauchement d'empreintes SHA-256 -> entrees_manquees=True
     assert service.lire_si_due(maintenant=NOW + timedelta(hours=2)) is True
     vue = service.lister_propositions(session_memoire, maintenant=NOW + timedelta(hours=2))
-    assert vue["veille"]["trou_possible"] is True
+    assert vue["veille"]["entrees_manquees"] is True
+    assert "trou_possible" not in vue["veille"]
+
+
+# --- Retouches Helium-High-1 (H1..H5) ---
+
+def test_retouche_h1_proposition_purgee_ne_revient_pas_mais_existante_maj(session_memoire: Session, monkeypatch):
+    service.enregistrer_reglages(
+        session_memoire,
+        {
+            "active": True,
+            "intervalle_heures": 1,
+            "conservation_decision_jours": 30,
+            "conservation_sans_decision_jours": 90,
+        },
+        acteur="zz-test-it",
+    )
+    fourn = service.creer_fournisseur(session_memoire, nom="Ancien ZZ-TEST", alias=[], acteur="zz-test-it")
+    session_memoire.commit()
+
+    # Proposition deja existante mais publiee il y a 40 jours (doit quand meme etre mise a jour)
+    entree_existante = service.fuites_flux.EntreeFlux(
+        titre="Ancien ZZ-TEST - deja presente",
+        niveau="confirmed",
+        publie_le=NOW - timedelta(days=40),
+        lien="https://frenchbreaches.com/zz-test-h1-exist",
+    )
+    emp_exist = service._empreinte_entree(entree_existante, fourn["id"])
+    prop_exist = _creer_proposition(
+        session_memoire,
+        emp_exist,
+        titre="Ancien ZZ-TEST - deja presente",
+        niveau="credible",
+        confirme=False,
+        publie_le=NOW - timedelta(days=40),
+        lu_le=NOW - timedelta(days=10),
+        fournisseur_touche="Ancien ZZ-TEST",
+        lien="https://frenchbreaches.com/zz-test-h1-exist",
+        statut="a_valider",
+    )
+
+    entree_vieille_purgee = service.fuites_flux.EntreeFlux(
+        titre="Ancien ZZ-TEST - article trop vieux",
+        niveau="confirmed",
+        publie_le=NOW - timedelta(days=31),
+        lien="https://frenchbreaches.com/zz-test-h1-old",
+    )
+    entree_recente = service.fuites_flux.EntreeFlux(
+        titre="Ancien ZZ-TEST - article recent",
+        niveau="confirmed",
+        publie_le=NOW - timedelta(days=5),
+        lien="https://frenchbreaches.com/zz-test-h1-new",
+    )
+    lecture = service.fuites_flux.LectureFlux(
+        entrees=(entree_existante, entree_vieille_purgee, entree_recente),
+        tronque=False,
+        flux_plein=False,
+    )
+
+    async def _faux_telecharger(**_kwargs):
+        return b"<rss/>"
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+    monkeypatch.setattr(service.fuites_flux, "analyser_flux", lambda _o: lecture)
+
+    assert service.lire_si_due(maintenant=NOW) is True
+
+    props = session_memoire.exec(select(FuiteProposition).order_by(FuiteProposition.id)).all()
+    titres = {p.titre for p in props}
+    assert "Ancien ZZ-TEST - article trop vieux" not in titres
+    assert "Ancien ZZ-TEST - article recent" in titres
+    relue = session_memoire.get(FuiteProposition, prop_exist.id)
+    assert relue is not None
+    assert relue.niveau == "confirmed"
+    assert relue.confirme is True
+
+
+def test_retouche_h2_fournisseur_supprime_pendant_telechargement_aucune_proposition(session_memoire: Session, monkeypatch):
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    f_suppr = service.creer_fournisseur(session_memoire, nom="Supprime ZZ-TEST", alias=[], acteur="zz-test-it")
+    f_vivant = service.creer_fournisseur(session_memoire, nom="Vivant ZZ-TEST", alias=[], acteur="zz-test-it")
+    session_memoire.commit()
+
+    xml = _xml_rss(
+        "<item>"
+        "<title>Supprime ZZ-TEST - incident</title>"
+        "<category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-h2-suppr</link>"
+        "</item>"
+        "<item>"
+        "<title>Vivant ZZ-TEST - incident</title>"
+        "<category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 09:05:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-h2-vivant</link>"
+        "</item>"
+    )
+
+    async def _faux_telecharger(**_kwargs):
+        # Suppression du fournisseur entre _reserver_la_lecture et _enregistrer_resultat
+        service.supprimer_fournisseur(session_memoire, f_suppr["id"], acteur="zz-test-it")
+        session_memoire.commit()
+        return xml
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+
+    assert service.lire_si_due(maintenant=NOW) is True
+
+    props = session_memoire.exec(select(FuiteProposition)).all()
+    assert len(props) == 1
+    assert props[0].fournisseur_id == f_vivant["id"]
+    assert props[0].fournisseur_touche == "Vivant ZZ-TEST"
+    assert all(p.fournisseur_id is not None for p in props)
+
+
+def test_retouche_h3_ecartee_non_confirmee_rouverte_une_seule_fois_avec_audit_propre(session_memoire: Session, monkeypatch):
+    compte = _creer_compte(session_memoire)
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    service.creer_fournisseur(session_memoire, nom="FournisseurSensibleH3 ZZ-TEST", alias=[], acteur="zz-test-it")
+    session_memoire.commit()
+
+    xml_non_conf = _xml_rss(
+        "<item>"
+        "<title>TitreConfidentielH3 ZZ-TEST (via FournisseurSensibleH3 ZZ-TEST)</title>"
+        "<category>potential_provider</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-h3</link>"
+        "</item>"
+    )
+    xml_conf = _xml_rss(
+        "<item>"
+        "<title>TitreConfidentielH3 ZZ-TEST (via FournisseurSensibleH3 ZZ-TEST)</title>"
+        "<category>confirmed_provider</category>"
+        "<pubDate>Mon, 28 Dec 2026 08:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-h3</link>"
+        "</item>"
+    )
+    flux = [xml_non_conf, xml_conf, xml_conf]
+
+    async def _faux_telecharger(**_kwargs):
+        return flux.pop(0)
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+
+    # 1. Lecture initiale non confirmee -> ecartee
+    assert service.lire_si_due(maintenant=NOW) is True
+    prop = session_memoire.exec(select(FuiteProposition)).one()
+    service.ecarter_propositions(session_memoire, [prop.id], compte.id, acteur=compte.username, maintenant=NOW)
+    session_memoire.commit()
+
+    # 2. Devient confirmed_provider -> rouverte une seule fois avec trace audit systeme sans titre ni fournisseur
+    assert service.lire_si_due(maintenant=NOW + timedelta(hours=2)) is True
+    prop_relue = session_memoire.get(FuiteProposition, prop.id)
+    assert prop_relue.statut == "a_valider"
+    assert prop_relue.niveau == "confirmed_provider"
+    assert prop_relue.confirme is True
+    assert prop_relue.traite_le is None
+    assert prop_relue.traite_par_account_id is None
+
+    traces = session_memoire.exec(
+        select(AuditLog).where(AuditLog.actor == "systeme", AuditLog.action == "fuites_proposition_reouverte")
+    ).all()
+    assert len(traces) == 1
+    assert "TitreConfidentielH3" not in (traces[0].detail or "")
+    assert "FournisseurSensibleH3" not in (traces[0].detail or "")
+    assert "TitreConfidentielH3" not in (traces[0].target or "")
+    assert "FournisseurSensibleH3" not in (traces[0].target or "")
+
+    # 3. Ecartee a nouveau alors qu'elle est deja confirmee -> ne bouge plus jamais
+    service.ecarter_propositions(
+        session_memoire, [prop.id], compte.id, acteur=compte.username, maintenant=NOW + timedelta(hours=3)
+    )
+    session_memoire.commit()
+    assert service.lire_si_due(maintenant=NOW + timedelta(hours=5)) is True
+    prop_fin = session_memoire.get(FuiteProposition, prop.id)
+    assert prop_fin.statut == "ecarte"
+    assert prop_fin.traite_le == NOW + timedelta(hours=3)
+    assert prop_fin.traite_par_account_id == compte.id
+
+
+def test_retouche_h5_source_desactivee_pendant_telechargement_rien_ecrit(session_memoire: Session, monkeypatch):
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    service.creer_fournisseur(session_memoire, nom="DesactiveH5 ZZ-TEST", alias=[], acteur="zz-test-it")
+    session_memoire.commit()
+
+    xml = _xml_rss(
+        "<item>"
+        "<title>DesactiveH5 ZZ-TEST - fuite</title>"
+        "<category>confirmed</category>"
+        "<pubDate>Mon, 28 Dec 2026 09:00:00 +0000</pubDate>"
+        "<link>https://frenchbreaches.com/zz-test-h5-off</link>"
+        "</item>"
+    )
+
+    async def _faux_telecharger(**_kwargs):
+        # Desactivation pendant le telechargement
+        service.enregistrer_reglages(session_memoire, {"active": False}, acteur="zz-test-it")
+        session_memoire.commit()
+        return xml
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+
+    assert service.lire_si_due(maintenant=NOW) is False
+    assert session_memoire.exec(select(FuiteProposition)).all() == []
+    vue = service.lister_propositions(session_memoire, maintenant=NOW)
+    assert vue["veille"]["derniere_lecture"] is None
+
+
+def test_retouche_h5_proposition_decidee_confirmee_ou_ticket_cree_jamais_rouverte(session_memoire: Session, monkeypatch):
+    compte = _creer_compte(session_memoire)
+    service.enregistrer_reglages(session_memoire, {"active": True, "intervalle_heures": 1}, acteur="zz-test-it")
+    fourn = service.creer_fournisseur(session_memoire, nom="FigeeH5 ZZ-TEST", alias=[], acteur="zz-test-it")
+    session_memoire.commit()
+
+    e_ec = service.fuites_flux.EntreeFlux(
+        titre="FigeeH5 ZZ-TEST - deja confirmee ecartee",
+        niveau="confirmed",
+        publie_le=NOW - timedelta(hours=1),
+        lien="https://frenchbreaches.com/zz-test-h5-ec",
+    )
+    e_tk = service.fuites_flux.EntreeFlux(
+        titre="FigeeH5 ZZ-TEST - ticket cree",
+        niveau="confirmed",
+        publie_le=NOW - timedelta(hours=1),
+        lien="https://frenchbreaches.com/zz-test-h5-tk",
+    )
+    p_ec = _creer_proposition(
+        session_memoire,
+        service._empreinte_entree(e_ec, fourn["id"]),
+        titre="FigeeH5 ZZ-TEST - deja confirmee ecartee",
+        niveau="confirmed",
+        confirme=True,
+        publie_le=NOW - timedelta(hours=1),
+        lu_le=NOW - timedelta(hours=1),
+        fournisseur_touche="FigeeH5 ZZ-TEST",
+        lien=e_ec.lien,
+        statut="ecarte",
+        traite_le=NOW - timedelta(minutes=30),
+    )
+    p_ec.traite_par_account_id = compte.id
+    p_tk = _creer_proposition(
+        session_memoire,
+        service._empreinte_entree(e_tk, fourn["id"]),
+        titre="FigeeH5 ZZ-TEST - ticket cree",
+        niveau="credible",
+        confirme=False,
+        publie_le=NOW - timedelta(hours=1),
+        lu_le=NOW - timedelta(hours=1),
+        fournisseur_touche="FigeeH5 ZZ-TEST",
+        lien=e_tk.lien,
+        statut="ticket_cree",
+        traite_le=NOW - timedelta(minutes=20),
+    )
+    p_tk.traite_par_account_id = compte.id
+    session_memoire.add(p_ec)
+    session_memoire.add(p_tk)
+    session_memoire.commit()
+
+    lecture = service.fuites_flux.LectureFlux(entrees=(e_ec, e_tk), tronque=False, flux_plein=False)
+
+    async def _faux_telecharger(**_kwargs):
+        return b"<rss/>"
+
+    monkeypatch.setattr(service, "verrou_unique", _faux_verrou_libre)
+    monkeypatch.setattr(service, "_ouvrir_session", lambda: session_memoire)
+    monkeypatch.setattr(service, "_fermer_session", lambda _s: None)
+    monkeypatch.setattr(service.fuites_flux, "telecharger_flux_async", _faux_telecharger)
+    monkeypatch.setattr(service.fuites_flux, "analyser_flux", lambda _o: lecture)
+
+    assert service.lire_si_due(maintenant=NOW) is True
+
+    relue_ec = session_memoire.get(FuiteProposition, p_ec.id)
+    relue_tk = session_memoire.get(FuiteProposition, p_tk.id)
+    assert relue_ec.statut == "ecarte"
+    assert relue_ec.traite_le == NOW - timedelta(minutes=30)
+    assert relue_ec.traite_par_account_id == compte.id
+    assert relue_tk.statut == "ticket_cree"
+    assert relue_tk.niveau == "credible"
+    assert relue_tk.confirme is False
+    assert relue_tk.traite_le == NOW - timedelta(minutes=20)
+    assert relue_tk.traite_par_account_id == compte.id
+
 
 
 
