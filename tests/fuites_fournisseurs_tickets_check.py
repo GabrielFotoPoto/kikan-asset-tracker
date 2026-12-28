@@ -194,14 +194,28 @@ def main():
                 statut="ecarte",
                 traite_le=now,
             )
+            prop_second = FuiteProposition(
+                empreinte="zz-test-fb3-second",
+                titre="FournisseurSecond ZZ-TEST",
+                niveau="confirmed",
+                confirme=True,
+                publie_le=now,
+                lu_le=now,
+                fournisseur_touche="FournisseurSecond ZZ-TEST",
+                lien="https://frenchbreaches.com/zz-test-fb3-second",
+                statut="a_valider",
+            )
             session.add(prop_conc)
             session.add(prop_ecart)
+            session.add(prop_second)
             session.commit()
             session.refresh(prop_conc)
             session.refresh(prop_ecart)
+            session.refresh(prop_second)
             prop_conc_id = prop_conc.id
             prop_ecart_id = prop_ecart.id
-            crees_props.extend([prop_conc_id, prop_ecart_id])
+            prop_second_id = prop_second.id
+            crees_props.extend([prop_conc_id, prop_ecart_id, prop_second_id])
 
             ticket_normal = tickets_svc.creer_ticket(
                 session, it1, nature_code="autre", titre="Ticket sans checklist ZZ-TEST"
@@ -261,6 +275,14 @@ def main():
 
         st_404, _ = call("POST", "/fuites-fournisseurs/propositions/999999/ticket", corps_ok, cookie=ck_it)
         show("POST proposition inconnue -> 404", st_404 == 404, f"status={st_404}")
+
+        st_titre_vide, _ = call(
+            "POST",
+            f"/fuites-fournisseurs/propositions/{prop_second_id}/ticket",
+            {"titre": " \n\t ", "entite_id": None, "criticite": "moyenne"},
+            cookie=ck_it,
+        )
+        show("POST titre vide apres nettoyage -> 422", st_titre_vide == 422, f"status={st_titre_vide}")
 
         # 2. Double clic simultane sur PostgreSQL -> 1 seul ticket, 201 + 200
         barriere = threading.Barrier(2)
@@ -368,6 +390,69 @@ def main():
                 ).all()
             )
             show("PUT idempotent n'ajoute pas de trace d'audit", nb_aud == 1, f"nb={nb_aud}")
+
+        # 6b. Second ticket avec titre normalise, action d'un autre ticket -> 404, ticket clos/annule -> 409, anonymise -> 409
+        st_t2, b_t2 = call(
+            "POST",
+            f"/fuites-fournisseurs/propositions/{prop_second_id}/ticket",
+            {"titre": "  Alerte\n\t  fournisseur   ZZ-TEST  ", "entite_id": None, "criticite": "moyenne"},
+            cookie=ck_it,
+        )
+        show("POST titre avec retours a la ligne et espaces -> 201", st_t2 == 201, f"status={st_t2}")
+        tid2 = b_t2["ticket_id"]
+        crees_tickets.append(tid2)
+        with Session(engine) as session:
+            t2_db = session.get(Ticket, tid2)
+            show(
+                "titre normalise en base (espaces et retours a la ligne reduits)",
+                t2_db is not None and t2_db.titre == "Alerte fournisseur ZZ-TEST",
+                f"titre={getattr(t2_db, 'titre', None)!r}",
+            )
+
+        st_act2, body_act2 = call("GET", f"/fuites-fournisseurs/tickets/{tid2}/actions", cookie=ck_it)
+        aid2 = body_act2["actions"][0]["id"]
+        st_cross, _ = call("PUT", f"/fuites-fournisseurs/tickets/{tid}/actions/{aid2}", {"fait": True}, cookie=ck_it)
+        st_act2_verif, body_act2_verif = call("GET", f"/fuites-fournisseurs/tickets/{tid2}/actions", cookie=ck_it)
+        show(
+            "PUT action d'un autre ticket -> 404 et action inchangee",
+            st_cross == 404 and st_act2_verif == 200 and body_act2_verif["actions"][0]["fait"] is False,
+            f"status={st_cross} fait={body_act2_verif['actions'][0]['fait']}",
+        )
+
+        msg_clos = "Un ticket ferm\u00e9 ou annul\u00e9 ne peut plus \u00eatre modifi\u00e9"
+        for statut_final in ("ferme", "annule"):
+            with Session(engine) as session:
+                t2_db = session.get(Ticket, tid2)
+                t2_db.statut = statut_final
+                session.add(t2_db)
+                session.commit()
+            st_get_fin, b_get_fin = call("GET", f"/fuites-fournisseurs/tickets/{tid2}/actions", cookie=ck_it)
+            st_put_fin, b_put_fin = call(
+                "PUT", f"/fuites-fournisseurs/tickets/{tid2}/actions/{aid2}", {"fait": True}, cookie=ck_it
+            )
+            detail_fin = b_put_fin.get("detail") if isinstance(b_put_fin, dict) else b_put_fin
+            show(
+                f"ticket {statut_final} : GET -> 200, PUT -> 409 meme message que modifier_ticket",
+                st_get_fin == 200 and len(b_get_fin["actions"]) == 5 and st_put_fin == 409 and detail_fin == msg_clos,
+                f"get={st_get_fin} put={st_put_fin} detail={detail_fin!r}",
+            )
+
+        with Session(engine) as session:
+            t2_db = session.get(Ticket, tid2)
+            tickets_svc.anonymiser_ticket(session, t2_db, now=utcnow())
+            session.commit()
+        st_anon_post, b_anon_post = call(
+            "POST",
+            f"/fuites-fournisseurs/propositions/{prop_second_id}/ticket",
+            {"titre": "Second clic anon ZZ-TEST", "entite_id": None, "criticite": "moyenne"},
+            cookie=ck_it,
+        )
+        detail_anon = b_anon_post.get("detail") if isinstance(b_anon_post, dict) else b_anon_post
+        show(
+            "second POST sur ticket anonymise -> 409 meme message",
+            st_anon_post == 409 and detail_anon == "Le ticket associ\u00e9 \u00e0 cette proposition n'existe plus",
+            f"status={st_anon_post} detail={detail_anon!r}",
+        )
 
         # 7. Suppression du compte it2 -> ON DELETE SET NULL sur fait_par_account_id
         with Session(engine) as session:

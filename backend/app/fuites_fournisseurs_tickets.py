@@ -37,6 +37,7 @@ from sqlmodel import Session, select
 
 from . import tickets as tickets_svc
 from .audit import audit_scelle
+from .fuites_fournisseurs_service import MENTIONS_NIVEAU, NIVEAUX_CONFIRMES
 from .models import Account, Entite, FuiteProposition, FuiteTicketAction, Ticket, TicketNature, utcnow
 
 CODES_ACTIONS_FUITE: tuple[str, ...] = (
@@ -47,20 +48,11 @@ CODES_ACTIONS_FUITE: tuple[str, ...] = (
     "saisir_dpo",
 )
 
-_NIVEAUX_CONFIRMES = frozenset({"confirmed", "confirmed_provider"})
-_MENTIONS_NIVEAU: dict[str, str] = {
-    "confirmed": "Confirmée",
-    "confirmed_provider": "Prestataire confirmé",
-    "credible": "Revendication, non confirmée (crédible)",
-    "potential_provider": "Revendication, non confirmée (prestataire potentiel)",
-    "non_confirme": "Revendication, non confirmée",
-}
-
 
 def _mention_niveau(niveau: str, confirme: bool) -> str:
-    if niveau in _MENTIONS_NIVEAU:
-        return _MENTIONS_NIVEAU[niveau]
-    return _MENTIONS_NIVEAU["confirmed"] if confirme else _MENTIONS_NIVEAU["non_confirme"]
+    if niveau in MENTIONS_NIVEAU:
+        return MENTIONS_NIVEAU[niveau]
+    return MENTIONS_NIVEAU["confirmed"] if confirme else MENTIONS_NIVEAU["non_confirme"]
 
 
 def _nature_par_defaut(session: Session) -> TicketNature:
@@ -98,18 +90,10 @@ def _valider_entite_active(session: Session, entite_id: int | None) -> int | Non
     return ent.id
 
 
-def _construire_titre_et_description(
-    prop: FuiteProposition,
-    *,
-    titre_saisi: str | None = None,
-    criticite_saisie: str | None = None,
-) -> tuple[str, str, str]:
-    """Construit titre (<= 200 car.), description sobre (gardant toujours le titre d'origine, sans texte d'article) et criticite."""
-    est_confirme = bool(prop.confirme and prop.niveau in _NIVEAUX_CONFIRMES)
+def _construire_description(prop: FuiteProposition) -> str:
+    """Construit la description sobre (gardant toujours le titre d'origine, sans texte d'article)."""
+    est_confirme = bool(prop.confirme and prop.niveau in NIVEAUX_CONFIRMES)
     mention = _mention_niveau(prop.niveau, est_confirme)
-    prefixe = "Fuite fournisseur - " if est_confirme else "Revendication, non confirmée - "
-    titre = titre_saisi if titre_saisi is not None else f"{prefixe}{prop.titre}"[:200]
-    criticite = criticite_saisie if criticite_saisie is not None else ("haute" if est_confirme else "moyenne")
     date_pub = prop.publie_le.strftime("%d/%m/%Y") if prop.publie_le else ""
     lignes = [
         "Source : FrenchBreaches",
@@ -119,7 +103,7 @@ def _construire_titre_et_description(
         f"Fournisseur touché : {prop.fournisseur_touche}",
         f"Lien source : {prop.lien or 'Non disponible'}",
     ]
-    return titre, "\n".join(lignes), criticite
+    return "\n".join(lignes)
 
 
 def _action_out(action: FuiteTicketAction, accounts_map: dict[int, Account]) -> dict:
@@ -145,9 +129,9 @@ def creer_ticket_depuis_proposition(
     proposition_id: int,
     account: Account,
     *,
-    titre: str | None = None,
+    titre: str,
+    criticite: str,
     entite_id: int | None = None,
-    criticite: str | None = None,
     ip: str | None = None,
 ) -> tuple[Ticket, bool]:
     """Cree un ticket de securite (signale) avec les 5 actions a cocher depuis une proposition.
@@ -172,18 +156,18 @@ def creer_ticket_depuis_proposition(
         if prop.ticket_id is None:
             raise HTTPException(409, "Le ticket associé à cette proposition n'existe plus")
         existant = session.get(Ticket, prop.ticket_id)
-        if existant is None:
+        if existant is None or existant.anonymise_le is not None:
             raise HTTPException(409, "Le ticket associé à cette proposition n'existe plus")
         return existant, True
 
     if prop.statut != "a_valider":
         raise HTTPException(409, "Impossible de créer un ticket pour une proposition écartée")
 
+    titre_ticket = " ".join(titre.split())
+
     entite_valide = _valider_entite_active(session, entite_id)
     nature = _nature_par_defaut(session)
-    titre_ticket, description, criticite_ticket = _construire_titre_et_description(
-        prop, titre_saisi=titre, criticite_saisie=criticite
-    )
+    description = _construire_description(prop)
 
     ticket = tickets_svc.creer_ticket(
         session,
@@ -191,7 +175,7 @@ def creer_ticket_depuis_proposition(
         nature_code=nature.code,
         titre=titre_ticket,
         description=description,
-        criticite=criticite_ticket,
+        criticite=criticite,
         user_id=None,
         asset_id=None,
         assignment_id=None,
@@ -275,6 +259,8 @@ def mettre_a_jour_action(
     ).first()
     if ticket is None:
         raise HTTPException(404, "Ticket introuvable")
+    if ticket.statut in tickets_svc.STATUTS_FINAUX:
+        raise HTTPException(409, "Un ticket fermé ou annulé ne peut plus être modifié")
 
     action = session.exec(
         select(FuiteTicketAction)

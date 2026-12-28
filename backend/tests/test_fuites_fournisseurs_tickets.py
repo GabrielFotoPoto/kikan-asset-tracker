@@ -275,6 +275,99 @@ def test_validation_corps_post_ticket_extra_forbid_et_criticites():
         fuites_router.TicketPropositionIn(titre="Incident ZZ-TEST", entite_id=None, criticite="moyenne", champ_inconnu=1)
 
 
+def test_validation_titre_espaces_retours_ligne_et_vide_422():
+    obj = fuites_router.TicketPropositionIn(
+        titre="  Alerte\n\t  fournisseur   ZZ-TEST  ", entite_id=None, criticite="moyenne"
+    )
+    assert obj.titre == "Alerte fournisseur ZZ-TEST"
+
+    with pytest.raises(ValidationError):
+        fuites_router.TicketPropositionIn(titre=" \n\t ", entite_id=None, criticite="moyenne")
+
+
+def test_second_appel_post_ticket_anonymise_409(session_memoire: Session):
+    it = _creer_compte(session_memoire, "zz-test-it-anon-409")
+    prop = _creer_proposition(session_memoire, empreinte="emp-zz-anon-409")
+    ticket, _ = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop.id, it, titre="Ticket anon ZZ-TEST", entite_id=None, criticite="haute"
+    )
+    session_memoire.commit()
+
+    assert tickets_svc.anonymiser_ticket(session_memoire, ticket, now=NOW) is True
+    session_memoire.commit()
+
+    with pytest.raises(HTTPException) as exc:
+        ticket_service.creer_ticket_depuis_proposition(
+            session_memoire, prop.id, it, titre="Second clic ZZ-TEST", entite_id=None, criticite="moyenne"
+        )
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "Le ticket associ\u00e9 \u00e0 cette proposition n'existe plus"
+
+
+def test_put_action_dun_autre_ticket_404_et_inchangee(session_memoire: Session):
+    it = _creer_compte(session_memoire, "zz-test-it-cross")
+    prop1 = _creer_proposition(session_memoire, empreinte="emp-zz-cross-1")
+    prop2 = _creer_proposition(session_memoire, empreinte="emp-zz-cross-2")
+    t1, _ = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop1.id, it, titre="Ticket 1 ZZ-TEST", entite_id=None, criticite="moyenne"
+    )
+    t2, _ = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop2.id, it, titre="Ticket 2 ZZ-TEST", entite_id=None, criticite="moyenne"
+    )
+    session_memoire.commit()
+
+    actions_t2 = ticket_service.lister_actions_ticket(session_memoire, t2.id)
+    a2_id = actions_t2[0]["id"]
+
+    with pytest.raises(HTTPException) as exc:
+        ticket_service.mettre_a_jour_action(session_memoire, t1.id, a2_id, True, it)
+    assert exc.value.status_code == 404
+    session_memoire.rollback()
+
+    actions_t2_apres = ticket_service.lister_actions_ticket(session_memoire, t2.id)
+    assert actions_t2_apres[0]["fait"] is False
+    assert actions_t2_apres[0]["fait_le"] is None
+    assert actions_t2_apres[0]["fait_par"] is None
+
+
+def test_put_action_ticket_clos_ou_annule_refuse_409_et_get_autorise(session_memoire: Session):
+    it = _creer_compte(session_memoire, "zz-test-it-clos")
+    msg_attendu = "Un ticket ferm\u00e9 ou annul\u00e9 ne peut plus \u00eatre modifi\u00e9"
+
+    for idx, statut_final in enumerate(("ferme", "annule"), start=1):
+        prop = _creer_proposition(session_memoire, empreinte=f"emp-zz-clos-{idx}")
+        ticket, _ = ticket_service.creer_ticket_depuis_proposition(
+            session_memoire, prop.id, it, titre=f"Ticket {statut_final} ZZ-TEST", entite_id=None, criticite="moyenne"
+        )
+        session_memoire.commit()
+
+        actions = ticket_service.lister_actions_ticket(session_memoire, ticket.id)
+        a0_id = actions[0]["id"]
+        a1_id = actions[1]["id"]
+        ticket_service.mettre_a_jour_action(session_memoire, ticket.id, a0_id, True, it)
+        ticket.statut = statut_final
+        session_memoire.add(ticket)
+        session_memoire.commit()
+
+        # GET reste autorise sur un ticket clos ou annule
+        actions_apres = ticket_service.lister_actions_ticket(session_memoire, ticket.id)
+        assert len(actions_apres) == 5
+        assert actions_apres[0]["fait"] is True
+        assert actions_apres[1]["fait"] is False
+
+        # Cocher ou decocher -> 409 avec le meme message que tickets.modifier_ticket
+        for action_id, nouvelle_val in ((a1_id, True), (a0_id, False)):
+            with pytest.raises(HTTPException) as exc:
+                ticket_service.mettre_a_jour_action(session_memoire, ticket.id, action_id, nouvelle_val, it)
+            assert exc.value.status_code == 409
+            assert exc.value.detail == msg_attendu
+            session_memoire.rollback()
+
+        actions_verif = ticket_service.lister_actions_ticket(session_memoire, ticket.id)
+        assert actions_verif[0]["fait"] is True
+        assert actions_verif[1]["fait"] is False
+
+
 def test_creer_ticket_idempotent_second_appel_ignore_le_corps_sans_doublon_ni_audit(session_memoire: Session):
     it = _creer_compte(session_memoire, "zz-test-it-idem")
     prop = _creer_proposition(session_memoire, empreinte="emp-zz-idem")
@@ -307,11 +400,15 @@ def test_creer_ticket_proposition_ecartee_409_et_inconnue_404(session_memoire: S
     prop = _creer_proposition(session_memoire, empreinte="emp-zz-ecart", statut="ecarte", traite_le=NOW)
 
     with pytest.raises(HTTPException) as exc409:
-        ticket_service.creer_ticket_depuis_proposition(session_memoire, prop.id, it)
+        ticket_service.creer_ticket_depuis_proposition(
+            session_memoire, prop.id, it, titre="Test ecarte ZZ-TEST", criticite="moyenne"
+        )
     assert exc409.value.status_code == 409
 
     with pytest.raises(HTTPException) as exc404:
-        ticket_service.creer_ticket_depuis_proposition(session_memoire, 999999, it)
+        ticket_service.creer_ticket_depuis_proposition(
+            session_memoire, 999999, it, titre="Test inconnu ZZ-TEST", criticite="moyenne"
+        )
     assert exc404.value.status_code == 404
 
 
@@ -326,7 +423,9 @@ def test_audit_meme_transaction_sans_titre_ni_nom_et_rollback_si_journal_occupe(
         fournisseur_touche="SecretFournisseurZZ-TEST",
     )
 
-    ticket, _ = ticket_service.creer_ticket_depuis_proposition(session_memoire, prop.id, it, ip="10.0.0.1")
+    ticket, _ = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop.id, it, titre="Audit ZZ-TEST", criticite="moyenne", ip="10.0.0.1"
+    )
     session_memoire.commit()
 
     logs = session_memoire.exec(select(AuditLog).where(AuditLog.action == "fuites_proposition_ticket_cree")).all()
@@ -344,7 +443,9 @@ def test_audit_meme_transaction_sans_titre_ni_nom_et_rollback_si_journal_occupe(
 
     monkeypatch.setattr(ticket_service, "audit_scelle", _boom)
     with pytest.raises(JournalOccupe):
-        ticket_service.creer_ticket_depuis_proposition(session_memoire, prop2.id, it)
+        ticket_service.creer_ticket_depuis_proposition(
+            session_memoire, prop2.id, it, titre="Audit rollback ZZ-TEST", criticite="moyenne"
+        )
     session_memoire.rollback()
     session_memoire.refresh(prop2)
     assert prop2.statut == "a_valider"
@@ -356,7 +457,9 @@ def test_audit_meme_transaction_sans_titre_ni_nom_et_rollback_si_journal_occupe(
 def test_put_action_cocher_decocher_et_idempotence_sans_audit(session_memoire: Session):
     it = _creer_compte(session_memoire, "zz-test-it-act", nom_affiche="Operateur ZZ-TEST")
     prop = _creer_proposition(session_memoire, empreinte="emp-zz-act")
-    ticket, _ = ticket_service.creer_ticket_depuis_proposition(session_memoire, prop.id, it)
+    ticket, _ = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop.id, it, titre="Actions ZZ-TEST", criticite="moyenne"
+    )
     session_memoire.commit()
 
     actions = ticket_service.lister_actions_ticket(session_memoire, ticket.id)
@@ -409,7 +512,9 @@ def test_anonymisation_ticket_et_suppression_compte_sur_fait_par(session_memoire
     it1 = _creer_compte(session_memoire, "zz-test-it-del", nom_affiche="Compte Supprime ZZ-TEST")
     it2 = _creer_compte(session_memoire, "zz-test-it-anon", nom_affiche="Compte Anon ZZ-TEST")
     prop = _creer_proposition(session_memoire, empreinte="emp-zz-rgpd")
-    ticket, _ = ticket_service.creer_ticket_depuis_proposition(session_memoire, prop.id, it1)
+    ticket, _ = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop.id, it1, titre="RGPD ZZ-TEST", criticite="moyenne"
+    )
     session_memoire.commit()
 
     actions = ticket_service.lister_actions_ticket(session_memoire, ticket.id)
@@ -443,7 +548,9 @@ def test_anonymisation_ticket_et_suppression_compte_sur_fait_par(session_memoire
 def test_suppression_ticket_cascade_actions(session_memoire: Session):
     it = _creer_compte(session_memoire, "zz-test-it-casc")
     prop = _creer_proposition(session_memoire, empreinte="emp-zz-casc")
-    ticket, _ = ticket_service.creer_ticket_depuis_proposition(session_memoire, prop.id, it)
+    ticket, _ = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop.id, it, titre="Cascade ZZ-TEST", criticite="moyenne"
+    )
     session_memoire.commit()
     tid = ticket.id
 
@@ -456,7 +563,9 @@ def test_suppression_ticket_cascade_actions(session_memoire: Session):
 def test_purge_proposition_laisse_ticket_et_actions_intacts(session_memoire: Session):
     it = _creer_compte(session_memoire, "zz-test-it-purge")
     prop = _creer_proposition(session_memoire, empreinte="emp-zz-purge", publie_le=NOW - timedelta(days=120))
-    ticket, _ = ticket_service.creer_ticket_depuis_proposition(session_memoire, prop.id, it)
+    ticket, _ = ticket_service.creer_ticket_depuis_proposition(
+        session_memoire, prop.id, it, titre="Purge ZZ-TEST", criticite="moyenne"
+    )
     session_memoire.commit()
 
     prop_id = prop.id

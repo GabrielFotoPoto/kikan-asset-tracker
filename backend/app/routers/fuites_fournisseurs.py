@@ -22,7 +22,7 @@ Reservees au role informatique : tout autre role recoit un 404 uniforme avant to
 from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 from sqlmodel import Session
 
 from .. import fuites_fournisseurs_service as service
@@ -154,6 +154,14 @@ class TicketPropositionIn(BaseModel):
     titre: str = Field(min_length=1, max_length=200)
     entite_id: Optional[IdPositif] = None
     criticite: Literal["faible", "moyenne", "haute", "critique"]
+
+    @field_validator("titre")
+    @classmethod
+    def _normaliser_titre(cls, v: str) -> str:
+        propre = " ".join(v.split())
+        if not propre:
+            raise ValueError("Le titre ne peut pas être vide")
+        return propre
 
 
 class TicketPropositionOut(BaseModel):
