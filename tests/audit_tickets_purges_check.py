@@ -182,6 +182,17 @@ def file_depuis(depuis, *, action=None, cible=None):
 
 
 @contextlib.contextmanager
+def planificateur_en_pause():
+    """Tient le verrou consultatif de `reminders.single_runner` pour empecher la boucle de fond de l'API d'intervenir."""
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as verrou:
+        verrou.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
+        try:
+            yield verrou
+        finally:
+            verrou.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
+
+
+@contextlib.contextmanager
 def journal_bloque():
     with engine.connect() as verrou:
         verrou.execute(text("SELECT pg_advisory_lock(:c)"), {"c": VERROU_CHAINE})
@@ -1022,49 +1033,58 @@ def main():
         # ------------------------------------------------------------------
         print("== Critere 7 : tache periodique journal bloque ==")
         il_y_a_2_ans = utcnow() - timedelta(days=730)
-        with Session(engine) as s:
-            src = VmSource(nom=f"ZZ-S4-VM-{X}", genre="fichier")
-            s.add(src)
-            s.flush()
-            crees_vm_sources.append(src.id)
-            vm = MachineVirtuelle(source_id=src.id, id_externe=f"zz-vm-{X}", nom=f"ZZ VM {X}",
-                                  cree_le=il_y_a_2_ans, vue_le=il_y_a_2_ans, disparue_le=il_y_a_2_ans)
-            s.add(vm)
-            pd = PosteDemande(libelle_propose=f"ZZ Poste S4 {X}", statut="refusee",
-                              cree_le=il_y_a_2_ans, traite_le=il_y_a_2_ans)
-            s.add(pd)
-            s.commit()
-            vm_id, pd_id = vm.id, pd.id
-            crees_postes_demandes.append(pd_id)
-
-        # Remplacer purge.purger_chartes_orphelines le temps du tick pour prouver que la suite du cycle s'execute (compatible S5)
-        appels_chartes = []
-        orig_purger_chartes = purge.purger_chartes_orphelines
-
-        def spy_purger_chartes(session, *args, **kwargs):
-            appels_chartes.append(True)
-            return 0
-
         calme()
-        depuis = dernier(AuditLog)
-        purge.purger_chartes_orphelines = spy_purger_chartes
-        try:
-            with journal_bloque():
+        with planificateur_en_pause() as verrou_planif:
+            with Session(engine) as s:
+                src = VmSource(nom=f"ZZ-S4-VM-{X}", genre="fichier")
+                s.add(src)
+                s.flush()
+                crees_vm_sources.append(src.id)
+                vm = MachineVirtuelle(source_id=src.id, id_externe=f"zz-vm-{X}", nom=f"ZZ VM {X}",
+                                      cree_le=il_y_a_2_ans, vue_le=il_y_a_2_ans, disparue_le=il_y_a_2_ans)
+                s.add(vm)
+                pd = PosteDemande(libelle_propose=f"ZZ Poste S4 {X}", statut="refusee",
+                                  cree_le=il_y_a_2_ans, traite_le=il_y_a_2_ans)
+                s.add(pd)
+                s.commit()
+                vm_id, pd_id = vm.id, pd.id
+                crees_postes_demandes.append(pd_id)
+
+            # Remplacer purge.purger_chartes_orphelines le temps du tick pour prouver que la suite du cycle s'execute (compatible S5)
+            appels_chartes = []
+            orig_purger_chartes = purge.purger_chartes_orphelines
+
+            def spy_purger_chartes(session, *args, **kwargs):
+                appels_chartes.append(True)
+                return 0
+
+            depuis = dernier(AuditLog)
+            purge.purger_chartes_orphelines = spy_purger_chartes
+            try:
+                with journal_bloque():
+                    verrou_planif.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
+                    try:
+                        reminders.tick()
+                    finally:
+                        verrou_planif.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
+            finally:
+                purge.purger_chartes_orphelines = orig_purger_chartes
+            with Session(engine) as s:
+                vm_still = s.get(MachineVirtuelle, vm_id) is not None
+                pd_still = s.get(PosteDemande, pd_id) is not None
+            attendre(lambda: not en_file())
+            tr_c7_b = [t.action for t in traces_depuis(depuis) if t.action in ("vm_purge", "postes_demandes_purge")]
+            show("C7 tache periodique journal bloque -> VM et demande de poste conservees, 0 trace, chartes executees",
+                 vm_still and pd_still and len(appels_chartes) == 1 and len(tr_c7_b) == 0,
+                 f"vm={vm_still} pd={pd_still} chartes={len(appels_chartes)} traces={tr_c7_b}")
+
+            calme()
+            depuis = dernier(AuditLog)
+            verrou_planif.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
+            try:
                 reminders.tick()
-        finally:
-            purge.purger_chartes_orphelines = orig_purger_chartes
-        with Session(engine) as s:
-            vm_still = s.get(MachineVirtuelle, vm_id) is not None
-            pd_still = s.get(PosteDemande, pd_id) is not None
-        attendre(lambda: not en_file())
-        tr_c7_b = [t.action for t in traces_depuis(depuis) if t.action in ("vm_purge", "postes_demandes_purge")]
-        show("C7 tache periodique journal bloque -> VM et demande de poste conservees, 0 trace, chartes executees",
-             vm_still and pd_still and len(appels_chartes) == 1 and len(tr_c7_b) == 0,
-             f"vm={vm_still} pd={pd_still} chartes={len(appels_chartes)} traces={tr_c7_b}")
-
-        calme()
-        depuis = dernier(AuditLog)
-        reminders.tick()
+            finally:
+                verrou_planif.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
         with Session(engine) as s:
             vm_gone = s.get(MachineVirtuelle, vm_id) is None
             pd_gone = s.get(PosteDemande, pd_id) is None

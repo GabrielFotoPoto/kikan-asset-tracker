@@ -774,4 +774,8 @@ export default {
   "erreurs.code.fuites_fournisseur_deja_suivi": "Ce fournisseur est déjà dans la liste suivie.",
   "erreurs.code.fuites_proposition_introuvable": "Proposition introuvable.",
   "erreurs.code.fuites_proposition_deja_traitee": "Cette proposition a déjà été traitée.",
+  "erreurs.code.fuites_ticket_nature_indisponible": "Aucune nature de ticket active disponible.",
+  "erreurs.code.fuites_proposition_ticket_disparu": "Le ticket associé à cette proposition n'existe plus.",
+  "erreurs.code.fuites_proposition_ecartee": "Impossible de créer un ticket pour une proposition écartée.",
+  "erreurs.code.fuites_ticket_action_introuvable": "Action introuvable.",
 };

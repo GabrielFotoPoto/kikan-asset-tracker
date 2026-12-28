@@ -68,6 +68,7 @@ import Arrivant from "./pages/Arrivant.jsx";
 import DepartParcours from "./pages/DepartParcours.jsx";
 import TicketsVues from "./pages/TicketsVues.jsx";
 import TicketsAvis from "./pages/TicketsAvis.jsx";
+import FuitesFournisseurs from "./pages/FuitesFournisseurs.jsx";
 import Correctifs from "./pages/Correctifs.jsx";
 import TicketDetail from "./pages/TicketDetail.jsx";
 import MesTickets from "./pages/MesTickets.jsx";
@@ -101,6 +102,7 @@ const ROUTES_GESTION = [
   { path: "/tickets", element: <TicketsVues /> },
   { path: "/tickets/:id", element: <TicketDetail /> },
   { path: "/vulnerabilites", element: <TicketsAvis /> },
+  { path: "/fuites-fournisseurs", element: <FuitesFournisseurs /> },
   { path: "/correctifs", element: <Correctifs /> },
   { path: "/remises", element: <Assignments /> },
   { path: "/chartes", element: <Policies /> },

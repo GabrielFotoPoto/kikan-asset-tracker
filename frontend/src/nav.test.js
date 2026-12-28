@@ -25,12 +25,14 @@ test("menu en 6 espaces : Aujourd'hui + Parc, Personnes, Support, CybersÃ©curitÃ
   assert.equal(SECTIONS.find((s) => s.id === "admin").replie, true);
   const cyber = SECTIONS.find((s) => s.id === "cyber");
   assert.equal(cyber.direct, undefined);
-  assert.deepEqual(cyber.items.map((i) => i.to), ["/vulnerabilites", "/correctifs"]);
+  assert.deepEqual(cyber.items.map((i) => i.to), ["/vulnerabilites", "/fuites-fournisseurs", "/correctifs"]);
   assert.equal(cyber.items[0].badge, "avis_a_valider");
   assert.equal(cyber.items[0].alerte, true);
-  assert.equal(cyber.items[1].badge, undefined);
-  assert.deepEqual(badgeSection(cyber.items, { avis_a_valider: 3 }), { total: 3, alerte: true });
-  for (const p of ["/vulnerabilites", "/correctifs"]) {
+  assert.equal(cyber.items[1].badge, "fuites_a_valider");
+  assert.equal(cyber.items[1].alerte, true);
+  assert.equal(cyber.items[2].badge, undefined);
+  assert.deepEqual(badgeSection(cyber.items, { avis_a_valider: 3, fuites_a_valider: 2 }), { total: 5, alerte: true });
+  for (const p of ["/vulnerabilites", "/fuites-fournisseurs", "/correctifs"]) {
     assert.equal(routeVisible(p, "informatique"), true);
     assert.equal(routeVisible(p, "rh"), false);
     assert.equal(routeVisible(p, "lecture"), false);

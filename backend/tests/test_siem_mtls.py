@@ -368,6 +368,7 @@ def _lancer_envoi(moteur, exp, seq, action):
 
 def _verifier_echec(moteur, exp, caplog, categorie):
     assert _attendre(lambda: exp.etat()["echecs"] >= 1, 4.0)
+    _attendre(lambda: categorie in caplog.text, 2.0)  # journal emis hors verrou juste apres le compteur
     assert categorie in caplog.text
     assert _attendre(lambda: exp.etat()["envoyes"] == 0)  # compteur note apres le curseur
     assert exp.etat()["envoyes"] == 0

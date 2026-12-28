@@ -28,6 +28,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -36,7 +37,7 @@ from sqlmodel import Session, select
 
 from app.comptes_entites_regles import DROITS
 from app.db import engine
-from app.models import Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditLog, Entite, Role
+from app.models import Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, AuditAttente, AuditLog, Entite, Role
 from app.routers import auth as comptes_ui
 
 BASE = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
@@ -436,7 +437,19 @@ def verifier_exclues(profil_it):
         verifier(f"route exclue non atteignable : {methode} {chemin} -> {statut}", statut in (404, 405))
 
 
+def attendre_audit_attente(delai_sec=15.0):
+    """Attend le versement de la file audit_attente avant de lire AuditLog (borne a delai_sec)."""
+    limite = time.monotonic() + delai_sec
+    while time.monotonic() < limite:
+        with Session(engine) as session:
+            restant = session.exec(select(func.count(AuditAttente.id)).where(AuditAttente.alteree.is_(False))).one()
+        if restant == 0:
+            return
+        time.sleep(0.2)
+
+
 def verifier_audit(debut):
+    attendre_audit_attente()
     with Session(engine) as session:
         lignes = session.exec(select(AuditLog).where(AuditLog.id > debut, AuditLog.actor.startswith(f"api:{MARQUEUR}"))).all()
     actions = {l.action for l in lignes}

@@ -1031,3 +1031,15 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Activation et reglages de la veille fuites fournisseurs reserves a l'informatique a l'ecran (hors /v1 dans ce lot)."
+  "POST /fuites-fournisseurs/propositions/{id}/ticket":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Creation manuelle d'un ticket de securite depuis une proposition de fuite fournisseur reservee a l'informatique a l'ecran (hors /v1 dans ce lot, cadrage FB.3)."
+  "GET /fuites-fournisseurs/tickets/{ticket_id}/actions":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Consultation des 5 actions a cocher d'un ticket de fuite fournisseur reservee a l'informatique a l'ecran (hors /v1 dans ce lot, cadrage FB.3)."
+  "PUT /fuites-fournisseurs/tickets/{ticket_id}/actions/{id}":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Suivi manuel des cases a cocher d'un ticket de fuite fournisseur reserve a l'informatique a l'ecran (hors /v1 dans ce lot, cadrage FB.3)."

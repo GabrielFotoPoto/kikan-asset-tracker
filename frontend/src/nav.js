@@ -55,6 +55,7 @@ export const SECTIONS = [
   ] },
   { id: "cyber", label: "Cybersécurité", items: [
     { to: "/vulnerabilites", label: "Vulnérabilités", roles: IT, badge: "avis_a_valider", alerte: true },
+    { to: "/fuites-fournisseurs", label: "Fuites fournisseurs", roles: IT, badge: "fuites_a_valider", alerte: true },
     { to: "/correctifs", label: "Correctifs", roles: IT },
   ] },
   { id: "admin", label: "Administration", replie: true, items: [
@@ -124,6 +125,7 @@ const CLES_ENTREES = {
   "/chartes": "cadre.nav.item.chartes",
   "/tickets": "cadre.nav.item.tickets",
   "/vulnerabilites": "cadre.nav.item.vulnerabilites",
+  "/fuites-fournisseurs": "cadre.nav.item.fuites_fournisseurs",
   "/correctifs": "cadre.nav.item.correctifs",
   "/parametres": "cadre.nav.item.parametres",
   "/comptes": "cadre.nav.item.comptes",

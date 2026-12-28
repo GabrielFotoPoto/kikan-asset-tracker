@@ -415,8 +415,8 @@ def test_sql_agregats_et_limites_sans_scan_complet(engine_memoire):
 
         # IT : 2 GROUP BY (users, assets) + 3 COUNT (besoins, retard, anomalies) + 2 SELECT LIMIT (< 50 -> pas de COUNT sortis)
         # + veille CERT-FR : 1 COUNT des avis a valider et 1 lecture du reglage par sa cle
-        # + 1 lecture du reglage des sortis recents.
-        assert len(sql_it) == 10, sql_it
+        # + 1 lecture du reglage des sortis recents + 1 COUNT des fuites fournisseurs a valider.
+        assert len(sql_it) == 11, sql_it
         assert sum("group by" in q.lower() for q in sql_it) == 2
         assert sum("limit" in q.lower() for q in sql_it) == 2
         assert all(("count(" in q.lower() or "limit" in q.lower() or 'where settings."key" = ?' in q.lower()) for q in sql_it), sql_it
