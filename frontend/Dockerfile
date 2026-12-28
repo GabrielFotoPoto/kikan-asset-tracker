@@ -1,6 +1,6 @@
 # Le dist est du JavaScript statique, identique pour toutes les architectures : on le construit sur la machine de build
 # (pas sous emulation QEMU, dont `npm ci` plantait par moments en arm64).
-FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5 AS build
+FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
