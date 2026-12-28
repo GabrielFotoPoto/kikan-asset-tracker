@@ -125,6 +125,11 @@ def traces(modele, depuis, actions):
         return list(s.exec(select(modele).where(modele.id > depuis, col(modele.action).in_(actions)).order_by(col(modele.id))))
 
 
+def file_vide():
+    with Session(engine) as s:
+        return s.exec(select(AuditAttente.id).where(col(AuditAttente.alteree).is_(False)).limit(1)).first() is None
+
+
 def attendre(condition, secondes=30):
     fin = time.monotonic() + secondes
     while time.monotonic() < fin:
@@ -384,8 +389,11 @@ show("au journal ensuite, une fois chacune, a leur date", len(versees) == 2 and 
 
 print("== 3 ter. Douze gestes en meme temps, journal bloque : les comptes ne restent pas pris ==")
 remise_a_zero()
-douze = [creer_compte(f"zz-douze-{i}-{X}", "rh") for i in range(12)]
+# Apres le 503 de 3 bis, le passage direct reste ouvert 5 s : attendre sa fermeture et le vidage complet de la file avant la
+# preparation evite que creer_compte tourne avec lock_timeout=100 ms pendant que audit_attente verse en arriere-plan.
 time.sleep(6)   # passage direct referme
+attendre(file_vide)
+douze = [creer_compte(f"zz-douze-{i}-{X}", "rh") for i in range(12)]
 with journal_bloque():
     with ThreadPoolExecutor(13) as fils:
         debut = time.monotonic()
