@@ -22,6 +22,7 @@ import { Link, useParams } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl, postForm } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import AvisImporte from "../components/AvisImporte.jsx";
+import ActionsFuiteTicket from "../components/ActionsFuiteTicket.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import AppareilsCorrectif from "../components/AppareilsCorrectif.jsx";
 import FicheCorrectif from "../components/FicheCorrectif.jsx";
@@ -77,6 +78,7 @@ export default function TicketDetail() {
   const [secErr, setSecErr] = useState(null);
   const [dossier, setDossier] = useState(DOSSIER_VIDE);
   const [fiche, setFiche] = useState(null);
+  const [actionsFuite, setActionsFuite] = useState([]);
   const [edrActif, setEdrActif] = useState(false);
   const [versionAppareils, setVersionAppareils] = useState(0);
   const [natures, setNatures] = useState([]);
@@ -105,6 +107,12 @@ export default function TicketDetail() {
       // Fiche illisible (nature changee entre-temps, panne passagere) : message, mais le ticket reste affiche.
       const f = tk.correctif ? await api.get(`/tickets/${id}/correctif`).catch((e) => { setErr(errorText(e)); return null; }) : null;
       setFiche(f);
+      if (user?.role === "informatique") {
+        const act = await api.get(`/fuites-fournisseurs/tickets/${id}/actions`).catch(() => null);
+        setActionsFuite(Array.isArray(act?.actions) ? act.actions : []);
+      } else {
+        setActionsFuite([]);
+      }
       if (f && user?.role === "informatique") {
         const regEdr = await api.get("/edr/reglages").catch(() => null);
         setEdrActif(Boolean(regEdr?.actif));
@@ -328,6 +336,10 @@ export default function TicketDetail() {
           {fiche?.reference_certfr && (
             <AvisImporte key={`avis-${id}`} ticketId={id} fiche={fiche} clos={clos}
                          onApplique={async (texte) => { setMsg(texte); await load(); }} />
+          )}
+
+          {actionsFuite.length > 0 && (
+            <ActionsFuiteTicket key={`fuites-act-${id}`} ticketId={id} actions={actionsFuite} clos={clos} onMaj={load} />
           )}
 
           {fiche && (

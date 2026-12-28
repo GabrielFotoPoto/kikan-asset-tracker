@@ -196,7 +196,7 @@ test("palette : annonce des resultats et parcours en boucle", () => {
 test("icones de menu : chaque entree et chaque espace de nav.js possede un trace SVG valide", () => {
   const cheminsNav = [ACCUEIL.to, ...SECTIONS.flatMap((s) => s.items.map((i) => i.to))];
   const espacesNav = SECTIONS.map((s) => `espace:${s.id}`);
-  assert.equal(cheminsNav.length, 20);
+  assert.equal(cheminsNav.length, 21);
   assert.equal(espacesNav.length, 5);
   for (const chemin of [...cheminsNav, ...espacesNav, A_VALIDER.to, "/compte", "/mes-tickets", "/mon-materiel"]) {
     const formes = formesIconeMenu(chemin);

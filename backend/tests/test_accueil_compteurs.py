@@ -146,9 +146,9 @@ def test_roles_payload_et_sql_count_uniquement(engine_memoire):
         with capturer_sql(engine_memoire) as sql_it:
             res_it = compteurs_accueil(session, GLOBAL, Role.informatique.value, aujourd_hui=aujourd_hui)
         assert res_it == {"besoins": 5, "retard": 5, "arrivees": 2, "departs": 3}
-        # 3 COUNT des badges, puis veille CERT-FR : 1 COUNT des avis et 1 lecture du reglage par sa cle.
-        assert len(sql_it) == 5
-        assert sum("count(" in q.lower() for q in sql_it) == 4
+        # 3 COUNT des badges, puis veille CERT-FR (1 COUNT + 1 reglage) et fuites fournisseurs (1 COUNT).
+        assert len(sql_it) == 6
+        assert sum("count(" in q.lower() for q in sql_it) == 5
 
         with capturer_sql(engine_memoire) as sql_lec:
             res_lec = compteurs_accueil(session, scope_a, Role.lecture.value, aujourd_hui=aujourd_hui)
