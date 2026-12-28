@@ -866,9 +866,23 @@ class ReportEcheanceOut(BaseModel):
     id: int = Field(description="Identifiant Kikan du materiel")
     id_externe: str
     echeance_precedente: date | None
-    echeance: date | None
+    echeance: date
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
+
+
+class RetraitEcheanceSimuleOut(BaseModel):
+    simulation: Literal[True]
+    resultat: Literal["modifie"]
+    id: int = Field(description="Identifiant Kikan du materiel")
+    id_externe: str
+    echeance_precedente: date | None
+    confirmation: ConfirmationProposeeOut
+
+
+# Code a part (202) : rendre ReportEcheanceOut.echeance nullable romprait le contrat /v1.
+RETRAIT_ECHEANCE_SIMULE = {202: {"model": RetraitEcheanceSimuleOut,
+                                 "description": "Retrait d'echeance (echeance: null) : carte proposee, rien n'est ecrit avant le clic de la personne"}}
 
 
 MISE_A_JOUR_MATERIEL = (
@@ -1820,12 +1834,14 @@ def retirer_acces_v1(request: Request, acces_id: int = Path(ge=1, le=2_147_483_6
              summary="Reporter, avancer ou retirer l'echeance de renouvellement d'un materiel",
              description=("Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. "
                           "Envoyer `echeance: null` avec un `motif` obligatoire retire l'echeance (plus de suivi de "
-                          "renouvellement). Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation "
-                          "par la personne) ; un jeton outil recoit 403."),
-             responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
-                                 404: INTROUVABLE,
-                                 409: "Materiel rendu, reforme ou non restitue, ou echeance deja a cette date",
-                                 422: "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), motif absent pour un retrait, ou donnees invalides", 429: TROP_EN_ATTENTE}),
+                          "renouvellement) et repond 202 (RetraitEcheanceSimuleOut). Un report garde sa reponse 200 "
+                          "(ReportEcheanceOut). Reserve a l'informatique : jeton assistant (?dry_run=true puis "
+                          "confirmation par la personne) ; un jeton outil recoit 403."),
+             responses={**RETRAIT_ECHEANCE_SIMULE,
+                        **_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
+                                    404: INTROUVABLE,
+                                    409: "Materiel rendu, reforme ou non restitue, ou echeance deja a cette date",
+                                    422: "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), motif absent pour un retrait, ou donnees invalides", 429: TROP_EN_ATTENTE})},
              openapi_extra=_droit("assets_ecriture"))
 def reporter_echeance_v1(request: Request, data: ReportEcheanceIn, id_externe: str = Path(max_length=100),
                          dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -1844,7 +1860,14 @@ def reporter_echeance_v1(request: Request, data: ReportEcheanceIn, id_externe: s
     if auth.assistant:
         contenu = {"id_externe": id_externe, "echeance_precedente": precedente.isoformat() if precedente else None,
                    "echeance": data.echeance.isoformat() if data.echeance else None, "motif": item.get("motif")}
-        reponse["confirmation"] = _proposer(session, auth, "echeances", contenu, resultats.MODIFIE, resultat["id"], resultat["etat"])
+        confirmation = _proposer(session, auth, "echeances", contenu, resultats.MODIFIE, resultat["id"], resultat["etat"])
+        if data.echeance is None:
+            retrait = RetraitEcheanceSimuleOut(
+                simulation=True, resultat=resultats.MODIFIE, id=resultat["id"], id_externe=id_externe,
+                echeance_precedente=precedente, confirmation=confirmation,
+            )
+            return JSONResponse(retrait.model_dump(mode="json"), status_code=202)
+        reponse["confirmation"] = confirmation
     return reponse
 
 

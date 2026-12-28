@@ -34,16 +34,47 @@ def test_retrait_echeance_accepte_null_avec_motif():
     assert entree.echeance is None
     assert entree.motif == "Hors cycle de renouvellement"
 
+    sortie = api_v1.RetraitEcheanceSimuleOut(
+        simulation=True,
+        resultat="modifie",
+        id=12,
+        id_externe="ZZ-TEST-099",
+        echeance_precedente=date(2026, 12, 31),
+        confirmation=api_v1.ConfirmationProposeeOut(
+            id="zz-test-conf-1",
+            statut="en_attente",
+            operation="echeances.reporter",
+            empreinte="0" * 64,
+            expire_le="2026-12-28T01:35:00+00:00",
+            recapitulatif=[],
+        ),
+    )
+    assert sortie.simulation is True
+    assert sortie.resultat == "modifie"
+    assert sortie.echeance_precedente == date(2026, 12, 31)
+    assert "echeance" not in sortie.model_dump()
+
+
+def test_report_echeance_out_echeance_non_nullable():
+    """Compatibilite 1.85.0 : ReportEcheanceOut.echeance reste non nullable (date)."""
     sortie = api_v1.ReportEcheanceOut(
         simulation=True,
         resultat="modifie",
         id=12,
         id_externe="ZZ-TEST-099",
         echeance_precedente=date(2026, 12, 31),
-        echeance=None,
+        echeance=date(2027, 12, 31),
     )
-    assert sortie.echeance is None
-    assert sortie.echeance_precedente == date(2026, 12, 31)
+    assert sortie.echeance == date(2027, 12, 31)
+    with pytest.raises(ValidationError):
+        api_v1.ReportEcheanceOut(
+            simulation=True,
+            resultat="modifie",
+            id=12,
+            id_externe="ZZ-TEST-099",
+            echeance_precedente=date(2026, 12, 31),
+            echeance=None,  # type: ignore[arg-type]
+        )
 
 
 @pytest.mark.parametrize("motif", [None, "", "   "])

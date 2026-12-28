@@ -630,9 +630,12 @@ l'écran). Un accès déjà retiré entre la carte et le clic annule la confirma
 `{"echeance": "2028-01-31", "motif": "matériel en bon état"}`. Plus tard (report) ou plus tôt (avancement) ; ni passée, ni au-delà
 de l'échéance maximale réglée (5 ans par défaut, réglable de 12 à 120 mois ; `422`, `400` à l'écran : même règle) ; même échéance ou matériel rendu, réformé ou non restitué : `409`. L'historique
 garde l'ancienne échéance, la nouvelle, le motif et l'auteur (`api:<jeton>`) ; le journal d'audit ne garde que les dates, jamais
-le motif. Un assistant informatique peut aussi envoyer `echeance: null` avec un `motif` obligatoire pour retirer l'échéance
-(sous carte de validation affichant l'ancienne date, le motif et « Plus de suivi de renouvellement ») ; un champ `echeance` omis
-ou un motif vide est refusé en `422`.
+le motif. Un assistant informatique peut aussi envoyer `echeance: null` avec un `motif` obligatoire pour retirer l'échéance :
+la réponse est `202` (`RetraitEcheanceSimuleOut`, sans champ `echeance`, avec `simulation: true`, `resultat: "modifie"`, `id`,
+`id_externe`, `echeance_precedente` et `confirmation`), sous carte de validation affichant l'ancienne date, le motif et
+« Plus de suivi de renouvellement ». Un report vers une date garde exactement sa réponse `200` (`ReportEcheanceOut`, `echeance`
+non nullable). Un champ `echeance` omis ou un motif vide est refusé en `422` ; un jeton outil qui envoie `null` reçoit toujours
+`403`.
 
 | Qui | Catalogue, accès en lecture | Accorder, modifier, retirer un accès | Report d'échéance |
 |---|---|---|---|

@@ -14760,16 +14760,9 @@
             "description": "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"
           },
           "echeance": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Echeance"
+            "format": "date",
+            "title": "Echeance",
+            "type": "string"
           },
           "echeance_precedente": {
             "anyOf": [
@@ -15046,6 +15039,54 @@
           "acces_ids"
         ],
         "title": "RetraitAnomaliesLotIn",
+        "type": "object"
+      },
+      "RetraitEcheanceSimuleOut": {
+        "properties": {
+          "confirmation": {
+            "$ref": "#/components/schemas/ConfirmationProposeeOut"
+          },
+          "echeance_precedente": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Echeance Precedente"
+          },
+          "id": {
+            "description": "Identifiant Kikan du materiel",
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "resultat": {
+            "const": "modifie",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "const": true,
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "id_externe",
+          "echeance_precedente",
+          "confirmation"
+        ],
+        "title": "RetraitEcheanceSimuleOut",
         "type": "object"
       },
       "RetraitOut": {
@@ -21020,7 +21061,7 @@
     },
     "/v1/assets/{id_externe}/report-echeance": {
       "post": {
-        "description": "Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Envoyer `echeance: null` avec un `motif` obligatoire retire l'echeance (plus de suivi de renouvellement). Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "description": "Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Envoyer `echeance: null` avec un `motif` obligatoire retire l'echeance (plus de suivi de renouvellement) et repond 202 (RetraitEcheanceSimuleOut). Un report garde sa reponse 200 (ReportEcheanceOut). Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
         "operationId": "reporter_echeance_v1_v1_assets__id_externe__report_echeance_post",
         "parameters": [
           {
@@ -21082,6 +21123,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetraitEcheanceSimuleOut"
+                }
+              }
+            },
+            "description": "Retrait d'echeance (echeance: null) : carte proposee, rien n'est ecrit avant le clic de la personne"
           },
           "401": {
             "content": {
