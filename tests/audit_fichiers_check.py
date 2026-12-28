@@ -49,7 +49,7 @@ from sqlalchemy import func, text  # noqa: E402
 from sqlalchemy.exc import OperationalError  # noqa: E402
 from sqlmodel import Session, col, delete, select  # noqa: E402
 
-from app import confirmations, filestore, purge  # noqa: E402
+from app import confirmations, filestore, purge, reminders  # noqa: E402
 from app.audit import JournalOccupe  # noqa: E402
 from app.audit_chaine import VERROU_CHAINE  # noqa: E402
 from app.auth import hash_password  # noqa: E402
@@ -126,6 +126,17 @@ def attendre(condition, secondes=30):
 def calme():
     time.sleep(6)
     attendre(lambda: not en_file())
+
+
+@contextlib.contextmanager
+def planificateur_en_pause():
+    """Tient le verrou consultatif de `reminders.single_runner` pour empecher la boucle de fond de l'API d'intervenir."""
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as verrou:
+        verrou.execute(text("SELECT pg_advisory_lock(:k)"), {"k": reminders.LOCK_KEY})
+        try:
+            yield verrou
+        finally:
+            verrou.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": reminders.LOCK_KEY})
 
 
 @contextlib.contextmanager
@@ -427,21 +438,22 @@ def main():
              st_ged == 503 and dg_rel is not None, f"status={st_ged}")
         calme()
 
-        ref_orph = ecrire_local(f"chartes/zzs5_orph_{X}/charte.pdf", b"%PDF-1.4\norph")
-        refs_a_nettoyer.append(ref_orph)
-        _, key_orph = filestore.parse_reference(ref_orph)
-        path_orph = filestore.get_backend("local")._path(key_orph)
-        vieux_ts = (datetime.now(timezone.utc) - timedelta(hours=30)).timestamp()
-        os.utime(path_orph, (vieux_ts, vieux_ts))
-        code_orph = 0
-        with journal_bloque():
-            try:
-                with Session(engine) as s:
-                    purge.purger_chartes_orphelines(s, actor="systeme")
-            except JournalOccupe as exc:
-                code_orph = exc.status_code
-        show("purger_chartes_orphelines : journal bloque -> 503, fichier intact",
-             code_orph == 503 and existe_local(ref_orph), f"status={code_orph}")
+        with planificateur_en_pause():
+            ref_orph = ecrire_local(f"chartes/zzs5_orph_{X}/charte.pdf", b"%PDF-1.4\norph")
+            refs_a_nettoyer.append(ref_orph)
+            _, key_orph = filestore.parse_reference(ref_orph)
+            path_orph = filestore.get_backend("local")._path(key_orph)
+            vieux_ts = (datetime.now(timezone.utc) - timedelta(hours=30)).timestamp()
+            os.utime(path_orph, (vieux_ts, vieux_ts))
+            code_orph = 0
+            with journal_bloque():
+                try:
+                    with Session(engine) as s:
+                        purge.purger_chartes_orphelines(s, actor="systeme")
+                except JournalOccupe as exc:
+                    code_orph = exc.status_code
+            show("purger_chartes_orphelines : journal bloque -> 503, fichier intact",
+                 code_orph == 503 and existe_local(ref_orph), f"status={code_orph}")
         calme()
 
         # Suppression nominale apres retour a la normale (critere 4 suite)
