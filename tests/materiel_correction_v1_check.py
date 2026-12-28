@@ -37,6 +37,7 @@ import urllib.request
 
 sys.path.insert(0, "/app")
 
+from sqlalchemy import text as sql_text  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
 from app.db import engine  # noqa: E402
@@ -290,15 +291,20 @@ def run():
     cid_nf = b_nf["confirmation"]["id"]
     s_st, b_st = call("GET", f"/v1/confirmations/{cid_nf}", bearer=tok_corr_seul["jeton"], delegation=d_corr_seul)
     brut_assistant = json.dumps({"sim": b_nf, "statut": b_st})
-    fuites = [v for v in (modele_sec, sn_sec, id_sec, note_sec, '"avant"') if v in brut_assistant]
+    fuites = [v for v in (modele_sec, sn_sec, id_sec, note_sec, '"avant"', '"contexte"') if v in brut_assistant]
     s_cn, carte_nf = call("GET", f"/confirmations/{cid_nf}", cookie=adm)
     par_nf = {l["champ"]: l for l in carte_nf["recapitulatif"]}
+    tete_nf = carte_nf["recapitulatif"][0] if carte_nf.get("recapitulatif") else {}
     show("c1_non_fuite_sans_assets_lecture_et_canonisation",
          s_st == 200 and s_cn == 200 and not fuites
          and b_nf["champs"] == ["modele"]
+         and tete_nf.get("champ") == "materiel" and tete_nf.get("contexte") is True
+         and f"#{a_sec}" in (tete_nf.get("valeur") or "")
+         and id_sec in (tete_nf.get("valeur") or "")
+         and sn_sec in (tete_nf.get("valeur") or "")
          and par_nf["marque"]["avant"] == marque_sec and par_nf["marque"]["valeur"] == marque_sec
          and par_nf["modele"]["avant"] == modele_sec and par_nf["modele"]["valeur"] == "Latitude 5450",
-         (fuites, b_nf["champs"], par_nf.get("marque"), par_nf.get("modele")))
+         (fuites, b_nf["champs"], tete_nf, par_nf.get("marque"), par_nf.get("modele")))
 
     # ------------------------------------------------------------------ Critere 2 : rendu -> stock
     s_r, b_r = call("PATCH", f"/v1/materiel/{a_rendu}?dry_run=true", {"statut": "stock"},
@@ -439,6 +445,44 @@ def run():
              and session.get(Asset, a_toctou).modele == "Latitude 5440"
              and session.get(Confirmation, cid_tc).statut == "annulee",
              sv_tc)
+
+    # Ecrit = valide : changement de catalogue entre carte et clic -> 409 situation_modifiee, rien d'ecrit
+    marque_cat = "CatMarque" + TAG
+    s_cat, b_cat = call("PATCH", f"/v1/materiel/{a_toctou}?dry_run=true", {"marque": marque_cat},
+                        bearer=tok_ok["jeton"], delegation=d_adm)
+    assert s_cat == 200, f"s_cat {s_cat}: {b_cat}"
+    cid_cat = b_cat["confirmation"]["id"]
+    with Session(engine) as session:
+        session.add(Asset(type=type_actif, marque=marque_cat.upper(), modele="M1",
+                          numero_serie=TAG + "-SNCAT1", statut=AssetStatus.stock, entite_id=ea_id))
+        session.add(Asset(type=type_actif, marque=marque_cat.upper(), modele="M2",
+                          numero_serie=TAG + "-SNCAT2", statut=AssetStatus.stock, entite_id=ea_id))
+        session.commit()
+    _, (sv_cat, r_cat) = valider_carte(adm, cid_cat)
+    with Session(engine) as session:
+        conf_cat = session.get(Confirmation, cid_cat)
+        show("c7_ecrit_egal_valide_changement_catalogue_409",
+             sv_cat == 409
+             and session.get(Asset, a_toctou).marque == "Dell"
+             and conf_cat.statut == "annulee"
+             and conf_cat.motif == "situation_modifiee",
+             (sv_cat, conf_cat.statut, conf_cat.motif, r_cat))
+
+    # Critere 7 : journal d'audit occupe (verrou 4_100_841) -> 503, rien d'ecrit, carte reste en_attente
+    s_503, b_503 = call("PATCH", f"/v1/materiel/{a_toctou}?dry_run=true", {"modele": "Latitude 5488"},
+                        bearer=tok_ok["jeton"], delegation=d_adm)
+    assert s_503 == 200, f"s_503 {s_503}: {b_503}"
+    cid_503 = b_503["confirmation"]["id"]
+    with engine.connect() as conn_lock:
+        conn_lock.execute(sql_text("SELECT pg_advisory_xact_lock(4100841)"))
+        _, (sv_503, r_503) = valider_carte(adm, cid_503)
+        conn_lock.rollback()
+    with Session(engine) as session:
+        show("c7_journal_occupe_503_rollback_et_carte_en_attente",
+             sv_503 == 503
+             and session.get(Asset, a_toctou).modele == "Latitude 5440"
+             and session.get(Confirmation, cid_503).statut == "en_attente",
+             (sv_503, r_503))
 
     # PUT /v1/assets/{id_externe} apres correction assistant : anti-ecrasement preserve (CONFLIT)
     ext_id = TAG + "-EXT-SYNC"

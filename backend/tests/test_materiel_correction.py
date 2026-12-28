@@ -104,6 +104,12 @@ def test_recapitulatif_materiel_correction_avant_apres_sans_notes():
         "statut": "rendu",
     }
     recap_carte = r.recapitulatif("materiel_correction.modifier", contenu, avant=avant)
+    assert recap_carte[0] == {
+        "champ": "materiel",
+        "libelle": "Mat\u00e9riel",
+        "valeur": "#42, identifiant interne ZZ-TEST-042, n\u00b0 de s\u00e9rie ZZ-TEST-SN01",
+        "contexte": True,
+    }
     par_champ = {l["champ"]: l for l in recap_carte}
     assert "notes" not in par_champ
     assert par_champ["asset_id"] == {"champ": "asset_id", "libelle": "Num\u00e9ro du mat\u00e9riel", "valeur": "42", "avant": "42"}
@@ -114,10 +120,139 @@ def test_recapitulatif_materiel_correction_avant_apres_sans_notes():
         "champ": "numero_serie", "libelle": "Num\u00e9ro de s\u00e9rie", "valeur": "ZZ-TEST-SN01", "avant": "ZZ-TEST-SN01",
     }
 
-    # Non-fuite cote assistant : aucune valeur existante (avant) n'apparait dans le recapitulatif sans avant
+    # Non-fuite cote assistant : aucune ligne materiel ni aucune valeur existante (avant) dans le recapitulatif sans avant
+    assert all(l["champ"] != "materiel" for l in recap_assistant)
     brut_assistant = str(recap_assistant)
     for secret_existant in ("Latitude 5440", "ZZ-TEST-SN01", "ZZ-TEST-042", "ENT1", "2025-01-10", "rendu", "Dell"):
         assert secret_existant not in brut_assistant
+
+
+def test_ecrit_egal_valide_changement_catalogue_refuse_409_situation_modifiee():
+    from fastapi import HTTPException
+    from app import materiel_correction_api
+
+    engine = create_engine("sqlite:///:memory:")
+    SQLModel.metadata.create_all(engine)
+    maintenant = utcnow()
+    with Session(engine) as session:
+        session.add(AssetType(nom="PC portable", actif=True))
+        acc = Account(username="it_cat", password_hash="x", role=Role.informatique, active=True)
+        session.add(acc)
+        session.flush()
+        tok = ApiToken(
+            nom="assistant_cat", source="assistant", token_hash="c" * 64, prefixe="kik_cat",
+            droits="materiel_correction", expire_le=date.today() + timedelta(days=30),
+            actif=True, confirmation_requise=True, roles_delegants="informatique",
+            portee_globale=True, cree_par="it_cat",
+        )
+        session.add(tok)
+        session.flush()
+        deleg = ApiDelegation(
+            token_id=tok.id, account_id=acc.id, jti="jti-cat",
+            secret_hash="d" * 64, expire_le=maintenant + timedelta(minutes=30),
+        )
+        session.add(deleg)
+        asset = Asset(
+            type="PC portable", marque="HP", modele="EliteBook",
+            numero_serie="ZZ-TEST-CAT0", identifiant_interne="ZZ-TEST-IDCAT0",
+            statut=AssetStatus.stock,
+        )
+        session.add(asset)
+        session.flush()
+
+        # Carte preparee avec la graphie "Dell" (avant changement du catalogue)
+        etat = materiel_correction_api.etat_materiel(asset)
+        contenu = {"asset_id": asset.id, "marque": "Dell", confirmations.ETAT_ATTENDU: etat}
+        cible = r.cible_de("materiel_correction", contenu)
+        op = "materiel_correction.modifier"
+        emp = r.empreinte(op, cible, contenu, api_v1.API_V1_VERSION)
+        conf = Confirmation(
+            id="confcattest", token_id=tok.id, delegation_id=deleg.id,
+            account_id=acc.id, jti="jti-cat", operation=op, cible=cible,
+            contenu=contenu, empreinte=emp, version_contrat=api_v1.API_V1_VERSION,
+            resultat="modifie", objet_id=asset.id, statut="en_attente",
+            expire_le=maintenant + timedelta(minutes=5),
+        )
+        session.add(conf)
+        # Entre la carte et le clic, le catalogue adopte la graphie majoritaire "DELL"
+        session.add(Asset(type="PC portable", marque="DELL", modele="X1", numero_serie="ZZ-TEST-CAT1", statut=AssetStatus.stock))
+        session.add(Asset(type="PC portable", marque="DELL", modele="X2", numero_serie="ZZ-TEST-CAT2", statut=AssetStatus.stock))
+        session.commit()
+
+        clic = confirmations.Clic(account=acc, jti="jti-cat", empreinte=emp, ip="127.0.0.1")
+        with pytest.raises(HTTPException) as exc_info:
+            confirmations.valider(session, conf.id, clic)
+        assert exc_info.value.status_code == 409
+
+        session.expire_all()
+        asset_apres = session.get(Asset, asset.id)
+        conf_apres = session.get(Confirmation, conf.id)
+        assert asset_apres.marque == "HP"
+        assert conf_apres.statut == "annulee"
+        assert conf_apres.motif == "situation_modifiee"
+
+
+def test_ecrit_egal_valide_changement_type_et_modele_refuse_409():
+    from fastapi import HTTPException
+    from app import materiel_correction_api
+
+    engine = create_engine("sqlite:///:memory:")
+    SQLModel.metadata.create_all(engine)
+    maintenant = utcnow()
+    with Session(engine) as session:
+        at = AssetType(nom="PC portable", actif=True)
+        session.add(at)
+        acc = Account(username="it_tm", password_hash="x", role=Role.informatique, active=True)
+        session.add(acc)
+        session.flush()
+        tok = ApiToken(
+            nom="assistant_tm", source="assistant", token_hash="e" * 64, prefixe="kik_tm",
+            droits="materiel_correction", expire_le=date.today() + timedelta(days=30),
+            actif=True, confirmation_requise=True, roles_delegants="informatique",
+            portee_globale=True, cree_par="it_tm",
+        )
+        session.add(tok)
+        session.flush()
+        deleg = ApiDelegation(
+            token_id=tok.id, account_id=acc.id, jti="jti-tm",
+            secret_hash="f" * 64, expire_le=maintenant + timedelta(minutes=30),
+        )
+        session.add(deleg)
+        asset = Asset(
+            type="Ecran", marque="Dell", modele="P24",
+            numero_serie="ZZ-TEST-TM0", identifiant_interne="ZZ-TEST-IDTM0",
+            statut=AssetStatus.stock,
+        )
+        session.add(asset)
+        session.flush()
+
+        etat = materiel_correction_api.etat_materiel(asset)
+        contenu = {"asset_id": asset.id, "type": "PC portable", confirmations.ETAT_ATTENDU: etat}
+        cible = r.cible_de("materiel_correction", contenu)
+        op = "materiel_correction.modifier"
+        emp = r.empreinte(op, cible, contenu, api_v1.API_V1_VERSION)
+        conf = Confirmation(
+            id="conftmtest", token_id=tok.id, delegation_id=deleg.id,
+            account_id=acc.id, jti="jti-tm", operation=op, cible=cible,
+            contenu=contenu, empreinte=emp, version_contrat=api_v1.API_V1_VERSION,
+            resultat="modifie", objet_id=asset.id, statut="en_attente",
+            expire_le=maintenant + timedelta(minutes=5),
+        )
+        session.add(conf)
+        # Entre carte et clic, le referentiel change la casse du type ("PC Portable")
+        at.nom = "PC Portable"
+        session.add(at)
+        session.commit()
+
+        clic = confirmations.Clic(account=acc, jti="jti-tm", empreinte=emp, ip="127.0.0.1")
+        with pytest.raises(HTTPException) as exc_info:
+            confirmations.valider(session, conf.id, clic)
+        assert exc_info.value.status_code == 409
+
+        session.expire_all()
+        assert session.get(Asset, asset.id).type == "Ecran"
+        assert session.get(Confirmation, conf.id).statut == "annulee"
+        assert session.get(Confirmation, conf.id).motif == "situation_modifiee"
 
 
 def test_etat_materiel_couvre_tous_les_champs_dont_notes():

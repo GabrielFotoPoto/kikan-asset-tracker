@@ -117,6 +117,19 @@ describe("recapitulatif", () => {
     assert.deepEqual(changes.map((l) => l.champ), ["service"]);
     assert.deepEqual(inchanges.map((l) => l.champ), ["nom", "email"]);
   });
+  it("modification : ligne contexte (identite materiel) toujours separee pour rester visible sans deplier", () => {
+    const corr = [
+      { champ: "materiel", libelle: "Matériel", valeur: "#42, identifiant interne ZZ-TEST-042, n° de série ZZ-TEST-SN01", contexte: true },
+      { champ: "modele", libelle: "Modèle", valeur: "Latitude 5450", avant: "Latitude 5440" },
+      { champ: "numero_serie", libelle: "Numéro de série", valeur: "ZZ-TEST-SN01", avant: "ZZ-TEST-SN01" },
+    ];
+    assert.equal(estModification(corr), true);
+    const { contexte, changes, ignorees, inchanges } = separerChamps(corr);
+    assert.deepEqual(contexte.map((l) => l.champ), ["materiel"]);
+    assert.deepEqual(changes.map((l) => l.champ), ["modele"]);
+    assert.deepEqual(ignorees, []);
+    assert.deepEqual(inchanges.map((l) => l.champ), ["numero_serie"]);
+  });
   it("modification : une valeur proposee non ecrite (deja renseignee) n'est ni un changement ni un inchange muet", () => {
     const lier = [
       { champ: "id_externe", libelle: "Identifiant externe", valeur: "E1", avant: null },

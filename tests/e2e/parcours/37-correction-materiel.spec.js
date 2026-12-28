@@ -124,9 +124,16 @@ test("Carte avant/apres de correction materiel + remise en stock (rendu -> stock
     await externe.dispose();
   }
 
-  // 4. Ouvrir la carte avant/apres dans Kikan et verifier que notes n'est jamais affiche.
+  // 4. Ouvrir la carte avant/apres dans Kikan : identite materiel toujours visible sans deplier, notes jamais affiche.
   await page.goto(`/confirmations/${conf.id}`);
   await expect(carte(page)).toContainText("Correction d'une fiche matériel");
+  const enteteMateriel = carte(page).locator("dl.carte-kikan-contexte");
+  await expect(enteteMateriel).toBeVisible();
+  await expect(enteteMateriel).toContainText("Matériel");
+  await expect(enteteMateriel).toContainText(`#${actif.id}`);
+  await expect(enteteMateriel).toContainText(ident);
+  await expect(enteteMateriel).toContainText(sn);
+  await expect(carte(page).locator("details.carte-kikan-details")).not.toHaveAttribute("open", "");
   await expect(carte(page)).toContainText("Latitude 5440");
   await expect(carte(page)).toContainText("Latitude 5450");
   await expect(carte(page)).toContainText("rendu");
@@ -134,7 +141,14 @@ test("Carte avant/apres de correction materiel + remise en stock (rendu -> stock
   await expect(carte(page)).not.toContainText("Note interne non exposee");
 
   mkdirSync(DOSSIER_CAPTURES, { recursive: true });
-  await carte(page).screenshot({ path: `${DOSSIER_CAPTURES}/02-carte-correction-materiel.png` });
+  await carte(page).screenshot({ path: `${DOSSIER_CAPTURES}/02-carte-correction-materiel.png`, animations: "disabled" });
+
+  // Capture largeur telephone (390x844), puis retour a la largeur ordinateur.
+  const tailleInitiale = page.viewportSize();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(enteteMateriel).toBeVisible();
+  await carte(page).screenshot({ path: `${DOSSIER_CAPTURES}/02-carte-correction-materiel-mobile.png`, animations: "disabled" });
+  if (tailleInitiale) await page.setViewportSize(tailleInitiale);
 
   // 5. Valider sur la carte et verifier le recu + l'etat reel du materiel.
   await carte(page).getByRole("button", { name: "Valider et corriger le matériel" }).click();

@@ -189,11 +189,15 @@ export function estModification(recapitulatif) {
 }
 
 export function separerChamps(recapitulatif) {
+  const contexte = [];
   const changes = [];
   const ignorees = [];
   const inchanges = [];
-  for (const l of recapitulatif || []) (l.ignoree ? ignorees : l.avant === l.valeur ? inchanges : changes).push(l);
-  return { changes, ignorees, inchanges };
+  for (const l of recapitulatif || []) {
+    if (l.contexte) contexte.push(l);
+    else (l.ignoree ? ignorees : l.avant === l.valeur ? inchanges : changes).push(l);
+  }
+  return { contexte, changes, ignorees, inchanges };
 }
 
 // Titre du groupe des valeurs proposees non ecrites : un materiel est lie tel quel ; une fiche salarie n'est que completee.

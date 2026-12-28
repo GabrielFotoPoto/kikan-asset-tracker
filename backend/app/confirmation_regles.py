@@ -901,10 +901,31 @@ def _lignes_besoins(contenu: dict) -> list[dict]:
             for rang, b in enumerate(besoins)]
 
 
+def _identite_materiel(asset_id, avant: dict) -> str:
+    """Identite actuelle du materiel (relue par Kikan dans le perimetre de la personne, jamais renvoyee a l'assistant)."""
+    morceaux = []
+    if asset_id is not None:
+        morceaux.append(f"#{asset_id}")
+    ident = _texte(avant.get("identifiant_interne"))
+    if ident:
+        morceaux.append(f"identifiant interne {ident}")
+    sn = _texte(avant.get("numero_serie"))
+    if sn:
+        morceaux.append(f"n\u00b0 de s\u00e9rie {sn}")
+    return ", ".join(morceaux)
+
+
 def _recapitulatif_correction(genre: str, contenu: dict, avant: dict | None) -> list[dict]:
     """Correction : un champ envoye remplace la valeur (null l'efface), un champ absent n'est pas touche. Sans avant
     (reponse a l'assistant) : seulement les champs envoyes ; avec avant (carte) : tous, valeur = celle apres l'ecriture."""
     lignes = []
+    if genre == "materiel_correction" and avant is not None:
+        lignes.append({
+            "champ": "materiel",
+            "libelle": "Mat\u00e9riel",
+            "valeur": _identite_materiel(contenu.get("asset_id"), avant),
+            "contexte": True,
+        })
     identifiant = "asset_id" if genre == "materiel_correction" else "id_externe"
     for champ, libelle_champ in CHAMPS[genre]:
         envoye = champ in contenu

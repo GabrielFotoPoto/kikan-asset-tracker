@@ -136,11 +136,30 @@ def _nouvelles_valeurs(session: Session, scope: Scope, asset: Asset, champs: dic
     return valeurs
 
 
-def corriger_materiel(session: Session, scope: Scope, asset_id: int, champs: dict, *, strict: bool = True) -> dict:
+def _verifier_ecrit_egal_valide(valeurs: dict, champs: dict) -> None:
+    """Ecrit = valide : au clic, toute divergence entre les valeurs recalculees (catalogue marque/modele, type...)
+    et celles affichees sur la carte provoque un refus 409 situation_modifiee, sans rien ecrire."""
+    for champ, attendu in champs.items():
+        if champ == "entite_code":
+            continue
+        reel = valeurs.get(champ)
+        if champ == "statut" and reel is not None:
+            reel = getattr(reel, "value", reel)
+        if reel != attendu:
+            raise arrivees.Refus(
+                409,
+                "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
+            )
+
+
+def corriger_materiel(session: Session, scope: Scope, asset_id: int, champs: dict, *,
+                      strict: bool = True, verifier_valeurs: bool = False) -> dict:
     """Applique la correction sur la fiche verrouillee dans la transaction courante (sans commit ni avancement d'empreinte)."""
     asset = _materiel_verrouille(session, scope, asset_id)
     etat = etat_materiel(asset)
     valeurs = _nouvelles_valeurs(session, scope, asset, champs, strict=strict)
+    if verifier_valeurs:
+        _verifier_ecrit_egal_valide(valeurs, champs)
     changes = sorted(champ for champ, valeur in valeurs.items() if getattr(asset, champ) != valeur)
     if changes:
         for champ in changes:

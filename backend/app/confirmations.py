@@ -1205,7 +1205,7 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         from . import materiel_correction_api
         asset_id = int(contenu.pop("asset_id"))
         champs = CorrectionMaterielIn.model_validate(contenu).model_dump(exclude_unset=True)
-        return materiel_correction_api.corriger_materiel(session, portee, asset_id, champs, strict=True)
+        return materiel_correction_api.corriger_materiel(session, portee, asset_id, champs, strict=True, verifier_valeurs=True)
     item = (UserIn if genre == "users" else AssetIn).model_validate(contenu).model_dump()
     if genre == "users":
         integration.verrouiller_identifiants(session, [item])
