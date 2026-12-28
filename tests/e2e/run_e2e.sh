@@ -135,6 +135,28 @@ if [ "$MODE" != parcours ]; then
   KIKAN_PREFIX="$PFX" KIKAN_ADMIN_PASSWORD="$KIKAN_E2E_PASSWORD" bash scripts/demo.sh charger | tail -3 \
     || { echo "Chargement du jeu de demonstration en echec" >&2; exit 1; }
   PROJET="$MODE"
+else
+  docker exec "$PFX-api" python -c '
+import sys; sys.path.insert(0, "/app")
+from datetime import timedelta
+from sqlmodel import Session, select
+from app.db import engine
+from app.models import FuiteProposition, utcnow
+now = utcnow()
+with Session(engine) as s:
+    for idx, (emp, titre, niveau, conf, fourn) in enumerate([
+        ("zz-test-e2e-fuite-1", "Fuite confirmee Alpha ZZ-TEST", "confirmed", True, "Alpha ZZ-TEST"),
+        ("zz-test-e2e-fuite-2", "Revendication Beta ZZ-TEST", "credible", False, "Beta ZZ-TEST"),
+    ]):
+        if not s.exec(select(FuiteProposition).where(FuiteProposition.empreinte == emp)).first():
+            s.add(FuiteProposition(
+                empreinte=emp, titre=titre, niveau=niveau, confirme=conf,
+                publie_le=now - timedelta(hours=idx + 1),
+                lien=f"https://frenchbreaches.com/zz-test-{idx + 1}",
+                fournisseur_touche=fourn, lu_le=now, statut="a_valider",
+            ))
+    s.commit()
+' >/dev/null || { echo "Injection des propositions ZZ-TEST en echec" >&2; exit 1; }
 fi
 
 echo "== Playwright ($PROJET) =="

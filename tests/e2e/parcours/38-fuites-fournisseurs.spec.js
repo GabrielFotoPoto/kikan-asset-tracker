@@ -10,9 +10,11 @@
  * Licence GPLv3 (voir LICENSE).
  */
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { apiGet, apiPost, PASSAGE } from "../lib/session.js";
 
 const SORTIE = process.env.KIKAN_E2E_SORTIE || "tests/e2e/sortie";
 
@@ -260,6 +262,133 @@ async function simulerFuites(page, { vide = false, erreur = false } = {}) {
 }
 
 test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
+
+test("Fuites fournisseurs (vraies routes) : suivre, creer ticket, cocher/decocher, clore et captures", async ({ page }) => {
+  await page.goto("/fuites-fournisseurs");
+  await expect(page.getByRole("heading", { level: 1, name: "Fuites fournisseurs" })).toBeVisible();
+
+  const listeProps = page.getByRole("list", { name: "Propositions" }).getByRole("listitem");
+  await expect(listeProps.first()).toBeVisible();
+  await expect(page.getByText("Fuite confirmee Alpha ZZ-TEST")).toBeVisible();
+
+  // 1. Onglet Fournisseurs suivis : suivre un fournisseur reel en base + captures Nuit / Clair
+  await page.getByRole("tab", { name: "Fournisseurs suivis" }).click();
+  await page.getByLabel("Nom du fournisseur ou produit").fill("LogiPaie ZZ-TEST");
+  await page.getByLabel("Alias facultatifs (séparés par des virgules)").fill("Portail Paie ZZ-TEST");
+  await page.getByRole("button", { name: "Ajouter à la liste" }).click();
+  await expect(page.getByText("Fournisseur « LogiPaie ZZ-TEST » ajouté.")).toBeVisible();
+
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+  await page.screenshot({ path: cheminCapture("fuites-reel-fournisseurs-nuit.png"), fullPage: true });
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+  await page.screenshot({ path: cheminCapture("fuites-reel-fournisseurs-clair.png"), fullPage: true });
+  await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+
+  // 2. Onglet Reglages : enregistrer un reglage sans activer le flux + captures Nuit / Clair
+  await page.getByRole("tab", { name: "Réglages" }).click();
+  await page.getByLabel("Fréquence de lecture (heures)").fill("12");
+  await page.getByRole("button", { name: "Enregistrer les réglages" }).click();
+  await expect(page.getByText("Réglages enregistrés.")).toBeVisible();
+
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+  await page.screenshot({ path: cheminCapture("fuites-reel-reglages-nuit.png"), fullPage: true });
+  await page.evaluate(() => document.documentElement.setAttribute("data-theme", "light"));
+  await page.screenshot({ path: cheminCapture("fuites-reel-reglages-clair.png"), fullPage: true });
+  await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
+
+  // 3. Revenir aux Propositions et creer un vrai ticket depuis la proposition ZZ-TEST
+  await page.getByRole("tab", { name: "Propositions" }).click();
+  const propAlpha = page.getByRole("list", { name: "Propositions" }).getByRole("listitem").filter({ hasText: "Fuite confirmee Alpha ZZ-TEST" });
+  await propAlpha.getByRole("button", { name: "Créer un ticket" }).click();
+  const dialog = page.getByRole("dialog", { name: "Créer un ticket depuis cette proposition" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Créer le ticket" }).click();
+  await expect(page.getByText("Ticket créé.")).toBeVisible();
+
+  const lienTicket = page.getByRole("link", { name: "Ouvrir le ticket" });
+  await expect(lienTicket).toBeVisible();
+  const hrefTicket = await lienTicket.getAttribute("href");
+  const ticketId = Number(String(hrefTicket).split("/").pop());
+  expect(ticketId).toBeGreaterThan(0);
+
+  // 4. Ouvrir le vrai ticket : pas d'expediteur non verifie, cocher/decocher, recharger
+  await lienTicket.click();
+  await expect(page).toHaveURL(new RegExp(`/tickets/${ticketId}$`));
+  await expect(page.getByText("Expéditeur non vérifié")).toHaveCount(0);
+
+  const zoneActions = page.getByRole("region", { name: "Actions de vérification (fuite fournisseur)" });
+  await expect(zoneActions).toBeVisible();
+  const caseContacter = zoneActions.getByLabel("Contacter le fournisseur");
+  await expect(caseContacter).not.toBeChecked();
+
+  const repCocher = page.waitForResponse((r) => r.url().includes(`/api/fuites-fournisseurs/tickets/${ticketId}/actions/`) && r.request().method() === "PUT");
+  await caseContacter.click();
+  expect((await repCocher).status()).toBe(200);
+  await expect(caseContacter).toBeChecked();
+  await expect(zoneActions).toContainText("Fait par admin");
+  await page.screenshot({ path: cheminCapture("fuites-reel-ticket-cases.png"), fullPage: true });
+
+  await page.reload();
+  const zoneApresReload = page.getByRole("region", { name: "Actions de vérification (fuite fournisseur)" });
+  await expect(zoneApresReload.getByLabel("Contacter le fournisseur")).toBeChecked();
+
+  const repDecocher = page.waitForResponse((r) => r.url().includes(`/api/fuites-fournisseurs/tickets/${ticketId}/actions/`) && r.request().method() === "PUT");
+  await zoneApresReload.getByLabel("Contacter le fournisseur").click();
+  expect((await repDecocher).status()).toBe(200);
+  await expect(zoneApresReload.getByLabel("Contacter le fournisseur")).not.toBeChecked();
+
+  // 5. Clore le ticket et verifier les cases visibles mais desactivees
+  await apiPost(page.request, `/tickets/${ticketId}/securite/niveau`, { niveau_securite: "sans_suite" });
+  await apiPost(page.request, `/tickets/${ticketId}/statut`, { statut: "en_cours" });
+  await apiPost(page.request, `/tickets/${ticketId}/statut`, { statut: "resolu" });
+  await apiPost(page.request, `/tickets/${ticketId}/statut`, { statut: "ferme" });
+
+  await page.reload();
+  const zoneClos = page.getByRole("region", { name: "Actions de vérification (fuite fournisseur)" });
+  await expect(zoneClos).toBeVisible();
+  await expect(zoneClos).toContainText("Ticket clos ou annulé : les cases ne peuvent plus être modifiées.");
+  await expect(zoneClos.getByLabel("Contacter le fournisseur")).toBeDisabled();
+  await page.screenshot({ path: cheminCapture("fuites-reel-ticket-clos.png"), fullPage: true });
+});
+
+test("Fuites fournisseurs (vraies routes) : comptes rh et lecture sans menu, page ni compteur", async ({ page, browser }, testInfo) => {
+  const baseURL = testInfo.project.use.baseURL;
+  const suffixe = PASSAGE.toLowerCase();
+  for (const role of ["rh", "lecture"]) {
+    const compte = {
+      username: `${role}.fuites.${suffixe}`,
+      password: `Fu-${randomBytes(12).toString("hex")}-Aa1`,
+    };
+    await apiPost(page.request, "/auth/accounts", {
+      ...compte,
+      role,
+      portee_globale: true,
+      nom_affiche: `${role.toUpperCase()} Fuites ZZ-TEST`,
+    });
+
+    const contexte = await browser.newContext({ baseURL, ignoreHTTPSErrors: true, storageState: { cookies: [], origins: [] } });
+    try {
+      const p = await contexte.newPage();
+      await p.goto("/");
+      await p.getByLabel("Identifiant").fill(compte.username);
+      await p.getByLabel("Mot de passe").fill(compte.password);
+      await p.getByRole("button", { name: "Se connecter" }).click();
+      await expect(p.getByRole("navigation")).toBeVisible();
+
+      await expect(p.getByRole("link", { name: /Fuites fournisseurs/ })).toHaveCount(0);
+      const compteurs = await apiGet(p.request, "/accueil/compteurs");
+      expect(compteurs).not.toHaveProperty("fuites_a_valider");
+
+      const repApi = await p.request.get("/api/fuites-fournisseurs/propositions");
+      expect(repApi.status()).toBe(404);
+
+      await p.goto("/fuites-fournisseurs");
+      await expect(p.getByRole("heading", { level: 1, name: "Fuites fournisseurs" })).toHaveCount(0);
+    } finally {
+      await contexte.close();
+    }
+  }
+});
 
 test("Fuites fournisseurs : propositions, fournisseurs, reglages, ticket et captures", async ({ page }) => {
   await simulerFuites(page);
