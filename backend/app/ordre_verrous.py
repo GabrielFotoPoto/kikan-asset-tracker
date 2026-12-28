@@ -161,6 +161,11 @@ qui prend `FuiteFournisseurSuivi` avant les `FuiteProposition` liees par cle etr
 (`4_100_841`, rang 8) en fin de transaction (reouverture sur confirmation). Ecarter/retablir verrouillent
 `FuiteProposition` par identifiant croissant (`FOR UPDATE`, rang 7) et la purge utilise `FOR UPDATE SKIP LOCKED` borne
 (rang 7), toujours avant `audit_scelle` (`4_100_841`, rang 8).
+La creation d'un ticket de securite depuis une proposition (`fuites_fournisseurs_tickets.py`) verrouille le compte createur
+(rang 4, `FOR KEY SHARE` via `tickets.retenir_comptes`), puis la ligne `FuiteProposition` (`FOR UPDATE`, rang 7), puis cree le
+ticket (`TicketCompteur`, `Ticket`, `TicketSecurityDetail`) et ses 5 lignes `FuiteTicketAction`, avant `audit_scelle` (rang 8) ;
+la coche d'une action verrouille le compte (rang 4), la ligne `Ticket` (`FOR UPDATE`, rang 7) puis `FuiteTicketAction` (`FOR UPDATE`),
+avant `audit_scelle` (rang 8).
 
 Documentation : SECURITY.md, section « Ordre des verrous ».
 """
