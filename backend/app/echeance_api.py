@@ -43,7 +43,7 @@ def materiel_lie(session: Session, systeme: str, ext: str) -> int:
 
 
 def reporter(session: Session, systeme: str, scope: Scope, ext: str, item: dict, *, profil: str, acteur: str) -> dict:
-    """Nouvelle echeance (obligatoire en /v1 : supprimer l'echeance reste un geste de l'ecran) et motif facultatif."""
+    """Nouvelle echeance (None retire l'echeance avec motif obligatoire, sous carte pour un assistant) et motif."""
     maximum = durees_reglages.lire_echeance_max_mois(session)
     lever(refus_report(None, None, None, jour_local(), profil, maximum))   # profil d'abord : jeton outil 403, avant toute recherche
     asset_id = materiel_lie(session, systeme, ext)

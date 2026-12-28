@@ -47,7 +47,7 @@ from app.besoins_regles import CLOS, DEJA_CE_STATUT, PRIS_EN_CHARGE, RH_ANNULE_S
 from app.confirmation_regles import CHAMPS_CONTEXTE, OPERATIONS  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.docname import jour_local  # noqa: E402
-from app.models import Account, ApiToken, AuditLog, Besoin, EmployeeStatus, ExternalLink, User  # noqa: E402
+from app.models import Account, ApiToken, AuditLog, Besoin, BesoinCategorie, EmployeeStatus, ExternalLink, User  # noqa: E402
 
 B = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 ADMIN = os.environ.get("TEST_ADMIN_USER", "admin")
@@ -580,6 +580,183 @@ s, r = statut(BP_ID, "annule")
 show("besoin purge -> 404", s == 404, s)
 s, r = creer("zzbe-bp", salarie="zzbe-sa")
 show("son identifiant externe est de nouveau libre", s == 200 and r["resultat"] == "cree", (s, r))
+
+print("== Correction d'un besoin (#758) : PUT /v1/besoins/{besoin_id} ==")
+def corriger(bid, corps, *, token=OUTIL, dry=False, delegation=None):
+    q = "?dry_run=true" if dry else ""
+    return call("PUT", f"/v1/besoins/{bid}{q}", corps, bearer=token, delegation=delegation)
+
+s0, r0 = creer("zzbe-cor1", categorie="ZZBE Portable", gamme="Standard", commentaire="Commentaire secret existant", date_souhaitee=DEMAIN)
+COR1 = r0.get("id") if s0 == 200 else None
+show("jeton outil correction (sans dry_run) -> 403 avant toute recherche",
+     corriger(INEXISTANT, {"gamme": "Pro"}, token=OUTIL)[0] == 403)
+show("jeton outil correction (avec dry_run) -> 403",
+     corriger(COR1, {"gamme": "Pro"}, token=OUTIL, dry=True)[0] == 403)
+s_dir, _ = corriger(COR1, {"gamme": "Pro"}, token=ASSIST, delegation=DEL)
+show("assistant correction sans simulation -> 403", s_dir == 403, s_dir)
+s_inc, r_inc = corriger(COR1, {"gamme": "Standard"}, token=ASSIST, dry=True, delegation=DEL)
+show("champ identique : resultat inchange, sans confirmation, sans commentaire secret",
+     s_inc == 200 and set(r_inc) == {"simulation", "resultat", "id", "statut", "champs"}
+     and r_inc["resultat"] == "inchange" and r_inc["champs"] == []
+     and "Commentaire secret existant" not in json.dumps(r_inc), (s_inc, r_inc))
+s_sim, r_sim = corriger(COR1, {"gamme": "pro", "quantite": 2, "date_souhaitee": PLUS_TARD},
+                        token=ASSIST, dry=True, delegation=DEL)
+CONF_COR = r_sim.get("confirmation") if s_sim == 200 else None
+b_avant = besoin(COR1)
+show("assistant rh simulation sur demande : reponse concise sans commentaire secret, casse canonique Pro",
+     s_sim == 200 and set(r_sim) == {"simulation", "resultat", "id", "statut", "champs", "confirmation"}
+     and set(r_sim["champs"]) == {"gamme", "quantite", "date_souhaitee"}
+     and "Commentaire secret existant" not in json.dumps(r_sim)
+     and CONF_COR is not None and CONF_COR["operation"] == "besoins_correction.besoin"
+     and {l["champ"]: l["valeur"] for l in CONF_COR["recapitulatif"]}.get("gamme") == "Pro"
+     and b_avant.gamme == "Standard" and b_avant.quantite == 1, (s_sim, r_sim))
+s_c, C_COR = carte(CONF_COR["id"], "sec_be_rh") if CONF_COR else (0, None)
+lignes_cor = {l["champ"]: l for l in (C_COR or {}).get("recapitulatif") or []}
+show("carte montre salarie et avant/apres des seuls champs modifies (pas commentaire)",
+     s_c == 200 and "commentaire" not in lignes_cor
+     and lignes_cor.get("salarie", {}).get("valeur") == "ZZBE zzbe-sa FICTIF"
+     and lignes_cor.get("gamme", {}).get("avant") == "Standard" and lignes_cor.get("gamme", {}).get("valeur") == "Pro"
+     and lignes_cor.get("quantite", {}).get("avant") == "1" and lignes_cor.get("quantite", {}).get("valeur") == "2",
+     (s_c, lignes_cor))
+debut = max_audit()
+s_ok, r_ok = cliquer(CONF_COR, "sec_be_rh")
+b_apres = besoin(COR1)
+lignes_audit = [a for a in audit_depuis(debut) if a.action.startswith("api_")]
+show("clic applique la correction et la trace",
+     s_ok == 200 and r_ok["resultat"] == "modifie" and b_apres.gamme == "Pro" and b_apres.quantite == 2
+     and str(b_apres.date_souhaitee) == PLUS_TARD
+     and [(a.action, a.target, a.confirme_par) for a in lignes_audit] == [("api_besoin_correction", f"besoins/{COR1}", "sec_be_rh")],
+     (s_ok, r_ok))
+
+s_cat, r_cat = corriger(COR1, {"categorie": "ZZBE Ecran"}, token=ASSIST, dry=True, delegation=DEL)
+CONF_CAT = r_cat.get("confirmation") if s_cat == 200 else None
+_, C_CAT = carte(CONF_CAT["id"], "sec_be_rh") if CONF_CAT else (0, None)
+lignes_cat = {l["champ"]: l for l in (C_CAT or {}).get("recapitulatif") or []}
+s_cat_ok, _ = cliquer(CONF_CAT, "sec_be_rh") if CONF_CAT else (0, None)
+show("changement categorie efface gamme incompatible sur carte puis au clic",
+     s_cat == 200 and CONF_CAT is not None and set(r_cat["champs"]) == {"categorie", "gamme"}
+     and lignes_cat.get("categorie", {}).get("avant") == "ZZBE Portable"
+     and lignes_cat.get("categorie", {}).get("valeur") == "ZZBE Ecran"
+     and lignes_cat.get("gamme", {}).get("avant") == "Pro" and lignes_cat.get("gamme", {}).get("valeur") is None
+     and s_cat_ok == 200 and besoin(COR1).type == "ZZBE Ecran" and besoin(COR1).gamme is None,
+     (s_cat, lignes_cat, s_cat_ok))
+
+s_com, r_com = corriger(COR1, {"commentaire": "Note secrete ZZBE_COR1"}, token=ASSIST, dry=True, delegation=DEL)
+CONF_COM = r_com.get("confirmation") if s_com == 200 else None
+debut = max_audit()
+s_com_ok, _ = cliquer(CONF_COM, "sec_be_rh") if CONF_COM else (0, None)
+texte_audit = " ".join(f"{a.action} {a.target} {a.detail}" for a in audit_depuis(debut))
+show("commentaire libre applique au clic et jamais recopie dans les logs",
+     s_com_ok == 200 and besoin(COR1).commentaire == "Note secrete ZZBE_COR1"
+     and "Note secrete ZZBE_COR1" not in texte_audit, (s_com, s_com_ok, texte_audit))
+
+statut(COR1, "en_preparation")
+s_rh_prep, _ = corriger(COR1, {"quantite": 3}, token=ASSIST, dry=True, delegation=DEL)
+show("assistant rh sur en_preparation -> 409", s_rh_prep == 409, s_rh_prep)
+s_it_prep, r_it_prep = corriger(COR1, {"quantite": 3}, token=ASSIST_I, dry=True, delegation=DEL_I)
+CONF_IT = r_it_prep.get("confirmation") if s_it_prep == 200 else None
+s_it_ok, _ = cliquer(CONF_IT, "sec_be_info") if CONF_IT else (0, None)
+show("assistant informatique sur en_preparation -> 200 + clic applique",
+     s_it_prep == 200 and CONF_IT is not None and s_it_ok == 200 and besoin(COR1).quantite == 3, (s_it_prep, s_it_ok))
+
+s0_clos, r0_clos = creer("zzbe-cor-clos", categorie="ZZBE Portable", gamme="Standard")
+CLOS_ID = r0_clos.get("id") if s0_clos == 200 else None
+statut(CLOS_ID, "annule")
+show("besoin clos -> 409", corriger(CLOS_ID, {"quantite": 2}, token=ASSIST_I, dry=True, delegation=DEL_I)[0] == 409)
+s_hp, r_hp = corriger(BB1_ID, {"quantite": 2}, token=ASSIST, dry=True, delegation=DEL)
+s_nx, r_nx = corriger(INEXISTANT, {"quantite": 2}, token=ASSIST, dry=True, delegation=DEL)
+show("besoin hors droits/perimetre -> 404 identique a inexistant", s_hp == s_nx == 404 and r_hp == r_nx, (s_hp, s_nx))
+
+for n, (champ, corps) in enumerate(MODIFS.items()):
+    s_m, r_m = creer(f"zzbe-cm{n}", categorie="ZZBE Portable", gamme="Standard", commentaire="dock")
+    CM_ID = r_m.get("id") if s_m == 200 else None
+    s_sim_m, R_M = corriger(CM_ID, {"quantite": 4}, token=ASSIST, dry=True, delegation=DEL)
+    CONF_M = R_M.get("confirmation") if s_sim_m == 200 else None
+    adm("PUT", f"/besoins/{CM_ID}", corps)
+    s_clk, _ = cliquer(CONF_M, "sec_be_rh") if CONF_M else (0, None)
+    attendu_q = 3 if champ == "quantite" else 1
+    show(f"correction {champ} modifie a l'ecran avant clic -> 409, quantite non ecrasee",
+         s_clk == 409 and besoin(CM_ID).quantite == attendu_q, (s_sim_m, s_clk, besoin(CM_ID).quantite))
+
+s0_dr, r0_dr = creer("zzbe-cor-dr", categorie="ZZBE Portable", gamme="Standard")
+DR_ID = r0_dr.get("id") if s0_dr == 200 else None
+s1_dr, R_DR = corriger(DR_ID, {"quantite": 5}, token=ASSIST_M, dry=True, delegation=DEL_M)
+CONF_DR = R_DR.get("confirmation") if s1_dr == 200 else None
+role_force("sec_be_info", "lecture", True)
+try:
+    s2_dr, _ = cliquer(CONF_DR, "sec_be_info") if CONF_DR else (0, None)
+    s3_dr, C_DR = carte(CONF_DR["id"], "sec_be_info") if CONF_DR else (0, None)
+finally:
+    role_force("sec_be_info", "informatique", False)
+show("compte qui perd son droit avant clic -> 403 droit_retire, rien ecrit",
+     CONF_DR is not None and s2_dr == 403 and C_DR["motif"] == "droit_retire" and besoin(DR_ID).quantite == 1,
+     (s1_dr, s2_dr, C_DR and C_DR["motif"]))
+
+# 1) Gamme non affichee sur la carte devenue incompatible avant le clic -> 409 situation_modifiee, rien ecrit
+with Session(engine) as s:
+    cat_ec = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Ecran")).first()
+    anc_gammes_ec = list(cat_ec.gammes or [])
+    cat_ec.gammes = ["Standard", "XL"]
+    s.add(cat_ec)
+    s.commit()
+try:
+    s0_g1, r0_g1 = creer("zzbe-cor-g1", categorie="ZZBE Portable", gamme="Standard")
+    G1_ID = r0_g1.get("id") if s0_g1 == 200 else None
+    s1_g1, R_G1 = corriger(G1_ID, {"categorie": "ZZBE Ecran"}, token=ASSIST_M, dry=True, delegation=DEL_M)
+    CONF_G1 = R_G1.get("confirmation") if s1_g1 == 200 else None
+    with Session(engine) as s:
+        cat_ec = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Ecran")).first()
+        cat_ec.gammes = ["XL"]
+        s.add(cat_ec)
+        s.commit()
+    s2_g1, _ = cliquer(CONF_G1, "sec_be_info") if CONF_G1 else (0, None)
+    s3_g1, C_G1 = carte(CONF_G1["id"], "sec_be_info") if CONF_G1 else (0, None)
+finally:
+    with Session(engine) as s:
+        cat_ec = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Ecran")).first()
+        cat_ec.gammes = anc_gammes_ec
+        s.add(cat_ec)
+        s.commit()
+b_g1 = besoin(G1_ID) if G1_ID else None
+show("gamme retiree entre carte et clic (categorie seule sur carte) -> 409 situation_modifiee, rien ecrit",
+     s1_g1 == 200 and R_G1.get("champs") == ["categorie"] and s2_g1 == 409
+     and C_G1 is not None and C_G1["statut"] == "annulee" and C_G1["motif"] == "situation_modifiee"
+     and b_g1 is not None and b_g1.type == "ZZBE Portable" and b_g1.gamme == "Standard",
+     (s1_g1, R_G1.get("champs"), s2_g1, C_G1 and (C_G1["statut"], C_G1["motif"]), b_g1 and (b_g1.type, b_g1.gamme)))
+
+# 2) Gamme proposee explicitement puis retiree de la liste avant le clic -> refus, rien ecrit
+s0_g2, r0_g2 = creer("zzbe-cor-g2", categorie="ZZBE Portable", gamme="Standard")
+G2_ID = r0_g2.get("id") if s0_g2 == 200 else None
+s1_g2, R_G2 = corriger(G2_ID, {"gamme": "Pro"}, token=ASSIST_M, dry=True, delegation=DEL_M)
+CONF_G2 = R_G2.get("confirmation") if s1_g2 == 200 else None
+with Session(engine) as s:
+    cat_po = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Portable")).first()
+    anc_gammes_po = list(cat_po.gammes or [])
+    cat_po.gammes = ["Standard"]
+    s.add(cat_po)
+    s.commit()
+try:
+    s2_g2, _ = cliquer(CONF_G2, "sec_be_info") if CONF_G2 else (0, None)
+    s3_g2, C_G2 = carte(CONF_G2["id"], "sec_be_info") if CONF_G2 else (0, None)
+finally:
+    with Session(engine) as s:
+        cat_po = s.exec(select(BesoinCategorie).where(BesoinCategorie.nom == "ZZBE Portable")).first()
+        cat_po.gammes = anc_gammes_po
+        s.add(cat_po)
+        s.commit()
+b_g2 = besoin(G2_ID) if G2_ID else None
+show("gamme explicite retiree entre carte et clic -> refus, rien ecrit",
+     s1_g2 == 200 and s2_g2 in (409, 422) and C_G2 is not None and C_G2["statut"] == "annulee"
+     and b_g2 is not None and b_g2.gamme == "Standard",
+     (s1_g2, s2_g2, C_G2 and (C_G2["statut"], C_G2["motif"]), b_g2 and b_g2.gamme))
+
+# 3) {} et categorie: null -> 422 sans carte
+s_vide, r_vide = corriger(G1_ID, {}, token=ASSIST_M, dry=True, delegation=DEL_M)
+s_cat_nul, r_cat_nul = corriger(G1_ID, {"categorie": None}, token=ASSIST_M, dry=True, delegation=DEL_M)
+show("corps vide {} et categorie null -> 422 sans carte",
+     s_vide == 422 and isinstance(r_vide, dict) and "confirmation" not in r_vide
+     and s_cat_nul == 422 and isinstance(r_cat_nul, dict) and "confirmation" not in r_cat_nul,
+     (s_vide, s_cat_nul))
 
 print("== Bilan ==")
 print("ECHECS : %d" % fails)

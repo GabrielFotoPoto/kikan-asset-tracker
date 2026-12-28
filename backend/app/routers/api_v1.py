@@ -612,6 +612,39 @@ class StatutBesoinOut(BaseModel):
         "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
 
 
+class BesoinCorrectionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    categorie: str | None = Field(default=None, min_length=1, max_length=100,
+                                  description="Categorie de besoin active (GET /v1/referentiels/categories-besoin)")
+    gamme: str | None = Field(default=None, max_length=40, description="Gamme de la categorie (null pour effacer)")
+    quantite: StrictInt | None = Field(default=None, ge=1, le=20)
+    commentaire: str | None = Field(default=None, max_length=200, description="Precision utile, sans donnee personnelle (null pour effacer)")
+    date_souhaitee: date | None = Field(default=None, description="Date souhaitee (null pour effacer)")
+
+    @field_validator("categorie", "quantite")
+    @classmethod
+    def _non_nul(cls, v):
+        if v is None:
+            raise ValueError("Ce champ ne peut pas etre nul")
+        return v
+
+    @model_validator(mode="after")
+    def _au_moins_un_champ(self):
+        if not self.model_fields_set:
+            raise ValueError("Au moins un champ a corriger est requis")
+        return self
+
+
+class BesoinCorrigeOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie", "inchange"]
+    id: int = Field(description="Identifiant Kikan du besoin")
+    statut: StatutBesoin
+    champs: list[str] = Field(description="Noms des champs modifies (vide si inchange)")
+    confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
+        "Jeton assistant seulement, simulation d'une modification : confirmation a faire valider par la personne"))
+
+
 class DepartIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     date_sortie: date = Field(description="Date de sortie ; redeclarer un depart en cours corrige cette date")
@@ -808,16 +841,23 @@ class RetraitAccesOut(BaseModel):
 
 class ReportEcheanceIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    echeance: date = Field(description=(
-        "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; plus tard (report) ou plus tot (avancement). "
-        "Supprimer l'echeance se fait dans Kikan"))
+    echeance: date | None = Field(description=(
+        "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; "
+        "plus tard (report) ou plus tot (avancement) ; null pour retirer l'echeance (motif obligatoire, assistant sous carte)"))
     motif: str | None = Field(default=None, max_length=200, description=(
-        "Facultatif, garde dans l'historique des reports (jamais dans le journal d'audit)"))
+        "Facultatif pour un report, obligatoire pour retirer l'echeance (null) ; garde dans l'historique des reports "
+        "(jamais dans le journal d'audit)"))
 
     @field_validator("motif")
     @classmethod
     def _motif(cls, v: str | None) -> str | None:
         return integration.clean(v, 200)
+
+    @model_validator(mode="after")
+    def _motif_si_retrait(self) -> "ReportEcheanceIn":
+        if self.echeance is None and not self.motif:
+            raise ValueError("Le motif est obligatoire pour retirer une échéance de renouvellement")
+        return self
 
 
 class ReportEcheanceOut(BaseModel):
@@ -829,6 +869,20 @@ class ReportEcheanceOut(BaseModel):
     echeance: date
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation : confirmation a faire valider par la personne"))
+
+
+class RetraitEcheanceSimuleOut(BaseModel):
+    simulation: Literal[True]
+    resultat: Literal["modifie"]
+    id: int = Field(description="Identifiant Kikan du materiel")
+    id_externe: str
+    echeance_precedente: date | None
+    confirmation: ConfirmationProposeeOut
+
+
+# Code a part (202) : rendre ReportEcheanceOut.echeance nullable romprait le contrat /v1.
+RETRAIT_ECHEANCE_SIMULE = {202: {"model": RetraitEcheanceSimuleOut,
+                                 "description": "Retrait d'echeance (echeance: null) : carte proposee, rien n'est ecrit avant le clic de la personne"}}
 
 
 MISE_A_JOUR_MATERIEL = (
@@ -1365,6 +1419,43 @@ def changer_statut_besoin_v1(data: StatutBesoinIn, besoin_id: int = Path(ge=1, l
     return reponse
 
 
+@router.put("/besoins/{besoin_id}", response_model=BesoinCorrigeOut, response_model_exclude_unset=True,
+            summary="Corriger un besoin de materiel ouvert (categorie, gamme, quantite, commentaire, date souhaitee)",
+            description=("Jeton assistant seulement (?dry_run=true, puis confirmation). Jeton outil : 403. "
+                         "Regles du role de la personne (rh : besoin encore en demande seulement ; "
+                         "informatique : demande ou en_preparation). Besoin clos : 409."),
+            responses=_erreurs({403: ECRITURE_REFUSEE + " : correction reservee aux assistants sous confirmation",
+                                404: INTROUVABLE,
+                                409: "Besoin clos ou deja pris en charge (rh)",
+                                422: "Donnees invalides, categorie ou gamme hors referentiel", 429: TROP_EN_ATTENTE}),
+            openapi_extra=_droit("besoins_ecriture"))
+def corriger_besoin_v1(data: BesoinCorrectionIn, besoin_id: int = Path(ge=1, le=2_147_483_647), dry_run: bool = False,
+                       auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("besoins_ecriture")
+    if not auth.assistant:
+        raise HTTPException(403, ECRITURE_REFUSEE + " : correction reservee aux assistants sous confirmation")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    champs = set(data.model_fields_set)
+    brut = data.model_dump(include=champs)
+    item = _normaliser_assistant(session, auth, "besoins_correction", brut)
+    profil = _profil(auth, besoins_api.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: besoins_api.corriger_besoin(session, auth.scope, besoin_id, item, champs, profil=profil),
+                          dry_run)
+    detail = ", ".join(resultat["champs"]) or "aucun changement"
+    audit(auth.actor, "api_besoin_correction_simulation" if dry_run else "api_besoin_correction",
+          target=f"besoins/{besoin_id}", detail=detail)
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": besoin_id, "statut": resultat["statut"],
+               "champs": resultat["champs"]}
+    if resultat["resultat"] == resultats.MODIFIE:
+        champs_mod = set(resultat["champs"])
+        item_json = BesoinCorrectionIn.model_validate({c: resultat[c] for c in champs_mod}).model_dump(mode="json",
+                                                                                                      include=champs_mod)
+        contenu = {"besoin_id": besoin_id, **{c: item_json[c] for c in resultat["champs"]}}
+        reponse["confirmation"] = _proposer(session, auth, "besoins_correction", contenu, resultats.MODIFIE, besoin_id,
+                                            resultat["etat"], entite_id=resultat["entite_id"])
+    return reponse
+
+
 @router.post("/users/{id_externe}/depart", response_model=DepartOut, response_model_exclude_unset=True,
              summary="Declarer le depart d'un salarie (ou corriger sa date de sortie)",
              description=("Le salarie passe en_depart. Redeclarer la meme date repond inchange ; une autre date la corrige. "
@@ -1740,14 +1831,17 @@ def retirer_acces_v1(request: Request, acces_id: int = Path(ge=1, le=2_147_483_6
 
 
 @router.post("/assets/{id_externe}/report-echeance", response_model=ReportEcheanceOut, response_model_exclude_unset=True,
-             summary="Reporter (ou avancer) l'echeance de renouvellement d'un materiel",
-             description=("Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Reserve a "
-                          "l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil "
-                          "recoit 403."),
-             responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
-                                 404: INTROUVABLE,
-                                 409: "Materiel rendu, reforme ou non restitue, ou echeance deja a cette date",
-                                 422: "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), ou donnees invalides", 429: TROP_EN_ATTENTE}),
+             summary="Reporter, avancer ou retirer l'echeance de renouvellement d'un materiel",
+             description=("Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. "
+                          "Envoyer `echeance: null` avec un `motif` obligatoire retire l'echeance (plus de suivi de "
+                          "renouvellement) et repond 202 (RetraitEcheanceSimuleOut). Un report garde sa reponse 200 "
+                          "(ReportEcheanceOut). Reserve a l'informatique : jeton assistant (?dry_run=true puis "
+                          "confirmation par la personne) ; un jeton outil recoit 403."),
+             responses={**RETRAIT_ECHEANCE_SIMULE,
+                        **_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
+                                    404: INTROUVABLE,
+                                    409: "Materiel rendu, reforme ou non restitue, ou echeance deja a cette date",
+                                    422: "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), motif absent pour un retrait, ou donnees invalides", 429: TROP_EN_ATTENTE})},
              openapi_extra=_droit("assets_ecriture"))
 def reporter_echeance_v1(request: Request, data: ReportEcheanceIn, id_externe: str = Path(max_length=100),
                          dry_run: bool = False, auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
@@ -1760,13 +1854,20 @@ def reporter_echeance_v1(request: Request, data: ReportEcheanceIn, id_externe: s
                                                                  profil=profil, acteur=auth.actor), dry_run)
     precedente = resultat["echeance_precedente"]
     audit(auth.actor, "api_echeance_report_simulation" if dry_run else "api_echeance_report", target=f"assets/{resultat['id']}",
-          ip=client_ip(request), detail=f"{precedente or 'aucune'} -> {resultat['echeance']}" + _pour(auth))   # jamais le motif
+          ip=client_ip(request), detail=f"{precedente or 'aucune'} -> {resultat['echeance'] or 'aucune'}" + _pour(auth))   # jamais le motif
     reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "id": resultat["id"], "id_externe": id_externe,
                "echeance_precedente": precedente, "echeance": resultat["echeance"]}
     if auth.assistant:
         contenu = {"id_externe": id_externe, "echeance_precedente": precedente.isoformat() if precedente else None,
-                   "echeance": data.echeance.isoformat(), "motif": item.get("motif")}
-        reponse["confirmation"] = _proposer(session, auth, "echeances", contenu, resultats.MODIFIE, resultat["id"], resultat["etat"])
+                   "echeance": data.echeance.isoformat() if data.echeance else None, "motif": item.get("motif")}
+        confirmation = _proposer(session, auth, "echeances", contenu, resultats.MODIFIE, resultat["id"], resultat["etat"])
+        if data.echeance is None:
+            retrait = RetraitEcheanceSimuleOut(
+                simulation=True, resultat=resultats.MODIFIE, id=resultat["id"], id_externe=id_externe,
+                echeance_precedente=precedente, confirmation=confirmation,
+            )
+            return JSONResponse(retrait.model_dump(mode="json"), status_code=202)
+        reponse["confirmation"] = confirmation
     return reponse
 
 

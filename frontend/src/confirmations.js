@@ -178,6 +178,9 @@ export function valeurRecap(operation, champ, valeur) {
   if (OPERATIONS_APPAREILS.has(operation) && Object.hasOwn(CLES_APPAREIL, champ) && valeur) {
     return t(`tickets.appareils.${CLES_APPAREIL[champ]}.${valeur}`);
   }
+  if (operation === "echeances.reporter" && champ === "echeance" && valeur === "Plus de suivi de renouvellement") {
+    return t("exploitation.confirmations.echeance_retiree");
+  }
   return valeur;
 }
 
