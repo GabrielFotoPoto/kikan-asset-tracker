@@ -155,6 +155,21 @@ for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh"
         s, _, _ = call(method, path, body, tok)
         show(f"{name}: {method} {path} -> {attendu}", s == attendu, f"HTTP {s}")
 
+print("== Veille fuites fournisseurs : informatique seule (404 uniforme) ==")
+for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh", rh, 404)):
+    for method, path, body in [("GET", "/fuites-fournisseurs/propositions", None),
+                               ("POST", "/fuites-fournisseurs/propositions/ecarter", {"ids": [1]}),
+                               ("POST", "/fuites-fournisseurs/propositions/retablir", {"ids": [1]}),
+                               ("GET", "/fuites-fournisseurs/fournisseurs", None),
+                               ("POST", "/fuites-fournisseurs/fournisseurs", {"nom": "ZZ-TEST-SEC", "alias": []}),
+                               ("PUT", "/fuites-fournisseurs/fournisseurs/1", {"nom": "ZZ-TEST-SEC", "alias": []}),
+                               ("DELETE", "/fuites-fournisseurs/fournisseurs/1", None),
+                               ("GET", "/fuites-fournisseurs/suggestions", None),
+                               ("GET", "/fuites-fournisseurs/reglages", None),
+                               ("PUT", "/fuites-fournisseurs/reglages", {"active": True})]:
+        s, _, _ = call(method, path, body, tok)
+        show(f"{name}: {method} {path} -> {attendu}", s == attendu, f"HTTP {s}")
+
 print("== Import CERT-FR : creation et essai d'adresse, informatique seule ==")
 # Aucune de ces requetes ne doit sortir sur Internet : toutes sont refusees avant l'appel.
 _certfr_ecritures = [("POST", "/correctifs/apercu", {"reference": "CERTFR-2026-AVI-0001"}),

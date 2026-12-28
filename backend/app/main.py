@@ -68,6 +68,7 @@ from .routers import (
     edr,
     edr_propositions,
     entites,
+    fuites_fournisseurs,
     import_data,
     integrations,
     glpi_admin,
@@ -421,5 +422,6 @@ app.include_router(certfr_veille.router)
 app.include_router(correctifs_router.router)
 app.include_router(correctifs_appareils.router)
 app.include_router(edr_propositions.router)
+app.include_router(fuites_fournisseurs.router)
 app.include_router(ldap_admin.router)
 app.include_router(webhooks_api.router)
