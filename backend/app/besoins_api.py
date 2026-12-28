@@ -32,7 +32,7 @@ from sqlmodel import Session, select
 
 from . import besoins_service, integration
 from .arrivees import Refus, lever, salarie_lie
-from .besoins_regles import refus_statut
+from .besoins_regles import refus_correction, refus_statut
 from .confirmation_regles import empreinte_etat
 from .models import Besoin, ExternalLink, User
 from .resultats import CREE, INCHANGE, MODIFIE
@@ -120,3 +120,28 @@ def changer_statut(session: Session, scope: Scope, besoin_id: int, statut: str, 
     session.flush()
     return {"resultat": MODIFIE, "id": besoin.id, "statut": statut, "statut_precedent": precedent, "entite_id": user.entite_id,
             "etat": etat}
+
+
+def corriger_besoin(session: Session, scope: Scope, besoin_id: int, item: dict, champs: set[str], *,
+                    profil: str) -> dict:
+    """Correction d'un besoin ouvert (meme regles que PUT /besoins/{id}) sous verrou ; etat couvre tous les champs."""
+    besoin, user = besoin_visible(session, scope, besoin_id, verrou=True)
+    etat = etat_statut(besoin)
+    lever(refus_correction(besoin.statut, profil))
+    if "categorie" in champs and item.get("categorie") is None:
+        raise Refus(422, besoins_service.CATEGORIE_INCONNUE)
+    try:
+        changed = besoins_service.modifier(
+            session, besoin, champs=champs, categorie=item.get("categorie"), gamme=item.get("gamme"),
+            quantite=item.get("quantite"), commentaire=integration.clean(item.get("commentaire")),
+            date_souhaitee=item.get("date_souhaitee"),
+        )
+    except besoins_service.BesoinInvalide as exc:
+        if str(exc) == besoins_service.CATEGORIE_INCONNUE:
+            raise Refus(422, besoins_service.CATEGORIE_INCONNUE) from exc
+        raise Refus(422, besoins_service.GAMME_INCONNUE) from exc
+    session.flush()
+    return {"resultat": MODIFIE if changed else INCHANGE, "id": besoin.id, "statut": besoin.statut,
+            "categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite,
+            "commentaire": besoin.commentaire, "date_souhaitee": besoin.date_souhaitee,
+            "champs": changed, "entite_id": user.entite_id, "etat": etat}

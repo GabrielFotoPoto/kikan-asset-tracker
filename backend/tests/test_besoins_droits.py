@@ -21,7 +21,8 @@ import pytest
 from fastapi import HTTPException
 
 from app.besoins_regles import (CHAMPS_INFORMATIQUE, CLOS, DEJA_CE_STATUT, PRIS_EN_CHARGE, RH_ANNULE_SEULEMENT,
-                                PROFIL_REFUSE, SATISFAIT_PAR_REMISE, controler_correction, pour_role, refus_statut)
+                                PROFIL_REFUSE, SATISFAIT_PAR_REMISE, controler_correction, pour_role,
+                                refus_correction, refus_statut)
 
 
 def refus(statut, role):
@@ -97,3 +98,19 @@ def test_rh_annule_seulement_un_besoin_en_demande():
 def test_autre_profil_refuse_par_defaut(profil):
     for actuel, demande in (("demande", "annule"), ("demande", "en_preparation"), ("en_preparation", "demande")):
         assert refus_statut(actuel, demande, profil) == (403, PROFIL_REFUSE)
+
+
+# --- refus_correction (#758) ---
+
+def test_refus_correction_demande_et_en_preparation():
+    assert refus_correction("demande", "rh") is None
+    assert refus_correction("demande", "informatique") is None
+    assert refus_correction("en_preparation", "informatique") is None
+    assert refus_correction("en_preparation", "rh") == (409, PRIS_EN_CHARGE)
+    assert refus_correction("satisfait", "informatique")[0] == 409
+    assert refus_correction("annule", "rh")[0] == 409
+
+
+@pytest.mark.parametrize("profil", ["lecture", "demandeur", "", None])
+def test_refus_correction_autre_profil_refuse_par_defaut(profil):
+    assert refus_correction("demande", profil)[0] == 403

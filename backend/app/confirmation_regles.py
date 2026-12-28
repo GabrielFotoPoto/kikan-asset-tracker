@@ -80,7 +80,8 @@ MOTIFS_ANNULATION = ("remplacee", "delegation_terminee", "session_fermee", "empr
 # Ecritures /v1 qu'un jeton assistant peut proposer (simulation obligatoire) : (methode, chemin de la route) -> genre.
 CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/{id_externe}"): "assets",
                 ("POST", "/v1/arrivees"): "arrivees", ("PATCH", "/v1/users/{id_externe}"): "corrections",
-                ("POST", "/v1/besoins"): "besoins", ("POST", "/v1/besoins/{besoin_id}/statut"): "statuts",
+                ("POST", "/v1/besoins"): "besoins", ("PUT", "/v1/besoins/{besoin_id}"): "besoins_correction",
+                ("POST", "/v1/besoins/{besoin_id}/statut"): "statuts",
                 ("POST", "/v1/users/{id_externe}/depart"): "departs",
                 ("POST", "/v1/users/{id_externe}/depart/cloture"): "clotures",
                 ("POST", "/v1/remises"): "remises", ("POST", "/v1/remises/{remise_id}/non-restitution"): "non_restitutions",
@@ -169,7 +170,8 @@ SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 LECTURES_PAR_POST = {("POST", lectures_regles.RECHERCHE_V1), ("POST", audit_revues_regles.RECHERCHE_LIGNES_V1),
                      *(("POST", chemin) for chemin in connecteurs.APERCUS_GLPI_V1)}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
-                  "corrections": "users_correction", "besoins": "besoins_ecriture", "statuts": "besoins_statut",
+                  "corrections": "users_correction", "besoins": "besoins_ecriture",
+                  "besoins_correction": "besoins_ecriture", "statuts": "besoins_statut",
                   "departs": "depart_ecriture", "clotures": "depart_ecriture", "remises": "remises_ecriture",
                   "non_restitutions": "remises_ecriture", "acces": "applications_ecriture",
                   "retraits_acces": "applications_ecriture", "echeances": "assets_ecriture",
@@ -200,7 +202,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "ticket_correctif_appareil_maj": "correctifs_appareils_ecriture",
                   **exploitation.DROIT_DU_GENRE, **connecteurs.DROIT_DU_GENRE, **revues_rgpd.DROIT_DU_GENRE,
                   **comptes_entites.DROIT_DU_GENRE, **suppressions.DROIT_DU_GENRE}
-GENRES_BESOIN = ("besoins", "statuts")
+GENRES_BESOIN = ("besoins", "statuts", "besoins_correction")
 GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
 GENRES_ACCES = ("acces", "retraits_acces")
@@ -231,7 +233,8 @@ GENRES_PARAMETRAGE = ("application_creation", "application_modification", "appli
 GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 # Le nom du salarie n'est pas dans le contenu : la carte le relit dans le perimetre de la personne (contexte), sans jamais le
 # renvoyer a l'assistant. Lignes de contexte de chaque genre, dans l'ordre de la carte.
-CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
+CONTEXTE_DE = {"besoins": ("salarie",), "besoins_correction": ("salarie",),
+               "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
                "ticket_statut": ("ticket", "salarie", "notification"),
@@ -258,6 +261,7 @@ OPERATIONS = {
     "arrivees.creer": "Arrivée d'un salarié et besoins de matériel",
     "corrections.salarie": "Correction d'une fiche salarié",
     "besoins.creer": "Besoin de matériel pour un salarié",
+    "besoins_correction.besoin": "Correction d'un besoin de matériel",
     "statuts.besoin": "Changement de statut d'un besoin de matériel",
     "departs.declarer": "Départ d'un salarié (déclaration ou nouvelle date de sortie)",
     "clotures.depart": "Clôture du départ d'un salarié : il passe sorti, son accès à Kikan est coupé",
@@ -327,6 +331,8 @@ CHAMPS = {
     "besoins": (("id_externe", "Identifiant externe du besoin"), ("salarie_id_externe", "Identifiant externe du salarié"),
                 ("categorie", "Catégorie"), ("gamme", "Gamme"), ("quantite", "Quantité"), ("date_souhaitee", "Date souhaitée"),
                 ("commentaire", "Commentaire")),
+    "besoins_correction": (("categorie", "Catégorie"), ("gamme", "Gamme"), ("quantite", "Quantité"),
+                           ("commentaire", "Commentaire"), ("date_souhaitee", "Date souhaitée")),
     "statuts": (("besoin_id", "Numéro du besoin"), ("statut_precedent", "Statut actuel"), ("statut", "Nouveau statut")),
     "departs": (("id_externe", "Identifiant externe du salarié"), ("statut_precedent", "Statut actuel"),
                 ("date_sortie_precedente", "Date de sortie actuelle"), ("date_sortie", "Date de sortie")),
@@ -543,6 +549,7 @@ _OPERATIONS_FIXES = {
     "arrivees": "arrivees.creer",
     "corrections": "corrections.salarie",
     "besoins": "besoins.creer",
+    "besoins_correction": "besoins_correction.besoin",
     "statuts": "statuts.besoin",
     "departs": "departs.declarer",
     "clotures": "clotures.depart",
@@ -631,7 +638,7 @@ def genre_de(operation: str) -> str:
 
 
 ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "assets": "asset", "besoins": "besoin",
-                "statuts": "statut_besoin", "departs": "depart", "clotures": "depart", "remises": "remise",
+                "besoins_correction": "besoin_correction", "statuts": "statut_besoin", "departs": "depart", "clotures": "depart", "remises": "remise",
                 "non_restitutions": "non_restitution", "acces": "acces_applicatif", "retraits_acces": "retrait_acces",
                 "echeances": "echeance",
                 "application_creation": "application_creation", "application_modification": "application",
@@ -660,7 +667,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                           + suppressions.GENRES}}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
-ACTION_CLIC = {"statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
+ACTION_CLIC = {"besoins_correction": "api_besoin_correction", "statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
                "remises": "api_remise", "non_restitutions": "api_non_restitution", "acces": "api_acces_applicatif",
                "retraits_acces": "api_acces_applicatif_retrait", "echeances": "api_echeance_report",
                "application_creation": "api_application_creation", "application_modification": "api_application_modification",
@@ -711,7 +718,7 @@ def prefixe_appareils(reference: str) -> str:
 def cible_de(genre: str, contenu: dict) -> str:
     """Cible d'une confirmation (une nouvelle simulation de la meme cible, dans le meme espace ESPACE_CIBLE, remplace
     l'ancienne)."""
-    if genre == "statuts":
+    if genre in ("statuts", "besoins_correction"):
         return f"besoins/{contenu['besoin_id']}"
     if genre == "non_restitutions":
         return f"remises/{contenu['remise_id']}"
@@ -906,6 +913,23 @@ def _recapitulatif_correction(contenu: dict, avant: dict | None) -> list[dict]:
     return lignes
 
 
+def _recapitulatif_besoin_correction(contenu: dict, avant: dict | None, contexte: dict | None) -> list[dict]:
+    """Correction d'un besoin : uniquement les champs modifies (sans avant pour l'assistant ; avec avant/apres et salarie sur
+    la carte)."""
+    lignes = []
+    if avant is not None and contexte is not None:
+        lignes.append({"champ": "salarie", "libelle": CHAMPS_CONTEXTE["salarie"], "valeur": contexte.get("salarie")})
+    for champ, libelle_champ in CHAMPS["besoins_correction"]:
+        if champ not in contenu:
+            continue
+        propose = _texte(contenu.get(champ))
+        if avant is None:
+            lignes.append({"champ": champ, "libelle": libelle_champ, "valeur": propose})
+        else:
+            lignes.append({"champ": champ, "libelle": libelle_champ, "avant": _texte(avant.get(champ)), "valeur": propose})
+    return lignes
+
+
 def _recapitulatif_avec_contexte(genre: str, contenu: dict, contexte: dict | None) -> list[dict]:
     """Besoin, statut de besoin, depart, cloture, remise ou non-restitution : les champs du contenu ; sur la carte (contexte
     relu par Kikan dans le perimetre de la personne, jamais renvoye a l'assistant), d'abord le salarie et, selon le genre, le
@@ -938,6 +962,8 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujo
     genre = genre_de(operation)
     if genre == "corrections":
         return _recapitulatif_correction(contenu, avant)
+    if genre == "besoins_correction":
+        return _recapitulatif_besoin_correction(contenu, avant, contexte)
     if genre in GENRES_CONTEXTE:
         return _recapitulatif_avec_contexte(genre, contenu, contexte)
     effet = EFFETS.get(operation)
