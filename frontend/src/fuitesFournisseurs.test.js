@@ -107,10 +107,20 @@ test("propositionInitialeTicket et corpsCreationTicket preparent le panneau de c
     entite_id: null,
     criticite: "haute",
   });
-  assert.deepEqual(corpsCreationTicket({ titre: "Mon titre", entiteId: "12", criticite: "basse" }), {
+  assert.deepEqual(corpsCreationTicket({ titre: "Mon titre", entiteId: "12", criticite: "faible" }), {
     titre: "Mon titre",
     entite_id: 12,
-    criticite: "basse",
+    criticite: "faible",
+  });
+  assert.deepEqual(corpsCreationTicket({ titre: "Mon titre", entiteId: "", criticite: "critique" }), {
+    titre: "Mon titre",
+    entite_id: null,
+    criticite: "critique",
+  });
+  assert.deepEqual(corpsCreationTicket({ titre: "Mon titre", entiteId: "", criticite: "basse" }), {
+    titre: "Mon titre",
+    entite_id: null,
+    criticite: "moyenne",
   });
 });
 

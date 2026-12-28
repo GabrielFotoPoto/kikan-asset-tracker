@@ -236,6 +236,40 @@ async function feuilleTicketPortail(page) {
   await page.getByRole("dialog", { name: "Ouvrir un ticket" }).waitFor();
 }
 
+async function simulerFuitesPanneau(page) {
+  await page.route("**/api/fuites-fournisseurs/propositions*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        veille: { active: true, source_url: "https://frenchbreaches.com/feed.xml", intervalle_heures: 6, ignorees: 0, entrees_manquees: false, alerte_panne: false },
+        compteurs: { a_valider: 1, ecarte: 0, ticket_cree: 0 },
+        total: 1,
+        lignes: [{
+          id: 1,
+          titre: "Incident fournisseur ZZ-TEST",
+          niveau: "credible",
+          confirme: false,
+          mention_niveau: "Revendication, non confirmée",
+          publie_le: "2026-12-28T07:00:00Z",
+          lu_le: "2026-12-28T08:00:00Z",
+          fournisseur_touche: "Alpha ZZ-TEST",
+          fournisseur_id: 1,
+          lien: "https://frenchbreaches.com/article-zz-test",
+          statut: "a_valider",
+          traite_le: null,
+          ticket_id: null,
+        }],
+      }),
+    });
+  });
+}
+
+async function feuilleCreationTicketFuites(page) {
+  await page.getByRole("button", { name: "Créer un ticket" }).first().click();
+  await page.getByRole("dialog", { name: "Créer un ticket depuis cette proposition" }).waitFor();
+}
+
 async function deploiementOuvert(page) {
   await page.getByRole("button", { name: "Déploiement général terminé" }).click();
   await page.getByLabel("Outil utilisé").waitFor();
@@ -347,6 +381,7 @@ export const ECRANS = [
   { nom: "tickets-avis", chemin: "/vulnerabilites", simuler: simulerVeille },
   { nom: "tickets-avis-echec", chemin: "/vulnerabilites", simuler: simulerVeilleEnEchec },
   { nom: "fuites-fournisseurs", chemin: "/fuites-fournisseurs" },
+  { nom: "fuites-fournisseurs-panneau", chemin: "/fuites-fournisseurs", simuler: simulerFuitesPanneau, preparer: feuilleCreationTicketFuites },
   { nom: "accueil-veille", chemin: "/", simuler: simulerVeilleEnEchec },
   { nom: "ticket-detail", chemin: ticketIncident },
   { nom: "ticket-detail-campagne", chemin: ticketCampagne },

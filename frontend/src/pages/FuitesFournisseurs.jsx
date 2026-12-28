@@ -24,6 +24,7 @@ import { useCompteurs } from "../compteurs.jsx";
 import { formaterDate, formaterDateHeure } from "../format.js";
 import {
   CODES_ACTIONS,
+  CRITICITES_TICKET,
   corpsCreationTicket,
   etatBandeauxVeille,
   libelleActionTicket,
@@ -700,9 +701,9 @@ export default function FuitesFournisseurs() {
                 value={formTicket.criticite}
                 onChange={(e) => setFormTicket((f) => ({ ...f, criticite: e.target.value }))}
               >
-                <option value="haute">{t("fuites.panneau.criticite.haute")}</option>
-                <option value="moyenne">{t("fuites.panneau.criticite.moyenne")}</option>
-                <option value="basse">{t("fuites.panneau.criticite.basse")}</option>
+                {CRITICITES_TICKET.map((c) => (
+                  <option key={c} value={c}>{t(`materiel.statut.ticket_criticite.${c}`)}</option>
+                ))}
               </Champ>
             </div>
             {errEntites && (

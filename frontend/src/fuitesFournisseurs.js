@@ -22,6 +22,8 @@ import { t } from "./i18n.js";
 
 export const NIVEAUX_FUITE = ["confirmed", "confirmed_provider", "credible", "potential_provider", "non_confirme"];
 
+export const CRITICITES_TICKET = ["faible", "moyenne", "haute", "critique"];
+
 export const CODES_ACTIONS = [
   "contacter_fournisseur",
   "verifier_donnees",
@@ -78,7 +80,7 @@ export function corpsCreationTicket({ titre, entiteId, criticite }) {
   return {
     titre: String(titre || "").trim().slice(0, 200),
     entite_id: parsed && Number.isInteger(parsed) && parsed > 0 ? parsed : null,
-    criticite: ["basse", "moyenne", "haute"].includes(criticite) ? criticite : "moyenne",
+    criticite: CRITICITES_TICKET.includes(criticite) ? criticite : "moyenne",
   };
 }
 

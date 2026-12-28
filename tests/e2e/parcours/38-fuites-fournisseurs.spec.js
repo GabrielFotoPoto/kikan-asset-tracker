@@ -163,7 +163,7 @@ async function simulerFuites(page, { vide = false, erreur = false } = {}) {
     if (mTicket && req.method() === "POST") {
       const id = Number(mTicket[1]);
       const body = req.postDataJSON();
-      if (!body || typeof body.titre !== "string" || !("entite_id" in body) || !["basse", "moyenne", "haute"].includes(body.criticite)) {
+      if (!body || typeof body.titre !== "string" || !("entite_id" in body) || !["faible", "moyenne", "haute", "critique"].includes(body.criticite)) {
         await route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ detail: "Corps invalide" }) });
         return;
       }
