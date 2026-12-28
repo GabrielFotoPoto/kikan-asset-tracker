@@ -26,6 +26,8 @@ un identifiant interne par ligne. Rien n'est cree tant qu'une ligne est invalide
 Module pur (aucune route) : l'ecran (routers/assets_duplication.py) et /v1 (routers/api_v1.py) l'appellent tous deux.
 """
 from collections.abc import Callable
+import hashlib
+import json
 
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
@@ -117,9 +119,10 @@ def controler_lignes(lignes: list[tuple[str | None, str | None]],
 
 
 def _preneurs(session: Session, lignes: list[tuple[str | None, str | None]],
-              permet: Callable[[int | None], bool]) -> Callable[[str, str], str | None]:
+              permet: Callable[[int | None], bool], *, nommer_detenteur: bool = True) -> Callable[[str, str], str | None]:
     """Assets qui portent deja l'un des numeros de serie ou identifiants internes saisis (une requete pour tout le lot).
-    Hors perimetre du compte, le detenteur n'est pas nomme : la valeur saisie est seule revelee comme prise."""
+    Hors perimetre du compte (ou sans droit de lecture materiel), le detenteur n'est pas nomme : la valeur saisie est seule
+    revelee comme prise."""
     series = {s.lower() for s, _ in lignes if s}
     internes = {i.lower() for _, i in lignes if i}
     conditions = []
@@ -131,7 +134,7 @@ def _preneurs(session: Session, lignes: list[tuple[str | None, str | None]],
         return lambda champ, valeur: None
     existants: dict[tuple[str, str], str] = {}
     for actif in session.exec(select(Asset).where(or_(*conditions))).all():
-        nom = (actif.identifiant_interne or f"matériel n° {actif.id}") if permet(actif.entite_id) else ""
+        nom = (actif.identifiant_interne or f"matériel n° {actif.id}") if (nommer_detenteur and permet(actif.entite_id)) else ""
         if actif.numero_serie:
             existants[("numero_serie", actif.numero_serie.lower())] = nom
         if actif.identifiant_interne:
@@ -139,18 +142,39 @@ def _preneurs(session: Session, lignes: list[tuple[str | None, str | None]],
     return lambda champ, valeur: existants.get((champ, valeur))
 
 
+def empreinte_modele(modele: Asset) -> str:
+    """Empreinte SHA-256 des champs copies du materiel modele : reverifiee sous verrou FOR KEY SHARE au clic."""
+    canon = json.dumps({
+        "id": modele.id,
+        "type": modele.type,
+        "marque": modele.marque,
+        "modele": modele.modele,
+        "date_achat": modele.date_achat.isoformat() if modele.date_achat else None,
+        "fin_garantie": modele.fin_garantie.isoformat() if modele.fin_garantie else None,
+        "entite_id": modele.entite_id,
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+def verifier_duplication(session: Session, modele: Asset, data: DuplicationIn, *, permet: Callable[[int | None], bool],
+                         nommer_detenteur: bool = True) -> list[tuple[str | None, str | None]]:
+    """Valide le modele et toutes les lignes sans rien ecrire : retourne les couples (numero_serie, identifiant_interne)."""
+    if not _propre(modele.type):
+        raise HTTPException(409, SOURCE_SANS_TYPE)
+    lignes = [(_propre(e.numero_serie), _propre(e.identifiant_interne)) for e in data.exemplaires]
+    erreurs = controler_lignes(lignes, _preneurs(session, lignes, permet, nommer_detenteur=nommer_detenteur))
+    if erreurs:
+        raise LignesInvalides(erreurs)
+    return lignes
+
+
 def dupliquer(session: Session, modele: Asset, data: DuplicationIn, *, permet: Callable[[int | None], bool],
-              source: str) -> list[Asset]:
+              source: str, nommer_detenteur: bool = True) -> list[Asset]:
     """Cree les exemplaires dans la transaction courante, sans commit (flush seulement : les identifiants sont connus).
 
     LignesInvalides (rien d'ecrit) si une ligne est refusee ; 409 si le modele n'a pas de type. Une valeur prise au meme
     instant par une autre requete est arretee par les index uniques a la validation (IntegrityError : a traiter par l'appelant)."""
-    if not _propre(modele.type):
-        raise HTTPException(409, SOURCE_SANS_TYPE)
-    lignes = [(_propre(e.numero_serie), _propre(e.identifiant_interne)) for e in data.exemplaires]
-    erreurs = controler_lignes(lignes, _preneurs(session, lignes, permet))
-    if erreurs:
-        raise LignesInvalides(erreurs)
+    lignes = verifier_duplication(session, modele, data, permet=permet, nommer_detenteur=nommer_detenteur)
     nouveaux = [
         Asset(type=modele.type, marque=modele.marque, modele=modele.modele, date_achat=modele.date_achat,
               fin_garantie=modele.fin_garantie, entite_id=modele.entite_id, statut=AssetStatus.stock, source=source,

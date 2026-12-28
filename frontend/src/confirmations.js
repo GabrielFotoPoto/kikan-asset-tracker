@@ -57,6 +57,7 @@ const OPERATIONS_BOUTONS = new Set([
   "rgpd_conservation.allonger", "entite_creation.creer",
   "salarie_suppression.supprimer", "salaries_suppression_lot.supprimer",
   "materiel_suppression.supprimer", "materiel_suppression_lot.supprimer", "materiel_reforme_lot.reformer",
+  "materiel_duplication.creer",
   "piece_jointe_suppression.supprimer", "entite_modification.modifier",
   "jeton_revocation.revoquer", "compte_desactivation.desactiver", "langue_modification.modifier",
 ]);
@@ -241,7 +242,8 @@ export function lienReference(operation, reference) {
   if (operation === "echeances.reporter") return { to: "/materiel?vue=renouvellements", texte: t("exploitation.confirmations.lien.renouvellements") };
   const genre = String(operation || "").split(".")[0];
   if (genre === "salarie_suppression" || genre === "salaries_suppression_lot") return { to: "/utilisateurs", texte: t("exploitation.confirmations.lien.salaries") };
-  if (genre === "materiel_suppression" || genre === "materiel_suppression_lot" || genre === "materiel_reforme_lot") {
+  if (genre === "materiel_suppression" || genre === "materiel_suppression_lot" || genre === "materiel_reforme_lot"
+    || genre === "materiel_duplication") {
     return { to: "/materiel", texte: t("exploitation.confirmations.lien.liste_materiel") };
   }
   if (genre === "piece_jointe_suppression") return { to: "/tickets", texte: t("exploitation.confirmations.lien.tickets") };
@@ -276,7 +278,7 @@ const OBJETS_CONNUS = new Set([
   "glpi_reglages", "glpi_test", "glpi_import", "glpi_export", "ldap_test", "sso_test", "webhooks_test",
   "revue_creation", "revue_periode", "revue_periode_application", "rgpd_conservation", "entite_creation",
   "salarie_suppression", "salaries_suppression_lot", "materiel_suppression", "materiel_suppression_lot",
-  "materiel_reforme_lot", "piece_jointe_suppression", "entite_modification", "jeton_revocation", "compte_desactivation",
+  "materiel_reforme_lot", "materiel_duplication", "piece_jointe_suppression", "entite_modification", "jeton_revocation", "compte_desactivation",
 ]);
 
 const RESULTATS_CONNUS = new Set(["cree", "modifie", "supprime", "lie", "inchange"]);
@@ -301,6 +303,7 @@ const RECUS_CONNUS = new Set([
   "sso_test.tester", "webhooks_test.tester",
   "revue_creation.lancer", "revue_periode.modifier", "revue_periode_application.modifier", "rgpd_conservation.allonger",
   "salaries_suppression_lot.supprimer", "materiel_suppression_lot.supprimer", "materiel_reforme_lot.reformer",
+  "materiel_duplication.creer",
   "jeton_revocation.revoquer", "compte_desactivation.desactiver",
 ]);
 

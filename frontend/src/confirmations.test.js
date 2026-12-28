@@ -279,6 +279,12 @@ describe("recu", () => {
     assert.deepEqual(lienReference("materiel_reforme_lot.reformer", "0"), { to: "/materiel", texte: "Ouvrir la liste du matériel" });
     assert.deepEqual(lienReference("piece_jointe_suppression.supprimer", "9"), { to: "/tickets", texte: "Ouvrir la liste des tickets" });
   });
+
+  it("duplication de materiel par assistant (#758-1) : bouton, recu et lien", () => {
+    assert.equal(libelleBouton("materiel_duplication.creer"), "Valider et dupliquer le matériel");
+    assert.equal(texteRecu("materiel_duplication.creer", "cree", "42"), "Matériel dupliqué : référence Kikan 42.");
+    assert.deepEqual(lienReference("materiel_duplication.creer", "42"), { to: "/materiel", texte: "Ouvrir la liste du matériel" });
+  });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");
   });

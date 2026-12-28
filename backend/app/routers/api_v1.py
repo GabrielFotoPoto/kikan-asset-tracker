@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.85.0"
+API_V1_VERSION = "1.86.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -1895,30 +1895,90 @@ def put_asset(id_externe: str, data: AssetPut, dry_run: bool = False, auth: ApiA
     return resultat
 
 
-DUPLICATION_REFUSEE = ("Droit insuffisant pour ce jeton ; jeton assistant : la duplication est reservee aux jetons outil "
-                       "(creer le materiel par PUT /v1/assets/{id_externe} avec ?dry_run=true puis validation humaine)")
-_REPONSES_DUPLICATION = _erreurs({403: DUPLICATION_REFUSEE, 404: INTROUVABLE,
-                                  409: "Materiel modele sans type, ou valeur prise au meme instant par une autre requete",
-                                  422: "Donnees invalides, ou lignes refusees (corps : detail et lignes[{ligne, champ, erreur}]) : "
-                                       "rien n'est cree tant qu'une ligne est invalide"})
+DUPLICATION_REFUSEE = (
+    "Droit insuffisant pour ce jeton ; jeton outil sans assets_ecriture ; "
+    "jeton assistant : sans materiel_duplication, sans simulation (?dry_run=true), role autre qu'informatique, "
+    "ou copier_notes=true (interdit)"
+)
+
+
+class DuplicationSimuleeOut(BaseModel):
+    simulation: Literal[True]
+    resultat: Literal["cree"]
+    asset_id: int
+    nb_exemplaires: int
+    confirmation: ConfirmationProposeeOut
+
+
+DUPLICATION_SIMULEE = {202: {"model": DuplicationSimuleeOut,
+                             "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"}}
+_REPONSES_DUPLICATION = {**DUPLICATION_SIMULEE, **_erreurs({
+    403: DUPLICATION_REFUSEE,
+    404: INTROUVABLE,
+    409: "Materiel modele sans type, ou valeur prise au meme instant par une autre requete",
+    422: "Donnees invalides, ou lignes refusees (corps : detail et lignes[{ligne, champ, erreur}]) : "
+         "rien n'est cree tant qu'une ligne est invalide",
+    429: TROP_EN_ATTENTE,
+})}
 _REPONSES_DUPLICATION[422]["model"] = duplication_materiel.ErreurLignes
 
 
+def _proposer_duplication(session: Session, request: Request, auth: ApiAuth, asset_id: int,
+                          data: duplication_materiel.DuplicationIn, dry_run: bool) -> JSONResponse:
+    """Duplication par un jeton assistant : droit dedie materiel_duplication, informatique, ?dry_run=true, notes jamais copiees."""
+    auth.need("materiel_duplication")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    if data.copier_notes:
+        raise HTTPException(403, "Un jeton assistant ne peut jamais copier les notes d'un matériel")
+    modele = assets_ui.visible_asset(session, auth.scope, asset_id)
+    normalise = _normaliser_assistant(session, auth, "materiel_duplication",
+                                      {"exemplaires": [e.model_dump() for e in data.exemplaires]})
+    data_propre = duplication_materiel.DuplicationIn(exemplaires=normalise["exemplaires"], copier_notes=False)
+    try:
+        lignes = duplication_materiel.verifier_duplication(
+            session, modele, data_propre, permet=auth.scope.allows,
+            nommer_detenteur=auth.has("assets_lecture"),
+        )
+    except duplication_materiel.LignesInvalides as exc:
+        return duplication_materiel.refus_lignes(exc)
+    exemplaires_contenu = [{"numero_serie": s, "identifiant_interne": i} for s, i in lignes]
+    contenu = {
+        "asset_id": modele.id,
+        "notes_copiees": False,
+        "nb_exemplaires": len(exemplaires_contenu),
+        "statut": AssetStatus.stock.value,
+        "exemplaires": exemplaires_contenu,
+    }
+    etat = duplication_materiel.empreinte_modele(modele)
+    audit(auth.actor, "api_materiel_duplication_simulation", target=f"assets/{modele.id}", ip=client_ip(request),
+          detail=f"simulation : {len(exemplaires_contenu)} exemplaire(s)" + _pour(auth))
+    confirmation = _proposer(session, auth, "materiel_duplication", contenu, resultats.CREE, modele.id, etat)
+    reponse = DuplicationSimuleeOut(simulation=True, resultat=resultats.CREE, asset_id=modele.id,
+                                    nb_exemplaires=len(exemplaires_contenu), confirmation=confirmation)
+    return JSONResponse(reponse.model_dump(mode="json"), status_code=202)
+
+
 @router.post("/materiel/{asset_id}/duplication", response_model=duplication_materiel.DuplicationOut, status_code=201,
-             summary="Dupliquer un materiel en 1 a 50 exemplaires (tout ou rien)",
+             summary="Dupliquer un materiel en 1 a 50 exemplaires (tout ou rien ; jeton assistant : sous confirmation, 202)",
              description=("Copie type, marque, modele, date d'achat, fin de garantie et entite du materiel modele ; les "
                           "exemplaires arrivent en stock. Jamais copies : numero de serie, identifiant interne (a fournir par "
                           "exemplaire : l'un des deux au moins), identifiant externe, echeance de renouvellement, affectation, "
-                          "historique, tickets. Les notes ne sont copiees que si copier_notes est vrai. Une seule transaction : "
-                          "une ligne invalide (champ vide, valeur deja utilisee ou saisie deux fois) refuse tout. Jeton outil "
-                          "seulement."),
-             responses=_REPONSES_DUPLICATION, openapi_extra=_droit("assets_ecriture"))
+                          "historique, tickets. Jeton outil (droit assets_ecriture) : ecriture directe (201), notes copiees "
+                          "seulement si copier_notes est vrai. Jeton assistant (droit dedie materiel_duplication, role "
+                          "informatique, ?dry_run=true obligatoire) : 1 carte unique en tout ou rien (202), copier_notes=true "
+                          "refuse (403). Une seule transaction : une ligne invalide refuse tout."),
+             responses=_REPONSES_DUPLICATION, openapi_extra=_droit("assets_ecriture", "materiel_duplication"))
 def dupliquer_materiel_v1(request: Request, data: duplication_materiel.DuplicationIn,
-                          asset_id: int = Path(ge=1, le=2_147_483_647), auth: ApiAuth = Depends(api_auth),
+                          asset_id: int = Path(ge=1, le=2_147_483_647),
+                          dry_run: bool = Query(False, description=(
+                              "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. "
+                              "Ignoré pour un jeton outil, qui écrit directement.")),
+                          auth: ApiAuth = Depends(api_auth),
                           session: Session = Depends(get_session)):
-    auth.need("assets_ecriture")
+    auth.need_un("assets_ecriture", "materiel_duplication")
     if auth.assistant:
-        raise HTTPException(403, DUPLICATION_REFUSEE)
+        return _proposer_duplication(session, request, auth, asset_id, data, dry_run)
+    auth.need("assets_ecriture")
     modele = assets_ui.visible_asset(session, auth.scope, asset_id)
     try:
         crees = duplication_materiel.dupliquer(session, modele, data, permet=auth.scope.allows, source=auth.systeme)
