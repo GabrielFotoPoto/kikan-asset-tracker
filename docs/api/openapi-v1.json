@@ -2686,6 +2686,138 @@
         "title": "AvisProposesOut",
         "type": "object"
       },
+      "BesoinCorrectionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "categorie": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Categorie de besoin active (GET /v1/referentiels/categories-besoin)",
+            "title": "Categorie"
+          },
+          "commentaire": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Precision utile, sans donnee personnelle (null pour effacer)",
+            "title": "Commentaire"
+          },
+          "date_souhaitee": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Date souhaitee (null pour effacer)",
+            "title": "Date Souhaitee"
+          },
+          "gamme": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gamme de la categorie (null pour effacer)",
+            "title": "Gamme"
+          },
+          "quantite": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantite"
+          }
+        },
+        "title": "BesoinCorrectionIn",
+        "type": "object"
+      },
+      "BesoinCorrigeOut": {
+        "properties": {
+          "champs": {
+            "description": "Noms des champs modifies (vide si inchange)",
+            "items": {
+              "type": "string"
+            },
+            "title": "Champs",
+            "type": "array"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmationProposeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Jeton assistant seulement, simulation d'une modification : confirmation a faire valider par la personne"
+          },
+          "id": {
+            "description": "Identifiant Kikan du besoin",
+            "title": "Id",
+            "type": "integer"
+          },
+          "resultat": {
+            "enum": [
+              "modifie",
+              "inchange"
+            ],
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "title": "Simulation",
+            "type": "boolean"
+          },
+          "statut": {
+            "enum": [
+              "demande",
+              "en_preparation",
+              "satisfait",
+              "annule"
+            ],
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "statut",
+          "champs"
+        ],
+        "title": "BesoinCorrigeOut",
+        "type": "object"
+      },
       "BesoinCreationIn": {
         "additionalProperties": false,
         "properties": {
@@ -4281,7 +4413,7 @@
             "type": "string"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, materiel_correction.modifier, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, materiel_correction.modifier, besoins.creer, besoins_correction.besoin, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, materiel_duplication.creer, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
             "title": "Operation",
             "type": "string"
           },
@@ -4352,7 +4484,7 @@
             "title": "Motif"
           },
           "operation": {
-            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, materiel_correction.modifier, besoins.creer, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
+            "description": "Valeurs : users.creer, users.completer, users.lier, assets.creer, assets.modifier, assets.lier, arrivees.creer, corrections.salarie, materiel_correction.modifier, besoins.creer, besoins_correction.besoin, statuts.besoin, departs.declarer, clotures.depart, remises.creer, non_restitutions.constater, acces.attribuer, retraits_acces.retirer, echeances.reporter, application_creation.creer, application_modification.modifier, application_suppression.supprimer, nature_creation.creer, nature_modification.modifier, parametres_tickets.modifier, parametres_previsions.modifier, parametres_renouvellements.modifier, parametres_accueil.modifier, liste_creation.creer, liste_modification.modifier, liste_suppression.supprimer, categorie_gammes.modifier, fusion_catalogue.fusionner, cout_remplacement.enregistrer, cout_suppression.supprimer, poste_demande_acceptation.accepter, poste_demande_refus.refuser, poste_creation.creer, poste_modification.modifier, poste_code.changer, postes_import.importer, postes_reglages.modifier, icone_modification.modifier, icone_suppression.supprimer, langue_modification.modifier, pdf_modele.modifier, pdf_logo_modification.modifier, pdf_logo_suppression.supprimer, charte_depot.deposer, charte_archivage.archiver, ticket_securite_niveau.qualifier, ticket_securite_dossier.modifier, ticket_correctif.modifier, ticket_statut.modifier, ticket_commentaire.ajouter, ticket_correctif_appareils_ajout.ajouter, ticket_correctif_appareil_maj.modifier, materiel_duplication.creer, stockage_test.tester, stockage_pj_test.tester, horodatage_test.lancer, stockage_sync.lancer, stockage_pj_sync.lancer, emails_reglages.modifier, emails_test.envoyer, emails_cycle.lancer, import_fichier.importer, import_annulation.annuler, glpi_reglages.modifier, glpi_test.tester, glpi_import.lancer, glpi_export.lancer, ldap_test.tester, sso_test.tester, webhooks_test.tester, revue_creation.lancer, revue_periode.modifier, revue_periode_application.modifier, rgpd_conservation.allonger, retrait_anomalies.retirer, entite_creation.creer, entite_modification.modifier, jeton_revocation.revoquer, compte_desactivation.desactiver, salarie_suppression.supprimer, salaries_suppression_lot.supprimer, materiel_suppression.supprimer, materiel_suppression_lot.supprimer, materiel_reforme_lot.reformer, piece_jointe_suppression.supprimer",
             "title": "Operation",
             "type": "string"
           },
@@ -6353,6 +6485,40 @@
           "crees"
         ],
         "title": "DuplicationOut",
+        "type": "object"
+      },
+      "DuplicationSimuleeOut": {
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "integer"
+          },
+          "confirmation": {
+            "$ref": "#/components/schemas/ConfirmationProposeeOut"
+          },
+          "nb_exemplaires": {
+            "title": "Nb Exemplaires",
+            "type": "integer"
+          },
+          "resultat": {
+            "const": "cree",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "const": true,
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "asset_id",
+          "nb_exemplaires",
+          "confirmation"
+        ],
+        "title": "DuplicationSimuleeOut",
         "type": "object"
       },
       "EcheanceApplicationOut": {
@@ -14748,10 +14914,17 @@
         "additionalProperties": false,
         "properties": {
           "echeance": {
-            "description": "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; plus tard (report) ou plus tot (avancement). Supprimer l'echeance se fait dans Kikan",
-            "format": "date",
-            "title": "Echeance",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; plus tard (report) ou plus tot (avancement) ; null pour retirer l'echeance (motif obligatoire, assistant sous carte)",
+            "title": "Echeance"
           },
           "motif": {
             "anyOf": [
@@ -14763,7 +14936,7 @@
                 "type": "null"
               }
             ],
-            "description": "Facultatif, garde dans l'historique des reports (jamais dans le journal d'audit)",
+            "description": "Facultatif pour un report, obligatoire pour retirer l'echeance (null) ; garde dans l'historique des reports (jamais dans le journal d'audit)",
             "title": "Motif"
           }
         },
@@ -15066,6 +15239,54 @@
           "acces_ids"
         ],
         "title": "RetraitAnomaliesLotIn",
+        "type": "object"
+      },
+      "RetraitEcheanceSimuleOut": {
+        "properties": {
+          "confirmation": {
+            "$ref": "#/components/schemas/ConfirmationProposeeOut"
+          },
+          "echeance_precedente": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Echeance Precedente"
+          },
+          "id": {
+            "description": "Identifiant Kikan du materiel",
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "resultat": {
+            "const": "modifie",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "const": true,
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "id_externe",
+          "echeance_precedente",
+          "confirmation"
+        ],
+        "title": "RetraitEcheanceSimuleOut",
         "type": "object"
       },
       "RetraitOut": {
@@ -21040,7 +21261,7 @@
     },
     "/v1/assets/{id_externe}/report-echeance": {
       "post": {
-        "description": "Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "description": "Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Envoyer `echeance: null` avec un `motif` obligatoire retire l'echeance (plus de suivi de renouvellement) et repond 202 (RetraitEcheanceSimuleOut). Un report garde sa reponse 200 (ReportEcheanceOut). Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
         "operationId": "reporter_echeance_v1_v1_assets__id_externe__report_echeance_post",
         "parameters": [
           {
@@ -21103,6 +21324,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetraitEcheanceSimuleOut"
+                }
+              }
+            },
+            "description": "Retrait d'echeance (echeance: null) : carte proposee, rien n'est ecrit avant le clic de la personne"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -21151,7 +21382,7 @@
                 }
               }
             },
-            "description": "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), ou donnees invalides"
+            "description": "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), motif absent pour un retrait, ou donnees invalides"
           },
           "429": {
             "content": {
@@ -21190,7 +21421,7 @@
             }
           }
         },
-        "summary": "Reporter (ou avancer) l'echeance de renouvellement d'un materiel",
+        "summary": "Reporter, avancer ou retirer l'echeance de renouvellement d'un materiel",
         "tags": [
           "api-v1"
         ],
@@ -21849,6 +22080,166 @@
           }
         },
         "summary": "Declarer un besoin de materiel pour un salarie du perimetre",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "besoins_ecriture"
+      }
+    },
+    "/v1/besoins/{besoin_id}": {
+      "put": {
+        "description": "Jeton assistant seulement (?dry_run=true, puis confirmation). Jeton outil : 403. Regles du role de la personne (rh : besoin encore en demande seulement ; informatique : demande ou en_preparation). Besoin clos : 409.",
+        "operationId": "corriger_besoin_v1_v1_besoins__besoin_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "besoin_id",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Besoin Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BesoinCorrectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BesoinCorrigeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) : correction reservee aux assistants sous confirmation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Besoin clos ou deja pris en charge (rh)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Donnees invalides, categorie ou gamme hors referentiel"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Corriger un besoin de materiel ouvert (categorie, gamme, quantite, commentaire, date souhaitee)",
         "tags": [
           "api-v1"
         ],
@@ -29087,7 +29478,7 @@
     },
     "/v1/materiel/{asset_id}/duplication": {
       "post": {
-        "description": "Copie type, marque, modele, date d'achat, fin de garantie et entite du materiel modele ; les exemplaires arrivent en stock. Jamais copies : numero de serie, identifiant interne (a fournir par exemplaire : l'un des deux au moins), identifiant externe, echeance de renouvellement, affectation, historique, tickets. Les notes ne sont copiees que si copier_notes est vrai. Une seule transaction : une ligne invalide (champ vide, valeur deja utilisee ou saisie deux fois) refuse tout. Jeton outil seulement.",
+        "description": "Copie type, marque, modele, date d'achat, fin de garantie et entite du materiel modele ; les exemplaires arrivent en stock. Jamais copies : numero de serie, identifiant interne (a fournir par exemplaire : l'un des deux au moins), identifiant externe, echeance de renouvellement, affectation, historique, tickets. Jeton outil (droit assets_ecriture) : ecriture directe (201), notes copiees seulement si copier_notes est vrai. Jeton assistant (droit dedie materiel_duplication, role informatique, ?dry_run=true obligatoire) : 1 carte unique en tout ou rien (202), copier_notes=true refuse (403). Une seule transaction : une ligne invalide refuse tout.",
         "operationId": "dupliquer_materiel_v1_v1_materiel__asset_id__duplication_post",
         "parameters": [
           {
@@ -29099,6 +29490,18 @@
               "minimum": 1,
               "title": "Asset Id",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Jeton assistant : obligatoire (true), rien n'est écrit avant le clic de la personne. Ignoré pour un jeton outil, qui écrit directement.",
+              "title": "Dry Run",
+              "type": "boolean"
             }
           },
           {
@@ -29141,6 +29544,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicationSimuleeOut"
+                }
+              }
+            },
+            "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -29159,7 +29572,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton ; jeton assistant : la duplication est reservee aux jetons outil (creer le materiel par PUT /v1/assets/{id_externe} avec ?dry_run=true puis validation humaine)"
+            "description": "Droit insuffisant pour ce jeton ; jeton outil sans assets_ecriture ; jeton assistant : sans materiel_duplication, sans simulation (?dry_run=true), role autre qu'informatique, ou copier_notes=true (interdit)"
           },
           "404": {
             "content": {
@@ -29199,7 +29612,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "description": "Trop de requetes pour ce jeton ; jeton assistant : deja 20 confirmations en attente pour la personne (une correction de la meme cible reste possible)",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -29228,11 +29641,14 @@
             }
           }
         },
-        "summary": "Dupliquer un materiel en 1 a 50 exemplaires (tout ou rien)",
+        "summary": "Dupliquer un materiel en 1 a 50 exemplaires (tout ou rien ; jeton assistant : sous confirmation, 202)",
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "assets_ecriture"
+        "x-kikan-droit": [
+          "assets_ecriture",
+          "materiel_duplication"
+        ]
       }
     },
     "/v1/me": {

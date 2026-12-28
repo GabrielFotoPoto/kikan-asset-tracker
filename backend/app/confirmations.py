@@ -34,11 +34,12 @@ from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import and_, event, func, inspect, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
 from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
-               confirmation_regles as regles, correctifs, durees_jetons_assistant, echeance_api, resultats,
+               confirmation_regles as regles, correctifs, duplication_materiel, durees_jetons_assistant, echeance_api, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api, tickets_suivi_api, correctifs_appareils_api)
 from .asset_catalog import AssetCatalog
@@ -68,7 +69,7 @@ MESSAGES = {
     "action_echouee": "L'action a échoué (stockage ou serveur d'e-mails injoignable, par exemple) : vérifiez la configuration à l'écran",
 }
 OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user",
-         "materiel_correction": "asset", "besoins": "besoin", "statuts": "besoin",
+         "materiel_correction": "asset", "besoins": "besoin", "besoins_correction": "besoin", "statuts": "besoin",
          "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise", "acces": "acces_applicatif",
          "retraits_acces": "acces_applicatif", "echeances": "asset",
          "application_creation": "application", "application_modification": "application", "application_suppression": "application",
@@ -89,11 +90,11 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          **{g: "ticket" for g in regles.GENRES_CORRECTIF_APPAREILS},
          "salarie_suppression": "user", "salaries_suppression_lot": "user",
          "materiel_suppression": "asset", "materiel_suppression_lot": "asset",
-         "materiel_reforme_lot": "asset", "piece_jointe_suppression": "piece_jointe",
+         "materiel_reforme_lot": "asset", "materiel_duplication": "asset", "piece_jointe_suppression": "piece_jointe",
          **{g: "exploitation" for g in regles.GENRES_EXPLOITATION}, **{g: "connecteur" for g in regles.GENRES_CONNECTEURS},
          **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}, **regles.comptes_entites.OBJET_DU_GENRE}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
-          "materiel_correction": Asset, "besoins": Besoin, "statuts": Besoin,
+          "materiel_correction": Asset, "besoins": Besoin, "besoins_correction": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
           "application_creation": Application, "application_modification": Application, "application_suppression": Application,
@@ -113,7 +114,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES},
           "salarie_suppression": User, "salaries_suppression_lot": None,
           "materiel_suppression": Asset, "materiel_suppression_lot": None,
-          "materiel_reforme_lot": None, "piece_jointe_suppression": None}
+          "materiel_reforme_lot": None, "materiel_duplication": Asset, "piece_jointe_suppression": None}
 # Essais d'un service externe au clic : l'effet (fichier, mail, connexion) a deja eu lieu quand la trace s'ecrit, un 503 le
 # nierait ; leurs traces passent donc par la file d'attente.
 ESSAIS_EXTERNES = frozenset({regles.exploitation.STOCKAGE_TEST, regles.exploitation.STOCKAGE_PJ_TEST,
@@ -357,6 +358,9 @@ def entite_de(session: Session, genre: str, contenu: dict, objet_id: int | None)
     if contenu.get("entite_code"):
         entite = session.exec(select(Entite).where(Entite.code == contenu["entite_code"])).first()
         return entite.id if entite else None
+    if genre == "materiel_duplication" and contenu.get("asset_id") is not None:
+        objet = session.get(Asset, int(contenu["asset_id"]))
+        return getattr(objet, "entite_id", None) if objet is not None else None
     modele = MODELE.get(genre)
     objet = session.get(modele, objet_id) if (modele is not None and objet_id is not None) else None
     return getattr(objet, "entite_id", None) if objet is not None else None
@@ -377,6 +381,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "materiel_correction": {"type": 100, "marque": 100, "modele": 100, "numero_serie": 100,
                                   "identifiant_interne": 100, "entite_code": 100},
           "besoins": {"id_externe": 100, "salarie_id_externe": 100, "categorie": 100, "gamme": 40, "commentaire": 200},
+          "besoins_correction": {"categorie": 100, "gamme": 40, "commentaire": 200},
           "statuts": {}, "departs": {"id_externe": 100}, "clotures": {"id_externe": 100},
           "remises": {"id_externe": 100, "salarie_id_externe": 100}, "non_restitutions": {},
           "acces": {"salarie_id_externe": 100, "note": 200}, "retraits_acces": {}, "echeances": {"id_externe": 100, "motif": 200},
@@ -415,6 +420,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_commentaire": {"reference": 40},   # le commentaire garde ses sauts de ligne : traite a part
           "ticket_correctif_appareils_ajout": {"reference": 40, "libelle": 200},
           "ticket_correctif_appareil_maj": {"reference": 40},   # action et motif gardent leurs sauts de ligne
+          "materiel_duplication": {},
           **{g: {} for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD + regles.GENRES_SUPPRESSIONS},
           **regles.comptes_entites.TEXTES_DU_GENRE}
 
@@ -536,6 +542,15 @@ def normaliser(session: Session, genre: str, item: dict, *, scope: Scope | None 
         if refus:
             return contenu, refus
         contenu["sources"] = propres
+    elif genre == "materiel_duplication":
+        exemplaires = []
+        for ex in list(contenu.get("exemplaires") or []):
+            ligne = dict(ex)
+            refus = _textes_propres(ligne, {"numero_serie": 100, "identifiant_interne": 100})
+            if refus:
+                return contenu, refus
+            exemplaires.append(ligne)
+        contenu["exemplaires"] = exemplaires
     elif genre in ("poste_demande_acceptation", "poste_creation", "poste_modification"):
         propres, refus = _liste_textes_propres(list(contenu.get("alias") or []), postes.MAX_ALIAS, "alias")
         if refus:
@@ -750,8 +765,15 @@ def _avant(session: Session, conf: Confirmation, token: ApiToken | None, account
     """Valeurs actuelles de l'element que la simulation a designe (fiche liee ou retrouvee), dans le perimetre du compte ;
     None pour une creation."""
     genre = regles.genre_de(conf.operation)
-    if conf.objet_id is None or genre in regles.GENRES_CONTEXTE:
+    if conf.objet_id is None or (genre in regles.GENRES_CONTEXTE and genre != "besoins_correction"):
         return None
+    if genre == "besoins_correction":
+        besoin = session.get(Besoin, conf.objet_id)
+        user = session.get(User, besoin.user_id) if besoin else None
+        if besoin is None or user is None or not compute_scope(session, account).allows(user.entite_id):
+            return None
+        return {"categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite,
+                "commentaire": besoin.commentaire, "date_souhaitee": besoin.date_souhaitee}
     objet = session.get(MODELE[genre], conf.objet_id)
     if objet is None or not compute_scope(session, account).allows(objet.entite_id):
         return None
@@ -806,6 +828,30 @@ def _application_lue(session: Session, application_id, portee) -> str | None:
     return application.nom + ("" if application.actif else " (désactivée)")
 
 
+def _contexte_duplication_materiel(session: Session, conf: Confirmation, token: ApiToken | None, account: Account) -> dict:
+    """Champs du materiel modele relus dans le perimetre de la personne (jamais stockes dans contenu ni renvoyes en 202)."""
+    from .apitoken import token_scope
+
+    asset_id = (conf.contenu or {}).get("asset_id")
+    modele = session.get(Asset, int(asset_id)) if asset_id is not None else None
+    portee = compute_scope(session, account)
+    if token is not None:
+        portee = regles.intersection_portee(token_scope(session, token), portee)
+    if modele is None or not portee.allows(modele.entite_id):
+        return {}
+    entite = session.get(Entite, modele.entite_id) if modele.entite_id is not None else None
+    modele_resume = f"#{modele.id} - {modele.identifiant_interne}" if modele.identifiant_interne else f"#{modele.id}"
+    return {
+        "modele_resume": modele_resume,
+        "type": modele.type,
+        "marque": modele.marque,
+        "modele": modele.modele,
+        "date_achat": modele.date_achat.isoformat() if modele.date_achat else None,
+        "fin_garantie": modele.fin_garantie.isoformat() if modele.fin_garantie else None,
+        "entite_code": entite.code if entite is not None else None,
+    }
+
+
 def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, account: Account) -> dict | None:
     """Carte d'un besoin, d'un depart, d'une remise, d'un acces applicatif ou d'un report d'echeance : le salarie (et, selon
     l'operation, le besoin vise, le materiel, les besoins soldes, l'application), ou le materiel seul, relus dans le perimetre
@@ -817,6 +863,8 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
             or genre in regles.GENRES_REVUES_RGPD or genre in regles.GENRES_COMPTES_ENTITES
             or genre in regles.GENRES_SUPPRESSIONS):
         return {}
+    if genre == "materiel_duplication":
+        return _contexte_duplication_materiel(session, conf, token, account)
     if genre in regles.GENRES_TICKETS_SUIVI:
         return tickets_suivi_api.contexte(session, genre, conf.contenu or {}, compute_scope(session, account))
     if genre in regles.GENRES_CORRECTIF_APPAREILS:
@@ -831,13 +879,13 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
         return {"materiel": _materiel_lu(session, genre, {"materiel_ids": [conf.objet_id] if conf.objet_id else []},
                                          compute_scope(session, account))}
     acces = session.get(UserApplication, conf.objet_id) if genre == "retraits_acces" and conf.objet_id else None
-    besoin = session.get(Besoin, conf.objet_id) if genre == "statuts" and conf.objet_id else None
+    besoin = session.get(Besoin, conf.objet_id) if genre in ("statuts", "besoins_correction") and conf.objet_id else None
     if genre in regles.GENRES_DEPART:   # la fiche que la simulation a designee (un lien refait depuis : clic refuse)
         user = session.get(User, conf.objet_id) if conf.objet_id else None
     elif genre == "non_restitutions":   # le salarie de la remise visee
         remise = session.get(Assignment, conf.objet_id) if conf.objet_id else None
         user = session.get(User, remise.user_id) if remise else None
-    elif genre == "statuts":
+    elif genre in ("statuts", "besoins_correction"):
         user = session.get(User, besoin.user_id) if besoin else None
     elif genre == "retraits_acces":   # le salarie de l'acces vise
         user = session.get(User, acces.user_id) if acces else None
@@ -854,7 +902,7 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
     if genre in regles.GENRES_ACCES:
         contexte["application"] = _application_lue(session, (conf.contenu or {}).get("application_id"),
                                                    compute_scope(session, account))
-    if besoin is not None:
+    if genre == "statuts" and besoin is not None:
         contexte.update(besoin=regles.ligne_besoin({
             "categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite,
             "date_souhaitee": besoin.date_souhaitee, "commentaire": besoin.commentaire}))
@@ -1128,7 +1176,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
     un report d'echeance et le parametrage suivent les regles du role de la personne, relu au moment du clic."""
     # import tardif : le routeur /v1 depend de ce module
-    from .routers.api_v1 import (AccesIn, ArriveeIn, AssetIn, BesoinCreationIn, CorrectionIn, CorrectionMaterielIn, DepartIn,
+    from .routers.api_v1 import (AccesIn, ArriveeIn, AssetIn, BesoinCorrectionIn, BesoinCreationIn, CorrectionIn,
+                                 CorrectionMaterielIn, DepartIn,
                                  NonRestitutionIn, RemiseIn, ReportEcheanceIn, StatutBesoinIn, UserIn)
 
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
@@ -1159,6 +1208,31 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         from . import suppressions_api
         return suppressions_api.executer(session, genre, contenu, portee, profil=_role(account),
                                          etat_attendu=etat_attendu)
+    if genre == "materiel_duplication":
+        if _role(account) != "informatique":
+            raise arrivees.RefusDeRole(403, "Compte informatique requis")
+        asset_id = int(contenu["asset_id"])
+        modele = session.exec(
+            select(Asset).where(Asset.id == asset_id).with_for_update(key_share=True).execution_options(
+                populate_existing=True)
+        ).first()
+        if modele is None or not portee.allows(modele.entite_id):
+            raise arrivees.Refus(404, "hors perimetre")
+        etat = duplication_materiel.empreinte_modele(modele)
+        if not duplication_materiel._propre(modele.type) or etat != etat_attendu:
+            raise arrivees.Refus(409, "situation modifiee")
+        data = duplication_materiel.DuplicationIn(exemplaires=contenu["exemplaires"], copier_notes=False)
+        try:
+            crees = duplication_materiel.dupliquer(session, modele, data, permet=portee.allows, source=systeme,
+                                                   nommer_detenteur=False)
+        except (duplication_materiel.LignesInvalides, IntegrityError) as exc:
+            raise arrivees.Refus(409, "situation modifiee") from exc
+        return {
+            "resultat": resultats.CREE,
+            "id": modele.id,
+            "etat": etat,
+            "journal": duplication_materiel.trace(modele, crees, False),
+        }
     if genre in regles.GENRES_APPARENCE_CHARTES:
         return _ecrire_apparence_chartes(session, genre, contenu, portee, account, _role(account), acteur,
                                          etat_attendu=etat_attendu)
@@ -1169,6 +1243,18 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     if genre == "besoins":
         item = BesoinCreationIn.model_validate(contenu).model_dump()
         return besoins_api.creer_besoin(session, systeme, portee, item, acteur=acteur)
+    if genre == "besoins_correction":
+        champs = set(contenu) & set(BesoinCorrectionIn.model_fields)
+        item = BesoinCorrectionIn.model_validate({c: contenu[c] for c in champs}).model_dump()
+        resultat = besoins_api.corriger_besoin(session, portee, int(contenu["besoin_id"]), item, champs, profil=_role(account))
+        champs_mod = set(resultat["champs"])
+        ecrit = (BesoinCorrectionIn.model_validate({c: resultat[c] for c in champs_mod}).model_dump(mode="json",
+                                                                                                    include=champs_mod)
+                 if champs_mod else {})
+        attendu = {c: v for c, v in contenu.items() if c in BesoinCorrectionIn.model_fields}
+        if ecrit != attendu:
+            raise ValueError("besoins_correction: ecart entre la carte et l'ecriture")
+        return resultat
     if genre == "statuts":
         statut = StatutBesoinIn.model_validate({"statut": contenu.get("statut")}).statut
         return besoins_api.changer_statut(session, portee, int(contenu["besoin_id"]), statut, profil=_role(account),
@@ -1270,8 +1356,13 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
                 f"violation={bool(contenu_avant.get('violation_donnees_potentielle'))} ; {base}")
     if genre == "ticket_correctif":
         return regles.action_clic(genre), str(contenu_avant.get("reference")), f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
+    if genre == "besoins_correction":
+        return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), f"champs={','.join(resultat.get('champs') or [])} ; {base}"
     if genre in regles.GENRES_ACTIONS or genre in regles.GENRES_SUPPRESSIONS:
         return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), base
+    if genre == "materiel_duplication":
+        detail = f"{resultat['journal']} ; {base}"
+        return regles.action_clic(genre), f"assets/{contenu_avant['asset_id']}", detail
     if genre in regles.GENRES_TICKETS_SUIVI:
         detail = f"{resultat['journal']} ; {base}"
         return regles.action_clic(genre), str(contenu_avant.get("reference")), detail

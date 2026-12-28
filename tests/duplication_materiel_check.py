@@ -255,5 +255,320 @@ print("== Perimetre : lectures ==")
 s, rows = call("GET", "/v1/assets?limit=500", None, tok_a)
 show("le jeton A ne voit pas les materiels de B", s == 200 and not any(a.get("numero_serie") == f"{TAG}-SN-B01" for a in rows), s)
 
+print("== Assistant sous carte (#758-1, criteres 1 a 7) ==")
+
+
+def compter_cartes(cookie_tok):
+    st, r = call("GET", "/confirmations", cookie=cookie_tok)
+    assert st == 200, (st, r)
+    return len(r if isinstance(r, list) else r.get("items", []))
+
+
+def lire_carte(conf_id, cookie_tok):
+    return call("GET", f"/confirmations/{conf_id}", cookie=cookie_tok)
+
+
+def valider_carte(conf_id, empreinte, cookie_tok):
+    return call("POST", f"/confirmations/{conf_id}/valider", {"empreinte": empreinte}, cookie=cookie_tok)
+
+
+def deleguer(token_id, cookie_tok):
+    st, r = call("POST", "/delegations", {"token_id": token_id}, cookie=cookie_tok)
+    assert st == 201 and r.get("delegation"), (st, r)
+    return r["delegation"]
+
+
+def creer_jeton_brut(nom, droits, *, entites=None, assistant=False, roles=None):
+    corps = {"nom": f"ZZDUP {nom} {TAG}", "source": f"zzdup_{nom}", "droits": sorted(droits), "duree_jours": 30,
+             "mode_strict": True, "usage": "assistant" if assistant else "outil", "portee_globale": entites is None}
+    if assistant:
+        corps["roles_delegants"] = roles or ["informatique"]
+    if entites is not None:
+        corps["entites"] = entites
+    return adm("POST", "/integrations/tokens", corps)
+
+
+# Critere 3 : un jeton outil ne peut pas recevoir materiel_duplication (422 a la creation)
+s_out_ref, _ = creer_jeton_brut("outil_dup", ["materiel_duplication"], assistant=False)
+show("C3 jeton outil avec materiel_duplication refuse 422 a la creation", s_out_ref == 422, s_out_ref)
+
+# Jeton assistant IT avec materiel_duplication seul (sans assets_lecture), portee entite A
+s_j1, r_j1 = creer_jeton_brut("ass_dup_a", ["materiel_duplication"], entites=[EA], assistant=True)
+assert s_j1 == 201, (s_j1, r_j1)
+id_ass_dup_a, tok_ass_dup_a = r_j1["id"], r_j1["jeton"]
+deleg_dup_a = deleguer(id_ass_dup_a, ADM)
+
+# Jeton assistant IT avec materiel_duplication + assets_lecture, portee globale
+s_j2, r_j2 = creer_jeton_brut("ass_dup_all", ["materiel_duplication", "assets_lecture"], assistant=True)
+assert s_j2 == 201, (s_j2, r_j2)
+id_ass_dup_all, tok_ass_dup_all = r_j2["id"], r_j2["jeton"]
+deleg_dup_all = deleguer(id_ass_dup_all, ADM)
+
+# Critere 3 : delegation RH et lecture -> 403, 0 carte
+s_jrh, r_jrh = creer_jeton_brut("ass_dup_rh", ["materiel_duplication", "assets_lecture"], assistant=True, roles=["rh", "informatique"])
+assert s_jrh == 201, (s_jrh, r_jrh)
+deleg_rh = deleguer(r_jrh["id"], RH)
+avant_c = compter_cartes(RH)
+s, _ = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+            {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-RH1"}]}, r_jrh["jeton"], {"X-Kikan-Delegation": deleg_rh})
+show("C3 delegation RH : 403 et 0 carte", s == 403 and compter_cartes(RH) == avant_c, s)
+
+s_jlec, r_jlec = creer_jeton_brut("ass_dup_lec", ["materiel_duplication", "retours_stock_lecture"], assistant=True, roles=["lecture", "informatique"])
+assert s_jlec == 201, (s_jlec, r_jlec)
+deleg_lec = deleguer(r_jlec["id"], LECT)
+avant_c = compter_cartes(LECT)
+s, _ = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+            {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-LEC1"}]}, r_jlec["jeton"], {"X-Kikan-Delegation": deleg_lec})
+show("C3 delegation lecture : 403 et 0 carte", s == 403 and compter_cartes(LECT) == avant_c, s)
+
+# Critere 3 : sans ?dry_run=true -> 403, 0 carte
+avant_c = compter_cartes(ADM)
+s, _ = call("POST", f"/v1/materiel/{modele['id']}/duplication",
+            {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-NODRY"}]}, tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+show("C3 assistant sans ?dry_run=true : 403 et 0 carte", s == 403 and compter_cartes(ADM) == avant_c, s)
+
+# Critere 2 : copier_notes=true -> 403, 0 carte, 0 actif
+avant_c = compter_cartes(ADM)
+avant_a = nombre_actifs()
+s, _ = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+            {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-NOTES"}], "copier_notes": True},
+            tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+show("C2 copier_notes=true par assistant : 403, 0 carte, 0 actif",
+     s == 403 and compter_cartes(ADM) == avant_c and nombre_actifs() == avant_a, s)
+
+# Critere 4 : portee 404 uniforme (modele inexistant vs hors entite)
+s_hors, r_hors = call("POST", f"/v1/materiel/{autre_b['id']}/duplication?dry_run=true",
+                      {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-HB"}]}, tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+s_inc, r_inc = call("POST", "/v1/materiel/999999999/duplication?dry_run=true",
+                    {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-HB"}]}, tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+show("C4 404 uniforme hors entite vs inexistant", s_hors == 404 and s_inc == 404 and r_hors == r_inc, (s_hors, r_hors, r_inc))
+
+# Caracteres invisibles refuses a la simulation (422, 0 carte)
+avant_c = compter_cartes(ADM)
+s, _ = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+            {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-INV\u202e1"}]}, tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+show("caracteres invisibles refuses 422 a la simulation, 0 carte", s == 422 and compter_cartes(ADM) == avant_c, s)
+
+# Critere 5 (simulation) : numero de serie deja pris -> 422 sans nommer le detenteur si sans assets_lecture ni hors perimetre
+avant_c = compter_cartes(ADM)
+s, r = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+            {"exemplaires": [{"numero_serie": modele["numero_serie"]}]}, tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+show("C5 sans assets_lecture : 422 sans nommer un actif meme dans le perimetre, 0 carte",
+     s == 422 and r["lignes"][0]["erreur"] == DEJA + "." and (modele["identifiant_interne"] not in json.dumps(r))
+     and compter_cartes(ADM) == avant_c, r)
+
+# Meme avec assets_lecture, un actif hors perimetre (entite B) n'est jamais nomme
+s_ja_lec, r_ja_lec = creer_jeton_brut("ass_dup_alec", ["materiel_duplication", "assets_lecture"], entites=[EA], assistant=True)
+assert s_ja_lec == 201, (s_ja_lec, r_ja_lec)
+deleg_alec = deleguer(r_ja_lec["id"], ADM)
+s, r = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+            {"exemplaires": [{"numero_serie": f"{TAG}-SN-B01"}]}, r_ja_lec["jeton"], {"X-Kikan-Delegation": deleg_alec})
+show("C5 avec assets_lecture mais hors perimetre : 422 sans rien reveler",
+     s == 422 and r["lignes"][0]["erreur"] == DEJA + "." and (TAG + "-PC-B01") not in json.dumps(r), r)
+
+# Critere 1 (Nominal en lot : 15 exemplaires, notes=None, trace + confirme_par) + Critere 4 (autre compte IT -> 404)
+IT2 = compte("informatique", "it2")
+avant_a = nombre_actifs()
+RUN = secrets.token_hex(3).upper()
+lot15 = [{"numero_serie": f"ZZ-TEST-{RUN}-{i:03d}", "identifiant_interne": f"ZZ-TEST-PC-{RUN}-{i:03d}"} for i in range(1, 16)]
+s, r = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+            {"exemplaires": lot15, "copier_notes": False}, tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+conf_id = (r.get("confirmation") or {}).get("id") if isinstance(r, dict) else None
+show("C1 simulation 15 exemplaires : 202 avec 1 carte, rien ecrit",
+     s == 202 and r.get("simulation") is True and r.get("resultat") == "cree"
+     and r.get("asset_id") == modele["id"] and r.get("nb_exemplaires") == 15
+     and bool(conf_id) and nombre_actifs() == avant_a, (s, r))
+
+# Point 1a : reponse 202 sans assets_lecture ne revele aucun champ du modele ni son entite
+recap_202 = {l["champ"]: l for l in ((r.get("confirmation") or {}).get("recapitulatif") or [])} if isinstance(r, dict) else {}
+corps_202_txt = json.dumps(r)
+fuites_champs = [c for c in ("modele_resume", "type", "marque", "modele", "date_achat", "fin_garantie", "entite_code")
+                 if c in recap_202]
+fuites_valeurs = [v for v in (modele["marque"], modele["modele"], modele["type"], modele["date_achat"],
+                              modele["fin_garantie"], modele["identifiant_interne"], f"ZZDUP-A-{TAG}")
+                  if v and v in corps_202_txt]
+show("P1a reponse 202 sans assets_lecture : aucune fuite des champs/valeurs du modele ni entite",
+     not fuites_champs and not fuites_valeurs, (fuites_champs, fuites_valeurs))
+
+# Point 1c : entite toujours presente dans la liste "A valider" (GET /confirmations)
+s_av, liste_av = call("GET", "/confirmations", cookie=ADM)
+items_av = liste_av if isinstance(liste_av, list) else (liste_av or {}).get("items", [])
+ligne_av = next((x for x in items_av if x.get("id") == conf_id), None)
+show("P1c entite presente dans la liste A valider (GET /confirmations)",
+     s_av == 200 and ligne_av is not None and ligne_av.get("entite") == "ZZDUP A", ligne_av)
+
+# Autre compte IT ne peut ni lire ni valider la carte (404)
+s_it2_get, _ = lire_carte(conf_id, IT2)
+s_it2_val, _ = valider_carte(conf_id, (r.get("confirmation") or {}).get("empreinte", ""), IT2)
+show("C4 autre compte IT sur la carte : 404 lecture et validation", s_it2_get == 404 and s_it2_val == 404, (s_it2_get, s_it2_val))
+
+# Lecture carte par le compte delegant (Point 1b : tous les champs du modele presents sur la carte)
+s_get, carte = lire_carte(conf_id, ADM)
+recap_map = {l["champ"]: l for l in (carte.get("recapitulatif") or [])} if isinstance(carte, dict) else {}
+show("P1b+C1 carte affiche modele (contexte), entite, 15 exemplaires, Notes copiees : non, statut stock",
+     s_get == 200
+     and carte.get("entite") == "ZZDUP A"
+     and recap_map.get("modele_resume", {}).get("valeur") == f"#{modele['id']} - {modele['identifiant_interne']}"
+     and recap_map.get("type", {}).get("valeur") == "Portable"
+     and recap_map.get("marque", {}).get("valeur") == "ZZDUP"
+     and recap_map.get("modele", {}).get("valeur") == "X1"
+     and recap_map.get("date_achat", {}).get("valeur") == "2026-03-02"
+     and recap_map.get("fin_garantie", {}).get("valeur") == "2029-03-02"
+     and recap_map.get("entite_code", {}).get("valeur") == f"ZZDUP-A-{TAG}"
+     and recap_map.get("notes_copiees", {}).get("valeur") == "non"
+     and recap_map.get("nb_exemplaires", {}).get("valeur") == "15"
+     and recap_map.get("statut", {}).get("valeur") == "stock"
+     and "exemplaires.0" in recap_map and "exemplaires.14" in recap_map, (s_get, list(recap_map.keys())[:12]))
+
+# Point 2 : carte a 50 exemplaires affiche toutes les lignes sans troncature (aucun "et N autres")
+lot50 = [{"numero_serie": f"ZZ-TEST-{TAG}-50-{i:02d}", "identifiant_interne": f"ZZ-TEST-PC-{TAG}-50-{i:02d}"}
+         for i in range(1, 51)]
+s_50, r_50 = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+                  {"exemplaires": lot50, "copier_notes": False}, tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+cid_50 = (r_50.get("confirmation") or {}).get("id") if isinstance(r_50, dict) else None
+s_g50, carte_50 = lire_carte(cid_50, ADM) if cid_50 else (0, {})
+recap_50 = {l["champ"]: l for l in (carte_50.get("recapitulatif") or [])} if isinstance(carte_50, dict) else {}
+show("P2 carte 50 exemplaires : 50 lignes affichees sans troncature ni exemplaires.suite",
+     s_50 == 202 and s_g50 == 200
+     and all(f"exemplaires.{i}" in recap_50 for i in range(50))
+     and "exemplaires.suite" not in recap_50
+     and not any("autres" in str(l.get("valeur") or "") for l in (carte_50.get("recapitulatif") or [])),
+     (s_50, s_g50, len([k for k in recap_50 if k.startswith("exemplaires.")])))
+# Refuser la carte 50 pour liberer la place avant la suite
+if cid_50:
+    call("POST", f"/confirmations/{cid_50}/refuser", {"signaler": False}, cookie=ADM)
+
+# Validation par le compte delegant
+s_val, r_val = valider_carte(conf_id, carte["empreinte"], ADM)
+show("C1 clic validation : 200 et 15 actifs crees en stock",
+     s_val == 200 and nombre_actifs() == avant_a + 15, (s_val, r_val))
+
+# Verifier que les 15 actifs sont en stock et ont notes=None
+s_list, tous = adm("GET", "/assets?limit=2000")
+crees_15 = [a for a in (tous if isinstance(tous, list) else tous.get("items", []))
+            if (a.get("numero_serie") or "").startswith(f"ZZ-TEST-{RUN}-")]
+show("C1 15 actifs en stock avec notes=None et champs du modele copies",
+     len(crees_15) == 15
+     and all(a["statut"] == "stock" and a.get("notes") is None and a["entite_id"] == EA and a["type"] == "Portable" for a in crees_15),
+     len(crees_15))
+
+# Verifier la trace api_materiel_duplication avec confirme_par et sans numero de serie ni note
+s_log, log_rows = adm("GET", "/audit?limit=100")
+rows_log = log_rows if isinstance(log_rows, list) else (log_rows or {}).get("items", [])
+dup_ass_logs = [x for x in rows_log if x.get("action") == "api_materiel_duplication"
+                and x.get("target") == f"assets/{modele['id']}" and x.get("confirme_par") == ADMIN]
+show("C1 trace api_materiel_duplication avec confirme_par, IDs techniques seulement",
+     bool(dup_ass_logs) and not any(f"ZZ-TEST-{RUN}" in (x.get("detail") or "") or NOTE in json.dumps(x) for x in dup_ass_logs),
+     dup_ass_logs[:1])
+
+# Critere 6 (double clic) : second clic sur la carte deja validee -> 409 sans doublon
+avant_a = nombre_actifs()
+s_dbl, _ = valider_carte(conf_id, carte["empreinte"], ADM)
+show("C6 double clic : 409 et 0 doublon", s_dbl == 409 and nombre_actifs() == avant_a, s_dbl)
+
+# Critere 5 (concurrence serial pris entre simulation et clic) : rollback complet (tout ou rien)
+avant_a = nombre_actifs()
+sn_libre = f"ZZ-TEST-{TAG}-OK1"
+sn_course = f"ZZ-TEST-{TAG}-RACE"
+s, r_race = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+                 {"exemplaires": [{"numero_serie": sn_libre}, {"numero_serie": sn_course}]},
+                 tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+assert s == 202, (s, r_race)
+cid_race = r_race["confirmation"]["id"]
+emp_race = r_race["confirmation"]["empreinte"]
+# Un tiers prend sn_course avant le clic
+materiel("RACE-PRIS", EA, numero_serie=sn_course, identifiant_interne=f"ZZ-TEST-RACE-{TAG}")
+avant_clic = nombre_actifs()
+s_val_race, _ = valider_carte(cid_race, emp_race, ADM)
+_, carte_race = lire_carte(cid_race, ADM)
+show("C5 serial pris entre simulation et clic : 409, rollback total (0 cree), carte annulee",
+     s_val_race == 409 and nombre_actifs() == avant_clic
+     and carte_race.get("statut") == "annulee" and carte_race.get("motif") == "situation_modifiee",
+     (s_val_race, carte_race.get("statut"), carte_race.get("motif")))
+
+# Critere 6 : modele modifie entre simulation et clic -> 409, carte annulee, 0 cree
+mod_chg = materiel("CHG", EA)
+s, r_chg = call("POST", f"/v1/materiel/{mod_chg['id']}/duplication?dry_run=true",
+                {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-CHG1"}]},
+                tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+assert s == 202, (s, r_chg)
+cid_chg, emp_chg = r_chg["confirmation"]["id"], r_chg["confirmation"]["empreinte"]
+s_put, _ = adm("PUT", f"/assets/{mod_chg['id']}", {
+    "type": mod_chg["type"], "marque": mod_chg["marque"], "modele": "X2-MODIFIE",
+    "numero_serie": mod_chg["numero_serie"], "identifiant_interne": mod_chg["identifiant_interne"],
+    "entite_id": mod_chg["entite_id"],
+})
+assert s_put == 200, s_put
+avant_clic = nombre_actifs()
+s_val_chg, _ = valider_carte(cid_chg, emp_chg, ADM)
+_, carte_chg = lire_carte(cid_chg, ADM)
+show("C6 modele modifie entre simulation et clic : 409, carte annulee, 0 cree",
+     s_val_chg == 409 and nombre_actifs() == avant_clic and carte_chg.get("statut") == "annulee",
+     (s_val_chg, carte_chg.get("statut")))
+
+# Critere 6 : modele supprime entre simulation et clic -> 404, carte annulee, 0 cree
+mod_del = materiel("DEL", EA)
+s, r_del = call("POST", f"/v1/materiel/{mod_del['id']}/duplication?dry_run=true",
+                {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-DEL1"}]},
+                tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+assert s == 202, (s, r_del)
+cid_del, emp_del = r_del["confirmation"]["id"], r_del["confirmation"]["empreinte"]
+s_rm, _ = adm("DELETE", f"/assets/{mod_del['id']}")
+assert s_rm in (200, 204), s_rm
+avant_clic = nombre_actifs()
+s_val_del, _ = valider_carte(cid_del, emp_del, ADM)
+_, carte_del = lire_carte(cid_del, ADM)
+show("C6 modele supprime entre simulation et clic : 404, carte annulee, 0 cree",
+     s_val_del == 404 and nombre_actifs() == avant_clic and carte_del.get("statut") == "annulee",
+     (s_val_del, carte_del.get("statut")))
+
+# Critere 6 : modele sorti du perimetre (deplace vers entite B) -> 404, carte annulee, 0 cree
+mod_out = materiel("OUT", EA)
+s, r_out = call("POST", f"/v1/materiel/{mod_out['id']}/duplication?dry_run=true",
+                {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-OUT1"}]},
+                tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+assert s == 202, (s, r_out)
+cid_out, emp_out = r_out["confirmation"]["id"], r_out["confirmation"]["empreinte"]
+s_mv, _ = adm("PUT", f"/assets/{mod_out['id']}", {
+    "type": mod_out["type"], "marque": mod_out["marque"], "modele": mod_out["modele"],
+    "numero_serie": mod_out["numero_serie"], "identifiant_interne": mod_out["identifiant_interne"],
+    "entite_id": EB,
+})
+assert s_mv == 200, s_mv
+avant_clic = nombre_actifs()
+s_val_out, _ = valider_carte(cid_out, emp_out, ADM)
+_, carte_out = lire_carte(cid_out, ADM)
+show("C6 modele sorti du perimetre : 404, carte annulee, 0 cree",
+     s_val_out == 404 and nombre_actifs() == avant_clic and carte_out.get("statut") == "annulee",
+     (s_val_out, carte_out.get("statut")))
+
+# Critere 6 : journal d'audit occupe (verrou 4_100_841) -> 503, rollback complet, carte reste en_attente
+sys.path.insert(0, "/app")
+from sqlalchemy import text as sql_text
+from app.db import engine as db_engine
+
+s, r_503 = call("POST", f"/v1/materiel/{modele['id']}/duplication?dry_run=true",
+                {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-503A"}, {"numero_serie": f"ZZ-TEST-{TAG}-503B"}]},
+                tok_ass_dup_a, {"X-Kikan-Delegation": deleg_dup_a})
+assert s == 202, (s, r_503)
+cid_503, emp_503 = r_503["confirmation"]["id"], r_503["confirmation"]["empreinte"]
+avant_503 = nombre_actifs()
+with db_engine.connect() as conn_lock:
+    conn_lock.execute(sql_text("SELECT pg_advisory_xact_lock(4100841)"))
+    s_val_503, r_val_503 = valider_carte(cid_503, emp_503, ADM)
+    conn_lock.rollback()
+_, carte_503 = lire_carte(cid_503, ADM)
+show("C6 journal occupe : 503, rollback complet (0 cree), carte reste en_attente",
+     s_val_503 == 503 and nombre_actifs() == avant_503 and carte_503.get("statut") == "en_attente",
+     (s_val_503, carte_503.get("statut"), r_val_503))
+
+# Critere 7 : jeton outil inchange avec copier_notes=true (201 DuplicationOut, notes copiees)
+s_out_ok, r_out_ok = call("POST", f"/v1/materiel/{modele['id']}/duplication",
+                          {"exemplaires": [{"numero_serie": f"ZZ-TEST-{TAG}-OUTIL-N"}], "copier_notes": True}, tok_all)
+cree_outil = adm("GET", f"/assets/{r_out_ok['crees'][0]['id']}")[1] if s_out_ok == 201 else {}
+show("C7 jeton outil inchange avec copier_notes=true : 201 et notes copiees",
+     s_out_ok == 201 and len(r_out_ok.get("crees", [])) == 1 and cree_outil.get("notes") == NOTE,
+     (s_out_ok, cree_outil.get("notes")))
+
 print(("FAILED: %d" % fails) if fails else "OK")
 sys.exit(1 if fails else 0)

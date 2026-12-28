@@ -107,7 +107,7 @@ routes:
     note: "Risque élevé (suppression) : droit dédié materiel_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) (1b)."
   "POST /assets/{asset_id}/duplication":
     v1: "POST /v1/materiel/{asset_id}/duplication"
-    note: "Droit assets_ecriture, jeton outil seulement (assistant 403) ; de 1 à 50 exemplaires, tout ou rien (issue #554) ; hors périmètre du jeton : 404 uniforme."
+    note: "Jeton outil : droit assets_ecriture (201) ; jeton assistant : droit dédié materiel_duplication, informatique, ?dry_run=true (202 + carte unique), 1 à 50 exemplaires tout ou rien, copier_notes interdit (403) ; hors périmètre : 404 uniforme."
   "POST /assets/suppression-lot":
     v1: "POST /v1/materiel/suppression-lot"
     note: "Risque élevé (suppression en lot) : droit dédié materiel_suppression, informatique (dans son périmètre), jeton assistant sous confirmation prouvée (0c) ; lot entier refusé en 404 uniforme si un seul id est absent ou hors périmètre (1b)."
@@ -129,7 +129,7 @@ routes:
     v1: "GET /v1/renouvellements"
   "POST /renouvellements/{asset_id}/reporter":
     v1: "POST /v1/assets/{id_externe}/report-echeance"
-    note: "Droit assets_ecriture : informatique, jeton assistant sous confirmation humaine ; jeton outil 403. Supprimer l'echeance (aucun renouvellement prevu) reste a l'ecran (0d-5)."
+    note: "Droit assets_ecriture : informatique, jeton assistant sous confirmation humaine ; jeton outil 403. Retrait de l'echeance (echeance null avec motif obligatoire) : 202 RetraitEcheanceSimuleOut (accepte par l'utilisateur le 27/12/2026, sous carte), report inchange en 200 ReportEcheanceOut (0d-5, #758)."
 
   # ---- Remises, restitutions et echanges (assignments.py, lifecycle.py, parcours.py) ----
   "GET /assignments":
@@ -198,8 +198,8 @@ routes:
     v1: "POST /v1/besoins"
     note: "Un besoin seul, idempotent par id_externe ; avec l'arrivée : POST /v1/arrivees (0d-1)."
   "PUT /besoins/{besoin_id}":
-    v1: "POST /v1/besoins/{besoin_id}/statut"
-    note: "Équivalent partiel : corriger un besoin encore en demande = l'annuler puis en déclarer un autre (POST /v1/besoins)."
+    v1: "PUT /v1/besoins/{besoin_id}"
+    note: "Droit besoins_ecriture : correction des champs d'un besoin ouvert (jeton assistant uniquement sous confirmation prouvee, 403 pour un jeton outil ; rh : demande seulement ; informatique : demande ou en_preparation)."
   "POST /besoins/{besoin_id}/statut":
     v1: "POST /v1/besoins/{besoin_id}/statut"
     note: "Jeton outil : règles de l'informatique ; jeton assistant : règles du rôle de la personne. Codes de l'écran : refus lié au rôle 403, à l'état du besoin 409 (satisfait ne résulte que d'une remise)."

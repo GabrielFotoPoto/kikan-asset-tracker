@@ -46,7 +46,7 @@ ROLES_DELEGANTS = ("rh", "informatique", "lecture")
 # personne pour qui il agit. Le role informatique a tous les droits ; rh n'ecrit pas le materiel et ne voit pas les tickets.
 ROLE_DROITS = {
     "informatique": frozenset({
-        "assets_lecture", "assets_ecriture", "materiel_correction", "users_lecture", "users_ecriture",
+        "assets_lecture", "assets_ecriture", "materiel_correction", "materiel_duplication", "users_lecture", "users_ecriture",
         "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_proposition", "tickets_interne", "referentiels_lecture",
         "postes_demande",
         "arrivees_ecriture", "users_correction", "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
@@ -81,7 +81,8 @@ MOTIFS_ANNULATION = ("remplacee", "delegation_terminee", "session_fermee", "empr
 CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/{id_externe}"): "assets",
                 ("POST", "/v1/arrivees"): "arrivees", ("PATCH", "/v1/users/{id_externe}"): "corrections",
                 ("PATCH", "/v1/materiel/{asset_id}"): "materiel_correction",
-                ("POST", "/v1/besoins"): "besoins", ("POST", "/v1/besoins/{besoin_id}/statut"): "statuts",
+                ("POST", "/v1/besoins"): "besoins", ("PUT", "/v1/besoins/{besoin_id}"): "besoins_correction",
+                ("POST", "/v1/besoins/{besoin_id}/statut"): "statuts",
                 ("POST", "/v1/users/{id_externe}/depart"): "departs",
                 ("POST", "/v1/users/{id_externe}/depart/cloture"): "clotures",
                 ("POST", "/v1/remises"): "remises", ("POST", "/v1/remises/{remise_id}/non-restitution"): "non_restitutions",
@@ -161,6 +162,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("DELETE", "/v1/materiel/{asset_id}"): suppressions.MATERIEL_SUPPRESSION,
                 ("POST", "/v1/materiel/suppression-lot"): suppressions.MATERIEL_SUPPRESSION_LOT,
                 ("POST", "/v1/materiel/reforme-lot"): suppressions.MATERIEL_REFORME_LOT,
+                ("POST", "/v1/materiel/{asset_id}/duplication"): "materiel_duplication",
                 ("DELETE", "/v1/tickets/{reference}/pieces-jointes/{pj_id}"): suppressions.PIECE_JOINTE_SUPPRESSION,
                 ("PATCH", "/v1/entites/{entite_id}"): comptes_entites.ENTITE_MODIFICATION,
                 ("POST", "/v1/jetons/{token_id}/revoquer"): comptes_entites.JETON_REVOCATION,
@@ -170,7 +172,8 @@ SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 LECTURES_PAR_POST = {("POST", lectures_regles.RECHERCHE_V1), ("POST", audit_revues_regles.RECHERCHE_LIGNES_V1),
                      *(("POST", chemin) for chemin in connecteurs.APERCUS_GLPI_V1)}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
-                  "corrections": "users_correction", "materiel_correction": "materiel_correction", "besoins": "besoins_ecriture", "statuts": "besoins_statut",
+                  "corrections": "users_correction", "materiel_correction": "materiel_correction",
+                  "besoins": "besoins_ecriture", "besoins_correction": "besoins_ecriture", "statuts": "besoins_statut",
                   "departs": "depart_ecriture", "clotures": "depart_ecriture", "remises": "remises_ecriture",
                   "non_restitutions": "remises_ecriture", "acces": "applications_ecriture",
                   "retraits_acces": "applications_ecriture", "echeances": "assets_ecriture",
@@ -199,9 +202,10 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "ticket_statut": "tickets_suivi_ecriture", "ticket_commentaire": "tickets_suivi_ecriture",
                   "ticket_correctif_appareils_ajout": "correctifs_appareils_ecriture",
                   "ticket_correctif_appareil_maj": "correctifs_appareils_ecriture",
+                  "materiel_duplication": "materiel_duplication",
                   **exploitation.DROIT_DU_GENRE, **connecteurs.DROIT_DU_GENRE, **revues_rgpd.DROIT_DU_GENRE,
                   **comptes_entites.DROIT_DU_GENRE, **suppressions.DROIT_DU_GENRE}
-GENRES_BESOIN = ("besoins", "statuts")
+GENRES_BESOIN = ("besoins", "statuts", "besoins_correction")
 GENRES_DEPART = ("departs", "clotures")
 GENRES_REMISE = ("remises", "non_restitutions")
 GENRES_ACCES = ("acces", "retraits_acces")
@@ -232,7 +236,8 @@ GENRES_PARAMETRAGE = ("application_creation", "application_modification", "appli
 GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 # Le nom du salarie n'est pas dans le contenu : la carte le relit dans le perimetre de la personne (contexte), sans jamais le
 # renvoyer a l'assistant. Lignes de contexte de chaque genre, dans l'ordre de la carte.
-CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
+CONTEXTE_DE = {"besoins": ("salarie",), "besoins_correction": ("salarie",),
+               "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
                "ticket_statut": ("ticket", "salarie", "notification"),
@@ -242,7 +247,10 @@ CONTEXTE_DE = {"besoins": ("salarie",), "statuts": ("salarie", "besoin"), "depar
                "ticket_correctif_appareil_maj": ("ticket", "statut_ticket", "appareil", "antecedent", "technicien",
                                                  "restants", "echeance", "dans_delais", "resolution", "liberation",
                                                  "etat_avant", "pilote_avant"),
-               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",) + GENRES_ACTIONS + GENRES_REVUES_RGPD
+               "materiel_duplication": ("modele_resume", "type", "marque", "modele", "date_achat", "fin_garantie",
+                                        "entite_code"),
+               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",)
+                             + GENRES_ACTIONS + GENRES_REVUES_RGPD
                              + GENRES_COMPTES_ENTITES
                              + GENRES_SUPPRESSIONS}}
 GENRES_CONTEXTE = tuple(CONTEXTE_DE)
@@ -260,6 +268,7 @@ OPERATIONS = {
     "corrections.salarie": "Correction d'une fiche salarié",
     "materiel_correction.modifier": "Correction d'une fiche matériel",
     "besoins.creer": "Besoin de matériel pour un salarié",
+    "besoins_correction.besoin": "Correction d'un besoin de matériel",
     "statuts.besoin": "Changement de statut d'un besoin de matériel",
     "departs.declarer": "Départ d'un salarié (déclaration ou nouvelle date de sortie)",
     "clotures.depart": "Clôture du départ d'un salarié : il passe sorti, son accès à Kikan est coupé",
@@ -306,6 +315,7 @@ OPERATIONS = {
     "ticket_commentaire.ajouter": "Commentaire public sur un ticket (visible par le salarié)",
     "ticket_correctif_appareils_ajout.ajouter": "Ajout d'appareils à un ticket de correctif",
     "ticket_correctif_appareil_maj.modifier": "Mise à jour d'un appareil d'un ticket de correctif",
+    "materiel_duplication.creer": "Duplication d'un matériel",
     **exploitation.OPERATIONS,
     **connecteurs.OPERATIONS,
     **revues_rgpd.OPERATIONS,
@@ -333,6 +343,8 @@ CHAMPS = {
     "besoins": (("id_externe", "Identifiant externe du besoin"), ("salarie_id_externe", "Identifiant externe du salarié"),
                 ("categorie", "Catégorie"), ("gamme", "Gamme"), ("quantite", "Quantité"), ("date_souhaitee", "Date souhaitée"),
                 ("commentaire", "Commentaire")),
+    "besoins_correction": (("categorie", "Catégorie"), ("gamme", "Gamme"), ("quantite", "Quantité"),
+                           ("commentaire", "Commentaire"), ("date_souhaitee", "Date souhaitée")),
     "statuts": (("besoin_id", "Numéro du besoin"), ("statut_precedent", "Statut actuel"), ("statut", "Nouveau statut")),
     "departs": (("id_externe", "Identifiant externe du salarié"), ("statut_precedent", "Statut actuel"),
                 ("date_sortie_precedente", "Date de sortie actuelle"), ("date_sortie", "Date de sortie")),
@@ -449,6 +461,11 @@ CHAMPS = {
                                       ("cause", "Cause constatée"), ("action", "Action faite"), ("motif", "Motif"),
                                       ("date_revue", "Date de revue"), ("date_resultat", "Date du résultat"),
                                       ("reference", "Référence du ticket"), ("ligne_id", "Numéro de ligne")),
+    "materiel_duplication": (
+        ("notes_copiees", "Notes copiées"),
+        ("nb_exemplaires", "Exemplaires à créer"),
+        ("statut", "Statut"),
+    ),
     **exploitation.CHAMPS,
     **connecteurs.CHAMPS,
     **revues_rgpd.CHAMPS,
@@ -465,7 +482,9 @@ CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Maté
                    "pilote_avant": "Groupe pilote actuel", "technicien": "Technicien enregistré",
                    "restants": "Restants à traiter (avant -> après)", "echeance": "Échéance du correctif",
                    "dans_delais": "Dans les délais", "resolution": "Résolution du ticket",
-                   "liberation": "Libération de l'appareil"}
+                   "liberation": "Libération de l'appareil",
+                   "modele_resume": "Matériel modèle", "type": "Type", "marque": "Marque", "modele": "Modèle",
+                   "date_achat": "Date d'achat", "fin_garantie": "Fin de garantie", "entite_code": "Entité"}
 # Lignes de la carte montrees seulement quand elles ont quelque chose a dire.
 CONTEXTE_FACULTATIF = frozenset({"antecedent", "technicien", "dans_delais", "resolution", "liberation"})
 _VRAI = {"1", "true", "t", "on", "yes", "y"}
@@ -491,6 +510,7 @@ DROITS_RESERVES_ASSISTANT = frozenset({
     "postes_validation", "postes_code_ecriture", "chartes_ecriture",
     "tickets_securite_ecriture",
     "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
+    "materiel_duplication",
 }) | frozenset(exploitation.DROIT_DU_GENRE.values()) \
    | frozenset(connecteurs.DROIT_DU_GENRE.values()) \
    | frozenset(revues_rgpd.DROIT_DU_GENRE.values()) \
@@ -550,6 +570,7 @@ _OPERATIONS_FIXES = {
     "corrections": "corrections.salarie",
     "materiel_correction": "materiel_correction.modifier",
     "besoins": "besoins.creer",
+    "besoins_correction": "besoins_correction.besoin",
     "statuts": "statuts.besoin",
     "departs": "departs.declarer",
     "clotures": "clotures.depart",
@@ -596,6 +617,7 @@ _OPERATIONS_FIXES = {
     "ticket_commentaire": "ticket_commentaire.ajouter",
     "ticket_correctif_appareils_ajout": "ticket_correctif_appareils_ajout.ajouter",
     "ticket_correctif_appareil_maj": "ticket_correctif_appareil_maj.modifier",
+    "materiel_duplication": "materiel_duplication.creer",
     **exploitation.OPERATION_DU_GENRE,
     **connecteurs.OPERATION_DU_GENRE,
     **revues_rgpd.OPERATION_DU_GENRE,
@@ -639,7 +661,7 @@ def genre_de(operation: str) -> str:
 
 ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "assets": "asset",
                 "materiel_correction": "materiel_correction", "besoins": "besoin",
-                "statuts": "statut_besoin", "departs": "depart", "clotures": "depart", "remises": "remise",
+                "besoins_correction": "besoin_correction", "statuts": "statut_besoin", "departs": "depart", "clotures": "depart", "remises": "remise",
                 "non_restitutions": "non_restitution", "acces": "acces_applicatif", "retraits_acces": "retrait_acces",
                 "echeances": "echeance",
                 "application_creation": "application_creation", "application_modification": "application",
@@ -663,12 +685,13 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "ticket_securite_niveau": "ticket_securite_niveau",
                 "ticket_securite_dossier": "ticket_securite_dossier", "ticket_correctif": "ticket_correctif",
                 "ticket_statut": "ticket_statut", "ticket_commentaire": "ticket_commentaire",
+                "materiel_duplication": "materiel_duplication",
                 **{g: g for g in GENRES_CORRECTIF_APPAREILS},
                 **{g: g for g in exploitation.GENRES + connecteurs.GENRES + revues_rgpd.GENRES + comptes_entites.GENRES
                           + suppressions.GENRES}}
 
 # Action d'audit ecrite au clic : celle de la route directe quand elle existe sous un autre nom que api_<genre>_import.
-ACTION_CLIC = {"materiel_correction": "api_materiel_correction",
+ACTION_CLIC = {"materiel_correction": "api_materiel_correction", "besoins_correction": "api_besoin_correction",
                "statuts": "api_besoin_statut", "departs": "api_depart", "clotures": "api_depart_cloture",
                "remises": "api_remise", "non_restitutions": "api_non_restitution", "acces": "api_acces_applicatif",
                "retraits_acces": "api_acces_applicatif_retrait", "echeances": "api_echeance_report",
@@ -696,6 +719,7 @@ ACTION_CLIC = {"materiel_correction": "api_materiel_correction",
                "ticket_statut": "api_ticket_statut", "ticket_commentaire": "api_ticket_commentaire",
                "ticket_correctif_appareils_ajout": "api_ticket_correctif_appareils_ajout",
                "ticket_correctif_appareil_maj": "api_ticket_correctif_appareil_maj",
+               "materiel_duplication": "api_materiel_duplication",
                **exploitation.ACTION_CLIC, **connecteurs.ACTION_CLIC, **revues_rgpd.ACTION_CLIC,
                **comptes_entites.ACTION_CLIC, **suppressions.ACTION_CLIC}
 
@@ -722,7 +746,7 @@ def cible_de(genre: str, contenu: dict) -> str:
     l'ancienne)."""
     if genre == "materiel_correction":
         return f"materiel/{contenu['asset_id']}"
-    if genre == "statuts":
+    if genre in ("statuts", "besoins_correction"):
         return f"besoins/{contenu['besoin_id']}"
     if genre == "non_restitutions":
         return f"remises/{contenu['remise_id']}"
@@ -811,6 +835,9 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"connecteurs/{genre}"
     if genre in suppressions.GENRES:
         return suppressions.cible_de(genre, contenu)
+    if genre == "materiel_duplication":
+        lot = contenu_canonique({"asset_id": contenu["asset_id"], "exemplaires": contenu.get("exemplaires") or []})
+        return f"materiel/{contenu['asset_id']}/duplication/{hashlib.sha256(lot.encode('utf-8')).hexdigest()[:12]}"
     return contenu["id_externe"]
 
 
@@ -939,6 +966,23 @@ def _recapitulatif_correction(genre: str, contenu: dict, avant: dict | None) -> 
     return lignes
 
 
+def _recapitulatif_besoin_correction(contenu: dict, avant: dict | None, contexte: dict | None) -> list[dict]:
+    """Correction d'un besoin : uniquement les champs modifies (sans avant pour l'assistant ; avec avant/apres et salarie sur
+    la carte)."""
+    lignes = []
+    if avant is not None and contexte is not None:
+        lignes.append({"champ": "salarie", "libelle": CHAMPS_CONTEXTE["salarie"], "valeur": contexte.get("salarie")})
+    for champ, libelle_champ in CHAMPS["besoins_correction"]:
+        if champ not in contenu:
+            continue
+        propose = _texte(contenu.get(champ))
+        if avant is None:
+            lignes.append({"champ": champ, "libelle": libelle_champ, "valeur": propose})
+        else:
+            lignes.append({"champ": champ, "libelle": libelle_champ, "avant": _texte(avant.get(champ)), "valeur": propose})
+    return lignes
+
+
 def _recapitulatif_avec_contexte(genre: str, contenu: dict, contexte: dict | None) -> list[dict]:
     """Besoin, statut de besoin, depart, cloture, remise ou non-restitution : les champs du contenu ; sur la carte (contexte
     relu par Kikan dans le perimetre de la personne, jamais renvoye a l'assistant), d'abord le salarie et, selon le genre, le
@@ -951,10 +995,14 @@ def _recapitulatif_avec_contexte(genre: str, contenu: dict, contexte: dict | Non
                   for champ in CONTEXTE_DE[genre] if champ not in CONTEXTE_FACULTATIF or contexte.get(champ)]
     # "apres" : valeurs que la carte montre telles que Kikan les ecrira, quand elles different de la demande.
     contenu = {**contenu, **((contexte or {}).get("apres") or {})}
+    if genre == "echeances" and contenu.get("echeance") is None:
+        contenu = {**contenu, "echeance": "Plus de suivi de renouvellement"}
     lignes += [{"champ": champ, "libelle": libelle_champ, "valeur": _texte(contenu.get(champ))}
                for champ, libelle_champ in CHAMPS[genre]]
     extra = _lignes_import_postes(contenu) if genre == "postes_import" else (
-        suppressions.lignes_detail_lot(genre, contenu) if genre in suppressions.GENRES_LOTS else []
+        _lignes_duplication_materiel(contenu) if genre == "materiel_duplication" else (
+            suppressions.lignes_detail_lot(genre, contenu) if genre in suppressions.GENRES_LOTS else []
+        )
     )
     extra += (contexte or {}).get("apercu") or []
     return lignes + extra
@@ -971,6 +1019,8 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujo
     genre = genre_de(operation)
     if genre in ("corrections", "materiel_correction"):
         return _recapitulatif_correction(genre, contenu, avant)
+    if genre == "besoins_correction":
+        return _recapitulatif_besoin_correction(contenu, avant, contexte)
     if genre in GENRES_CONTEXTE:
         return _recapitulatif_avec_contexte(genre, contenu, contexte)
     effet = EFFETS.get(operation)
@@ -999,6 +1049,19 @@ def recapitulatif(operation: str, contenu: dict, avant: dict | None = None, aujo
 
 
 IMPORT_APERCU_MAX = 25
+
+
+def _lignes_duplication_materiel(contenu: dict) -> list[dict]:
+    """Detail de tous les exemplaires a creer (jusqu'au plafond de 50, sans troncature)."""
+    lignes: list[dict] = []
+    for rang, ex in enumerate(contenu.get("exemplaires") or [], start=1):
+        morceaux = [p for p in (ex.get("numero_serie"), ex.get("identifiant_interne")) if p]
+        lignes.append({
+            "champ": f"exemplaires.{rang - 1}",
+            "libelle": f"Exemplaire #{rang}",
+            "valeur": " / ".join(morceaux),
+        })
+    return lignes
 
 
 def _lignes_import_postes(contenu: dict) -> list[dict]:

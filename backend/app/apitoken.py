@@ -52,7 +52,7 @@ from .scope import GLOBAL, Scope, compute_scope, expand_scope
 
 PREFIX = "kik_"
 DROITS = (
-    "assets_lecture", "assets_ecriture", "materiel_correction", "users_lecture", "users_ecriture",
+    "assets_lecture", "assets_ecriture", "materiel_correction", "materiel_duplication", "users_lecture", "users_ecriture",
     "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_proposition", "tickets_interne", "tickets_suivi_ecriture",
     "correctifs_appareils_ecriture",
     "referentiels_lecture", "postes_demande", "arrivees_ecriture", "users_correction",

@@ -77,7 +77,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `PUT /v1/assets/{id_externe}` | `assets_ecriture` | Crée, lie ou met à jour un matériel |
 | `PATCH /v1/materiel/{asset_id}` | `materiel_correction` | Correction explicite d'une fiche matériel (y compris saisie manuelle) et remise en stock (`rendu -> stock`) : informatique, jeton assistant seulement sous confirmation avant/après (`403` pour un jeton outil ; `reforme -> stock` et `notes` restent à l'écran ; `PUT /v1/assets/{id_externe}` inchangé) |
 | `POST /v1/assets/_batch` | `assets_ecriture` | Idem, jusqu'à 100 matériels |
-| `POST /v1/materiel/{asset_id}/duplication` | `assets_ecriture` | Duplique un matériel en 1 à 50 exemplaires (contrat 1.42.0, issue #554) : copie type, marque, modèle, date d'achat, fin de garantie et entité, statut `stock` ; `numero_serie` et `identifiant_interne` sont fournis par exemplaire (l'un des deux au moins), jamais copiés : id externe, échéance, affectation, historique, tickets ; notes copiées seulement si `copier_notes` est vrai. Tout ou rien : une ligne vide, une valeur déjà utilisée ou saisie deux fois répond `422` avec `lignes: [{ligne, champ, erreur}]` et rien n'est créé ; un détenteur hors périmètre du jeton n'est pas nommé. Jeton outil seulement (`403` pour un assistant), matériel hors périmètre : `404` |
+| `POST /v1/materiel/{asset_id}/duplication` | `assets_ecriture` ou `materiel_duplication` | Duplique un matériel en 1 à 50 exemplaires (contrat 1.42.0, issue #554 ; assistant sous carte : contrat 1.86.0, issue #758) : copie type, marque, modèle, date d'achat, fin de garantie et entité, statut `stock` ; `numero_serie` et `identifiant_interne` sont fournis par exemplaire (l'un des deux au moins), jamais copiés : id externe, échéance, affectation, historique, tickets. Tout ou rien : une ligne vide, une valeur déjà utilisée ou saisie deux fois répond `422` avec `lignes: [{ligne, champ, erreur}]` et rien n'est créé ; un détenteur hors périmètre (ou sans `assets_lecture` pour un assistant) n'est pas nommé. Jeton outil (`assets_ecriture`) : écriture directe (`201`), `copier_notes` permis. Jeton assistant (`materiel_duplication`, `informatique`, `?dry_run=true`) : `202` avec 1 carte unique de lot, `copier_notes=true` refusé (`403`), matériel hors périmètre : `404` uniforme |
 | `GET /v1/users?limit=100&offset=0&recherche=` | `users_lecture` | Salariés du périmètre ; `recherche` (2 caractères au moins) : nom, prénom, nom complet, matricule ou e-mail, sans accents ni casse |
 | `GET /v1/users/{id_externe}` | `users_lecture` | Fiche d'un salarié, avec `date_arrivee`, `date_sortie`, `acronyme` (`404` inconnu ou hors périmètre) |
 | `GET /v1/users/{id_externe}/arrivee` | `users_lecture` | Parcours d'arrivée : étapes, étape courante, prochaine action, besoins, journal |
@@ -86,6 +86,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/arrivees` | `arrivees_ecriture` | Arrivée : fiche du salarié et besoins de matériel en une seule opération |
 | `GET /v1/besoins?statut=&salarie_id_externe=&limit=100&offset=0` | `besoins_lecture` | Besoins de matériel du périmètre (voir [Besoins](#besoins-de-matériel-contrat-190-lot-0d-2)) |
 | `POST /v1/besoins` | `besoins_ecriture` | Déclare un besoin pour un salarié du périmètre, idempotent par `id_externe` du besoin |
+| `PUT /v1/besoins/{besoin_id}` | `besoins_ecriture` | Corrige un besoin ouvert (`categorie`, `gamme`, `quantite`, `commentaire`, `date_souhaitee`, contrat 1.84.0 ; jeton assistant seulement, `403` pour un jeton outil ; `rh` : `demande` seul ; `informatique` : `demande` ou `en_preparation`) |
 | `POST /v1/besoins/{besoin_id}/statut` | `besoins_statut` | Change le statut d'un besoin (`demande`, `en_preparation`, `annule` ; `satisfait` : `409`) |
 | `POST /v1/users/{id_externe}/depart` | `depart_ecriture` | Déclare le départ d'un salarié (`date_sortie`), ou corrige sa date (voir [Départ](#départ-dun-salarié-contrat-1100-lot-0d-3)) |
 | `GET /v1/users/{id_externe}/materiel-detenu` | `assets_lecture` | Matériel encore affecté au salarié, à récupérer |
@@ -108,7 +109,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `GET /v1/users/{id_externe}/applications` | `applications_lecture` | Accès applicatifs d'un salarié (accordés, refusés ou retirés ; lecture tracée) |
 | `POST /v1/users/{id_externe}/applications` | `applications_ecriture` | Accorde, modifie ou enregistre comme refusé l'accès à une application (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `DELETE /v1/acces-applicatifs/{acces_id}` | `applications_ecriture` | Retire un accès (RH ou informatique, jeton assistant seulement ; `403` pour un jeton outil) |
-| `POST /v1/assets/{id_externe}/report-echeance` | `assets_ecriture` | Reporte ou avance l'échéance de renouvellement d'un matériel (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
+| `POST /v1/assets/{id_externe}/report-echeance` | `assets_ecriture` | Reporte, avance ou retire l'échéance de renouvellement d'un matériel (informatique, jeton assistant seulement ; `403` pour un jeton outil) |
 | `POST /v1/users/_batch` | `users_ecriture` | Idem, jusqu'à 100 salariés |
 | `GET /v1/referentiels/{type}` | `referentiels_lecture` | Valeurs autorisées d'un référentiel : `services`, `types-materiel`, `categories-besoin`, `natures-ticket`, `entites`, `postes` (voir ci-dessous) |
 | `POST /v1/referentiels/postes/demandes` | `postes_demande` | Demande l'ajout d'un poste absent : `202 {id, statut}` ; la liste ne change qu'après validation par l'informatique (voir ci-dessous) |
@@ -263,7 +264,7 @@ Kikan, et c'est **Kikan qui écrit** au moment du clic. Aucun jeton ne valide ja
 
 **Usage du jeton** (`usage` dans la liste des jetons et dans `GET /v1/me`) :
 
-- `outil` (défaut) : écrit directement dans ses droits compatibles outil et son périmètre. Les **24 droits réservés à l'assistant** (`applications_ecriture`, `remises_ecriture`, `chartes_ecriture`, `tickets_securite_ecriture`, `postes_validation`, `postes_code_ecriture`, `parametrage_ecriture`, `parametrage_suppression`, `parametrage_fusion`, `exploitation_action`, `emails_action`, `import_action`, `connecteurs_action`, `revues_action`, `rgpd_action`, `entites_action`, `jetons_action`, `comptes_action`, `salaries_suppression`, `materiel_suppression`, `materiel_reforme`, `pieces_jointes_tickets_suppression`, `tickets_suivi_ecriture`, `correctifs_appareils_ecriture`) sont **refusés à la création** d'un jeton outil (`422`) et **retirés des droits effectifs à l'usage** (`403` uniforme, y compris sur `GET /v1/me`). Un jeton outil créé avant ce durcissement qui détiendrait encore l'un de ces droits reste lisible sans erreur dans la liste des jetons (`GET /integrations/tokens`, `GET /v1/jetons`), conserve ses droits de lecture et d'écriture compatibles outil, et réactive ces droits sous validation humaine s'il est converti en `assistant` ;
+- `outil` (défaut) : écrit directement dans ses droits compatibles outil et son périmètre. Les **25 droits réservés à l'assistant** (`applications_ecriture`, `remises_ecriture`, `chartes_ecriture`, `tickets_securite_ecriture`, `postes_validation`, `postes_code_ecriture`, `parametrage_ecriture`, `parametrage_suppression`, `parametrage_fusion`, `exploitation_action`, `emails_action`, `import_action`, `connecteurs_action`, `revues_action`, `rgpd_action`, `entites_action`, `jetons_action`, `comptes_action`, `salaries_suppression`, `materiel_suppression`, `materiel_reforme`, `materiel_duplication`, `pieces_jointes_tickets_suppression`, `tickets_suivi_ecriture`, `correctifs_appareils_ecriture`) sont **refusés à la création** d'un jeton outil (`422`) et **retirés des droits effectifs à l'usage** (`403` uniforme, y compris sur `GET /v1/me`). Un jeton outil créé avant ce durcissement qui détiendrait encore l'un de ces droits reste lisible sans erreur dans la liste des jetons (`GET /integrations/tokens`, `GET /v1/jetons`), conserve ses droits de lecture et d'écriture compatibles outil, et réactive ces droits sous validation humaine s'il est converti en `assistant` ;
 - `assistant` : choisi à la création (`"usage": "assistant", "roles_delegants": ["rh"]` dans `POST /integrations/tokens`) ou par
   passage d'un outil existant (`PUT /integrations/tokens/{token_id}/usage`, corps `{"usage": "assistant", "roles_delegants": [...]}`,
   rôle `informatique`, tracé `jeton_api_usage_modifie`). **Sens unique** : un assistant ne redevient jamais outil (`422`), ses rôles
@@ -484,8 +485,8 @@ refus lié au rôle (rôle de la personne changé depuis la simulation) donne `4
 rien : ils se cochent dans Paramétrage > Intégrations. Pour un jeton assistant, ils font partie des droits des rôles `rh` (qui lit
 les besoins de son périmètre, comme à l'écran depuis #266) et `informatique`.
 
-**Jeton assistant** : `POST /v1/besoins?dry_run=true` et `POST /v1/besoins/{besoin_id}/statut?dry_run=true` renvoient une
-`confirmation` (opérations `besoins.creer` et `statuts.besoin`). La carte, rendue par Kikan pour la personne, nomme d'abord le
+**Jeton assistant** : `POST /v1/besoins?dry_run=true`, `PUT /v1/besoins/{besoin_id}?dry_run=true` (contrat 1.84.0, opération `besoins_correction.besoin` ; réservé aux jetons assistants, `403` pour un jeton outil) et `POST /v1/besoins/{besoin_id}/statut?dry_run=true` renvoient une
+`confirmation` (opérations `besoins.creer`, `besoins_correction.besoin` et `statuts.besoin`). Pour une correction, la réponse reste minimale (`simulation`, `resultat`, `id`, `statut`, `champs`, `confirmation`), la carte montre le salarié et l'avant/après de chaque champ réellement modifié, et l'empreinte couvre tous les champs du besoin au clic. La carte, rendue par Kikan pour la personne, nomme d'abord le
 salarié (relu dans son périmètre ; jamais renvoyé à l'assistant), puis, pour un statut, le besoin visé et son statut de départ
 (dans la confirmation et son empreinte). Comme pour l'arrivée, la situation vue à la simulation (fiche que désigne
 `salarie_id_externe`, statut de départ) est revue au clic sous verrou : si elle a changé, rien n'est écrit. Kikan
@@ -630,7 +631,12 @@ l'écran). Un accès déjà retiré entre la carte et le clic annule la confirma
 `{"echeance": "2028-01-31", "motif": "matériel en bon état"}`. Plus tard (report) ou plus tôt (avancement) ; ni passée, ni au-delà
 de l'échéance maximale réglée (5 ans par défaut, réglable de 12 à 120 mois ; `422`, `400` à l'écran : même règle) ; même échéance ou matériel rendu, réformé ou non restitué : `409`. L'historique
 garde l'ancienne échéance, la nouvelle, le motif et l'auteur (`api:<jeton>`) ; le journal d'audit ne garde que les dates, jamais
-le motif. Supprimer l'échéance (aucun renouvellement prévu) reste un geste de l'écran.
+le motif. Un assistant informatique peut aussi envoyer `echeance: null` avec un `motif` obligatoire pour retirer l'échéance :
+la réponse est `202` (`RetraitEcheanceSimuleOut`, sans champ `echeance`, avec `simulation: true`, `resultat: "modifie"`, `id`,
+`id_externe`, `echeance_precedente` et `confirmation`), sous carte de validation affichant l'ancienne date, le motif et
+« Plus de suivi de renouvellement ». Un report vers une date garde exactement sa réponse `200` (`ReportEcheanceOut`, `echeance`
+non nullable). Un champ `echeance` omis ou un motif vide est refusé en `422` ; un jeton outil qui envoie `null` reçoit toujours
+`403`.
 
 | Qui | Catalogue, accès en lecture | Accorder, modifier, retirer un accès | Report d'échéance |
 |---|---|---|---|

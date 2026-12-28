@@ -976,6 +976,92 @@ adm("PUT", "/parametres/renouvellements", {
     "horizon_max_mois": cfg_ren["horizon_max_mois"],
 })
 
+print("== Retrait d'echeance par l'assistant de l'informatique (#758-5) ==")
+
+
+def materiel_zz_test(cle, entite="ZZAEA", ech=TODAY + timedelta(days=90)):
+    """Materiel fictif ZZ-TEST-* lie a l'espace du compte sec_ae_info pour l'assistant."""
+    corps = {"type": "ZZ-TEST portable", "marque": "ZZ-TEST", "modele": "RET-" + cle,
+             "numero_serie": "ZZ-TEST-RET-SN-" + cle, "identifiant_interne": "ZZ-TEST-RET-ID-" + cle,
+             "entite_id": ENT[entite], "echeance_renouvellement": ech.isoformat() if ech else None}
+    s, r = adm("POST", "/assets", corps)
+    if s not in (200, 201):
+        return None
+    with Session(engine) as ses:
+        ses.add(ExternalLink(systeme=f"{SRC}#{IDS_COMPTES['sec_ae_info']}", objet="asset",
+                             externe_id="zz-test-ret-" + cle, kikan_id=r["id"]))
+        ses.commit()
+    return r["id"]
+
+
+R1 = materiel_zz_test("1")
+R2 = materiel_zz_test("2")
+RB = materiel_zz_test("B", "ZZAEB")
+R0 = materiel_zz_test("0", ech=None)
+show("materiels fictifs de retrait crees (avec echeance, hors perimetre, sans echeance)",
+     all([R1, R2, RB, R0]), (R1, R2, RB, R0))
+
+debut = max_audit()
+s, R = reporter("zz-test-ret-1", None, "  ZZ-TEST-MOTIF   hors cycle ", token=ASSIST, dry=True, delegation=DEL_I)
+CONF = R.get("confirmation") if s == 202 else None
+recap = {c["champ"]: c["valeur"] for c in (CONF or {}).get("recapitulatif", [])}
+show("retrait simulation (dry_run) : 202 RetraitEcheanceSimuleOut avec carte, ancienne date, motif normalise, rien ecrit",
+     s == 202 and R.get("simulation") is True and R.get("resultat") == "modifie"
+     and R.get("id") == R1 and R.get("id_externe") == "zz-test-ret-1"
+     and "echeance" not in R
+     and CONF is not None and R["echeance_precedente"] == (TODAY + timedelta(days=90)).isoformat()
+     and recap["echeance"] == "Plus de suivi de renouvellement"
+     and recap["motif"] == "ZZ-TEST-MOTIF hors cycle"
+     and echeance(R1) == TODAY + timedelta(days=90), (s, R))
+s, C = carte(CONF, "sec_ae_info")
+lc = {l["champ"]: l["valeur"] for l in (C or {}).get("recapitulatif") or []}
+show("retrait carte : mention 'Plus de suivi de renouvellement', ancienne date et motif",
+     s == 200 and lc.get("echeance") == "Plus de suivi de renouvellement"
+     and lc.get("echeance_precedente") == (TODAY + timedelta(days=90)).isoformat()
+     and lc.get("motif") == "ZZ-TEST-MOTIF hors cycle", (s, lc))
+s, RECU = cliquer(CONF, "sec_ae_info")
+with Session(engine) as ses:
+    hist = ses.exec(select(EcheanceReport).where(EcheanceReport.asset_id == R1).order_by(EcheanceReport.id)).all()
+lignes = [a for a in audit_depuis(debut) if a.action.startswith("api_echeance")]
+show("retrait clic : echeance vide, ligne EcheanceReport avec ancienne date, motif absent de l'audit",
+     s == 200 and RECU["resultat"] == "modifie" and echeance(R1) is None and len(hist) == 1
+     and hist[0].ancienne == TODAY + timedelta(days=90) and hist[0].nouvelle is None
+     and hist[0].motif == "ZZ-TEST-MOTIF hors cycle" and hist[0].par == "api:ZZAE Assistant"
+     and len(lignes) == 2 and all("ZZ-TEST-MOTIF" not in (a.detail or "") and "hors cycle" not in (a.detail or "")
+                                  for a in lignes),
+     (s, [(h.ancienne, h.nouvelle, h.par) for h in hist], [(a.action, a.detail) for a in lignes]))
+
+nouvelle_apres = TODAY + timedelta(days=250)
+s, R = reporter("zz-test-ret-1", nouvelle_apres, "reprise suivi", token=ASSIST, dry=True, delegation=DEL_I)
+CONF = R.get("confirmation") if s == 200 else None
+show("apres retrait : une nouvelle date repond 200 ReportEcheanceOut et passe par une carte (echeance_precedente None)",
+     s == 200 and CONF is not None and R["simulation"] is True and R["resultat"] == "modifie"
+     and R["id"] == R1 and R["id_externe"] == "zz-test-ret-1"
+     and R["echeance_precedente"] is None and R["echeance"] == nouvelle_apres.isoformat()
+     and echeance(R1) is None, (s, R))
+s, _ = cliquer(CONF, "sec_ae_info")
+show("apres retrait : clic enregistre la nouvelle date", s == 200 and echeance(R1) == nouvelle_apres, (s, echeance(R1)))
+
+s, r = reporter("zz-test-ret-1", None, "retrait par outil", token=OUTIL)
+show("retrait par jeton outil (echeance: null) -> 403", s == 403 and echeance(R1) == nouvelle_apres, (s, r))
+
+s1, r1 = reporter("zz-test-ret-B", None, "hors perimetre", token=ASSIST_L, dry=True, delegation=DEL_L)
+s2, r2 = reporter("zz-test-inconnu", None, "inexistant", token=ASSIST_L, dry=True, delegation=DEL_L)
+show("retrait : 404 identique pour materiel inexistant et hors perimetre", s1 == s2 == 404 and r1 == r2, (s1, r1, s2, r2))
+
+s, R = reporter("zz-test-ret-2", None, "changement concurrent", token=ASSIST, dry=True, delegation=DEL_I)
+CONF = R.get("confirmation") if s == 202 else None
+avant = changer(Asset, R2, echeance_renouvellement=TODAY + timedelta(days=45))
+s2, _ = cliquer(CONF, "sec_ae_info")
+_, C = carte(CONF, "sec_ae_info")
+show("retrait : echeance modifiee entre carte et clic -> 409 situation_modifiee, rien ecrit",
+     CONF is not None and s2 == 409 and C["motif"] == "situation_modifiee"
+     and echeance(R2) == TODAY + timedelta(days=45), (s, s2, C and C["motif"]))
+
+s, r = reporter("zz-test-ret-0", None, "deja sans echeance", token=ASSIST, dry=True, delegation=DEL_I)
+show("retrait sur materiel sans echeance (echeance: null) -> 409 sans carte",
+     s == 409 and r.get("detail") == DEJA_CETTE_ECHEANCE and "confirmation" not in r, (s, r))
+
 print("== Purge RGPD : acces d'un salarie purge ==")
 P_ID = ID["zzae-purge"]
 s, r = ecran_acces(P_ID, APP["g2"], True, "purge")

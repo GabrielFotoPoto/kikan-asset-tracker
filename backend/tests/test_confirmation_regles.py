@@ -89,7 +89,7 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "exploitation_action", "emails_action", "import_action", "connecteurs_action",
     "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
-    "salaries_suppression", "materiel_suppression", "materiel_reforme", "materiel_correction",
+    "salaries_suppression", "materiel_suppression", "materiel_reforme", "materiel_correction", "materiel_duplication",
     "pieces_jointes_tickets_suppression", "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
 })
 
@@ -102,7 +102,7 @@ _DROITS_OUTIL_ECRITURE = frozenset({
 
 def test_droits_reserves_assistant_complet_et_coherent():
     assert r.DROITS_RESERVES_ASSISTANT == _DROITS_ASSISTANT_ATTENDUS
-    assert len(r.DROITS_RESERVES_ASSISTANT) == 25
+    assert len(r.DROITS_RESERVES_ASSISTANT) == 26
     assert r.DROITS_RESERVES_ASSISTANT < r.ROLE_DROITS["informatique"]
     assert r.DROITS_RESERVES_ASSISTANT.isdisjoint(_DROITS_OUTIL_ECRITURE)
     assert not any(d.endswith("_lecture") for d in r.DROITS_RESERVES_ASSISTANT)
@@ -194,7 +194,7 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
     assert set(r.CONFIRMABLES) == {("PUT", "/v1/users/{id_externe}"), ("PUT", "/v1/assets/{id_externe}"),
                                    ("POST", "/v1/arrivees"), ("PATCH", "/v1/users/{id_externe}"),
                                    ("PATCH", "/v1/materiel/{asset_id}"),
-                                   ("POST", "/v1/besoins"), ("POST", "/v1/besoins/{besoin_id}/statut"),
+                                   ("POST", "/v1/besoins"), ("PUT", "/v1/besoins/{besoin_id}"), ("POST", "/v1/besoins/{besoin_id}/statut"),
                                    ("POST", "/v1/users/{id_externe}/depart"), ("POST", "/v1/users/{id_externe}/depart/cloture"),
                                    ("POST", "/v1/remises"), ("POST", "/v1/remises/{remise_id}/non-restitution"),
                                    ("POST", "/v1/users/{id_externe}/applications"),
@@ -254,6 +254,7 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/tickets/{reference}/securite/niveau"), ("POST", "/v1/tickets/{reference}/statut"),
                                    ("POST", "/v1/tickets/{reference}/commentaires"),
                                    ("POST", "/v1/tickets/{reference}/correctif/appareils"),
+                                   ("POST", "/v1/materiel/{asset_id}/duplication"),
                                    ("PUT", "/v1/tickets/{reference}/correctif/appareils/{ligne_id}"),
                                    ("DELETE", "/v1/salaries/{user_id}"),
                                    ("POST", "/v1/salaries/suppression-lot"),
@@ -307,7 +308,7 @@ def test_chaque_operation_a_un_libelle():
         for resultat in ("cree", "lie", "modifie"):
             assert r.operation_de(genre, resultat) in r.OPERATIONS
     assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier",
-                                 "arrivees.creer", "corrections.salarie", "besoins.creer", "statuts.besoin", "departs.declarer",
+                                 "arrivees.creer", "corrections.salarie", "besoins.creer", "besoins_correction.besoin", "statuts.besoin", "departs.declarer",
                                  "clotures.depart", "remises.creer", "non_restitutions.constater", "acces.attribuer",
                                  "retraits_acces.retirer", "echeances.reporter",
                                  "application_creation.creer", "application_modification.modifier",
@@ -338,7 +339,7 @@ def test_chaque_operation_a_un_libelle():
                                  "rgpd_conservation.allonger", "entite_creation.creer",
                                  "salarie_suppression.supprimer", "salaries_suppression_lot.supprimer",
                                  "materiel_suppression.supprimer", "materiel_suppression_lot.supprimer",
-                                 "materiel_reforme_lot.reformer", "materiel_correction.modifier", "piece_jointe_suppression.supprimer",
+                                 "materiel_reforme_lot.reformer", "materiel_correction.modifier", "materiel_duplication.creer", "piece_jointe_suppression.supprimer",
                                  "entite_modification.modifier", "jeton_revocation.revoquer", "compte_desactivation.desactiver"}
     assert r.genre_de("assets.modifier") == "assets"
 
@@ -909,7 +910,32 @@ def test_remise_et_constat_ont_chacun_leur_espace_de_cibles():
 
 
 def test_entite_d_une_remise_fournie_par_la_route():
-    assert set(r.GENRES_ENTITE_DU_SALARIE) == {"besoins", "statuts", "remises", "non_restitutions", "acces", "retraits_acces"}
+    assert set(r.GENRES_ENTITE_DU_SALARIE) == {"besoins", "statuts", "besoins_correction",
+                                               "remises", "non_restitutions", "acces", "retraits_acces"}
+
+
+def test_correction_besoin_regles_et_carte_avant_apres():
+    assert r.CONFIRMABLES[("PUT", "/v1/besoins/{besoin_id}")] == "besoins_correction"
+    assert r.DROIT_ECRITURE["besoins_correction"] == "besoins_ecriture"
+    assert r.operation_de("besoins_correction", "modifie") == "besoins_correction.besoin"
+    assert r.genre_de("besoins_correction.besoin") == "besoins_correction"
+    assert r.cible_de("besoins_correction", {"besoin_id": 12, "gamme": "Pro"}) == "besoins/12"
+    assert r.action_clic("besoins_correction") == "api_besoin_correction"
+    assert not r.meme_espace("besoins_correction", "statuts")
+
+    contenu = {"besoin_id": 12, "gamme": "Performance", "date_souhaitee": "2026-02-15"}
+    lignes_assist = r.recapitulatif("besoins_correction.besoin", contenu)
+    assert [l["champ"] for l in lignes_assist] == ["gamme", "date_souhaitee"]
+    assert all("avant" not in l for l in lignes_assist)
+
+    avant = {"categorie": "Portable", "gamme": "Standard", "quantite": 1, "commentaire": None, "date_souhaitee": "2026-02-01"}
+    lignes_carte = r.recapitulatif("besoins_correction.besoin", contenu, avant=avant, contexte={"salarie": "Alex FICTIF"})
+    assert lignes_carte[0] == {"champ": "salarie", "libelle": "Salari\u00e9", "valeur": "Alex FICTIF"}
+    par_champ = {l["champ"]: l for l in lignes_carte[1:]}
+    assert set(par_champ) == {"gamme", "date_souhaitee"}
+    assert par_champ["gamme"] == {"champ": "gamme", "libelle": "Gamme", "avant": "Standard", "valeur": "Performance"}
+    assert par_champ["date_souhaitee"] == {"champ": "date_souhaitee", "libelle": "Date souhait\u00e9e",
+                                           "avant": "2026-02-01", "valeur": "2026-02-15"}
 
 
 def test_carte_d_une_remise_nomme_le_salarie_le_materiel_et_les_besoins():

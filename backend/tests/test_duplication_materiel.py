@@ -117,3 +117,135 @@ def test_trace_sans_numero_de_serie_ni_note():
     detail = trace(modele, crees, True)
     assert "assets/7" in detail and "11,12" in detail and "notes copi\u00e9es" in detail
     assert "DEMO-SN" not in detail
+
+
+# --- Duplication par un assistant sous carte (issue #758 ligne 1) ---
+
+def test_empreinte_modele_detecte_changements_et_ignore_notes():
+    from datetime import date
+    from app.duplication_materiel import empreinte_modele
+
+    base = SimpleNamespace(
+        id=42, type="Portable", marque="ZZ", modele="X1",
+        date_achat=date(2026, 1, 10), fin_garantie=date(2029, 1, 10),
+        entite_id=3, notes="Note A",
+    )
+    meme_avec_autre_note = SimpleNamespace(**{**base.__dict__, "notes": "Note B confidentielle"})
+    assert empreinte_modele(base) == empreinte_modele(meme_avec_autre_note)
+
+    for champ, valeur in (
+        ("id", 43), ("type", "Fixe"), ("marque", "YY"), ("modele", "X2"),
+        ("date_achat", date(2026, 2, 10)), ("fin_garantie", None), ("entite_id", 4),
+    ):
+        modifie = SimpleNamespace(**{**base.__dict__, champ: valeur})
+        assert empreinte_modele(base) != empreinte_modele(modifie), champ
+
+
+def test_regles_confirmation_duplication_materiel():
+    import re
+    from app import apitoken, confirmation_regles as r
+
+    assert "materiel_duplication" in apitoken.DROITS
+    assert "materiel_duplication" in r.ROLE_DROITS["informatique"]
+    assert "materiel_duplication" not in r.ROLE_DROITS["rh"]
+    assert "materiel_duplication" not in r.ROLE_DROITS["lecture"]
+    assert "materiel_duplication" in r.DROITS_RESERVES_ASSISTANT
+    assert r.CONFIRMABLES[("POST", "/v1/materiel/{asset_id}/duplication")] == "materiel_duplication"
+    assert r.DROIT_ECRITURE["materiel_duplication"] == "materiel_duplication"
+    assert r.operation_de("materiel_duplication", "cree") == "materiel_duplication.creer"
+    assert r.action_clic("materiel_duplication") == "api_materiel_duplication"
+
+    exemplaires = [{"numero_serie": f"ZZ-TEST-{i:03d}", "identifiant_interne": f"ZZ-PC-{i:03d}"} for i in range(1, 51)]
+    contenu = {
+        "asset_id": 12,
+        "notes_copiees": False,
+        "nb_exemplaires": 50,
+        "statut": "stock",
+        "exemplaires": exemplaires,
+    }
+    cible = r.cible_de("materiel_duplication", contenu)
+    assert re.fullmatch(r"materiel/12/duplication/[0-9a-f]{12}", cible), cible
+    assert "ZZ-TEST" not in cible
+
+    # Reponse 202 vers l'assistant (contexte=None) : aucun champ du modele ni entite
+    recap_assistant = r.recapitulatif("materiel_duplication.creer", contenu, contexte=None)
+    champs_assistant = {l["champ"]: l for l in recap_assistant}
+    for interdit in ("modele_resume", "type", "marque", "modele", "date_achat", "fin_garantie", "entite_code"):
+        assert interdit not in champs_assistant, interdit
+    assert champs_assistant["notes_copiees"]["libelle"] == "Notes copi\u00e9es"
+    assert champs_assistant["notes_copiees"]["valeur"] == "non"
+    assert champs_assistant["nb_exemplaires"]["valeur"] == "50"
+    assert champs_assistant["statut"]["valeur"] == "stock"
+
+    # Carte de la personne (contexte relu cote serveur) : champs du modele + tous les 50 exemplaires, sans troncature
+    ctx = {
+        "modele_resume": "#12 - ZZ-TEST-000",
+        "type": "Portable",
+        "marque": "ZZ-MARQUE",
+        "modele": "ZZ-MODELE",
+        "date_achat": "2026-03-02",
+        "fin_garantie": "2029-03-02",
+        "entite_code": "ZZ-ENT-A",
+    }
+    recap = r.recapitulatif("materiel_duplication.creer", contenu, contexte=ctx)
+    par_champ = {l["champ"]: l for l in recap}
+    assert par_champ["modele_resume"]["valeur"] == "#12 - ZZ-TEST-000"
+    assert par_champ["type"]["valeur"] == "Portable"
+    assert par_champ["marque"]["valeur"] == "ZZ-MARQUE"
+    assert par_champ["modele"]["valeur"] == "ZZ-MODELE"
+    assert par_champ["date_achat"]["valeur"] == "2026-03-02"
+    assert par_champ["fin_garantie"]["valeur"] == "2029-03-02"
+    assert par_champ["entite_code"]["valeur"] == "ZZ-ENT-A"
+    assert par_champ["notes_copiees"]["valeur"] == "non"
+    assert par_champ["nb_exemplaires"]["valeur"] == "50"
+    assert par_champ["statut"]["valeur"] == "stock"
+    assert par_champ["exemplaires.0"]["valeur"] == "ZZ-TEST-001 / ZZ-PC-001"
+    assert par_champ["exemplaires.24"]["valeur"] == "ZZ-TEST-025 / ZZ-PC-025"
+    assert par_champ["exemplaires.49"]["valeur"] == "ZZ-TEST-050 / ZZ-PC-050"
+    assert "exemplaires.suite" not in par_champ
+    assert not any("autres" in str(l.get("valeur") or "") for l in recap)
+
+
+def test_entite_de_duplication_sans_entite_code_ni_objet_id():
+    from app import confirmations
+    from app.models import Asset
+
+    class FakeSession:
+        def get(self, model, pk):
+            if model is Asset and pk == 12:
+                return SimpleNamespace(id=12, entite_id=7)
+            return None
+
+    entite_id = confirmations.entite_de(FakeSession(), "materiel_duplication", {"asset_id": 12}, None)
+    assert entite_id == 7
+
+
+def test_preneurs_masque_detenteur_sans_droit_lecture():
+    from app.duplication_materiel import _preneurs
+
+    class FakeExec:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    class FakeSession:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def exec(self, stmt):
+            return FakeExec(self._rows)
+
+    existant = SimpleNamespace(id=99, numero_serie="ZZ-TEST-001", identifiant_interne="ZZ-SECRET-99", entite_id=1)
+    session = FakeSession([existant])
+    # Avec nommer_detenteur=False (assistant sans assets_lecture), meme dans le perimetre -> "" (jamais nomme)
+    fn_masque = _preneurs(session, [("ZZ-TEST-001", None)], lambda e: True, nommer_detenteur=False)
+    assert fn_masque("numero_serie", "zz-test-001") == ""
+    # Avec nommer_detenteur=True dans le perimetre -> nomme
+    fn_visible = _preneurs(session, [("ZZ-TEST-001", None)], lambda e: True, nommer_detenteur=True)
+    assert fn_visible("numero_serie", "zz-test-001") == "ZZ-SECRET-99"
+    # Hors perimetre -> "" meme avec nommer_detenteur=True
+    fn_hors = _preneurs(session, [("ZZ-TEST-001", None)], lambda e: False, nommer_detenteur=True)
+    assert fn_hors("numero_serie", "zz-test-001") == ""
+

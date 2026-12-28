@@ -295,6 +295,12 @@ describe("recu", () => {
     assert.deepEqual(lienReference("materiel_correction.modifier", "42"), { to: "/materiel?asset=42", texte: "Ouvrir la fiche du matériel" });
     assert.deepEqual(lienReference("piece_jointe_suppression.supprimer", "9"), { to: "/tickets", texte: "Ouvrir la liste des tickets" });
   });
+
+  it("duplication de materiel par assistant (#758-1) : bouton, recu et lien", () => {
+    assert.equal(libelleBouton("materiel_duplication.creer"), "Valider et dupliquer le matériel");
+    assert.equal(texteRecu("materiel_duplication.creer", "cree", "42"), "Matériel dupliqué : référence Kikan 42.");
+    assert.deepEqual(lienReference("materiel_duplication.creer", "42"), { to: "/materiel", texte: "Ouvrir la liste du matériel" });
+  });
   it("empreinte complete groupee par 4", () => {
     assert.equal(empreinteLisible("3f9a1c427be0"), "3f9a 1c42 7be0");
   });
@@ -499,5 +505,27 @@ describe("valeurRecap (cartes de suivi de ticket)", () => {
     assert.equal(valeurRecap("ticket_commentaire.ajouter", "contenu", "resolu"), "resolu");
     assert.equal(valeurRecap("ticket_statut.modifier", "statut", "zzts"), "zzts");
     assert.equal(valeurRecap("ticket_statut.modifier", "statut", null), null);
+  });
+});
+
+describe("valeurRecap (carte de retrait d'echeance)", () => {
+  it("mention de retrait traduite en francais et en anglais", () => {
+    assert.equal(valeurRecap("echeances.reporter", "echeance", "Plus de suivi de renouvellement"), "Plus de suivi de renouvellement");
+    definirLangue("en");
+    try {
+      assert.equal(valeurRecap("echeances.reporter", "echeance", "Plus de suivi de renouvellement"), "No longer tracked for renewal");
+    } finally {
+      definirLangue("fr");
+    }
+  });
+  it("date classique, autre champ et autre operation inchanges", () => {
+    definirLangue("en");
+    try {
+      assert.equal(valeurRecap("echeances.reporter", "echeance", "2027-12-31"), "2027-12-31");
+      assert.equal(valeurRecap("echeances.reporter", "motif", "Plus de suivi de renouvellement"), "Plus de suivi de renouvellement");
+      assert.equal(valeurRecap("assets.modifier", "echeance", "Plus de suivi de renouvellement"), "Plus de suivi de renouvellement");
+    } finally {
+      definirLangue("fr");
+    }
   });
 });

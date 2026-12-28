@@ -383,4 +383,14 @@ describe("decisions non regressees : mode strict, usage, duree 365 j, hebergemen
     definirLangue("en");
     assert.doesNotMatch(libelleDroit("edr_ecriture", undefined, "outil"), /delete/i);
   });
+
+  it("materiel_duplication est un droit assistant IT seulement et reste decoche dans le profil Assistant parc", () => {
+    const droitDup = CATALOGUE_DROITS.find((d) => d.cle === "materiel_duplication");
+    assert.ok(droitDup, "materiel_duplication present dans CATALOGUE_DROITS");
+    assert.equal(droitDup.domaine, "materiel");
+    assert.equal(droitDup.outilPermis, false);
+    assert.deepEqual(droitDup.rolesAssistant, ["informatique"]);
+    assert.equal(PROFILS_JETON.parc.droits.includes("materiel_duplication"), false);
+    assert.equal(DROITS_PAR_DEFAUT.includes("materiel_duplication"), false);
+  });
 });
