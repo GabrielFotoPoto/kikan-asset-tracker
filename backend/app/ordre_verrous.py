@@ -154,9 +154,18 @@ de ces reglages, avant de recontroler la veille ; jamais pendant l'appel reseau.
 La veille fuites fournisseurs (`fuites_fournisseurs_service.py`) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_901)` (`VERROU_VEILLE`, cle libre dediee car `4_100_881` est deja prise par `edr_import.py`)
 sur une connexion dediee hors pool (une seule instance lit le flux, aucune session ouverte pendant l'appel reseau) ;
-elle verrouille les lignes `FuiteProposition` par identifiant croissant (rang 7 ; `FOR UPDATE` pour ecarter/retablir et
-mise a jour par empreinte, `FOR UPDATE SKIP LOCKED` borne pour la purge), les lignes `FuiteFournisseurSuivi` par identifiant
-(rang 7) et ses reglages via `appsettings.verrouiller` (`4_100_891`, rang 7), toujours avant `audit_scelle` (`4_100_841`, rang 8).
+lors de l'enregistrement d'une lecture, elle prend ses reglages via `appsettings.verrouiller` (`4_100_891`, rang 7),
+puis verrouille les lignes `FuiteFournisseurSuivi` concernees par identifiant croissant (`FOR KEY SHARE`, rang 7) AVANT
+les lignes `FuiteProposition` par identifiant croissant (`FOR UPDATE`, rang 7 ; meme ordre que `supprimer_fournisseur`
+qui prend `FuiteFournisseurSuivi` avant les `FuiteProposition` liees par cle etrangere), puis `audit_scelle`
+(`4_100_841`, rang 8) en fin de transaction (reouverture sur confirmation). Ecarter/retablir verrouillent
+`FuiteProposition` par identifiant croissant (`FOR UPDATE`, rang 7) et la purge utilise `FOR UPDATE SKIP LOCKED` borne
+(rang 7), toujours avant `audit_scelle` (`4_100_841`, rang 8).
+La creation d'un ticket de securite depuis une proposition (`fuites_fournisseurs_tickets.py`) verrouille le compte createur
+(rang 4, `FOR KEY SHARE` via `tickets.retenir_comptes`), puis la ligne `FuiteProposition` (`FOR UPDATE`, rang 7), puis cree le
+ticket (`TicketCompteur`, `Ticket`, `TicketSecurityDetail`) et ses 5 lignes `FuiteTicketAction`, avant `audit_scelle` (rang 8) ;
+la coche d'une action verrouille le compte (rang 4), la ligne `Ticket` (`FOR UPDATE`, rang 7) puis `FuiteTicketAction` (`FOR UPDATE`),
+avant `audit_scelle` (rang 8).
 
 Documentation : SECURITY.md, section « Ordre des verrous ».
 """

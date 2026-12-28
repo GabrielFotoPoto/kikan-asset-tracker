@@ -435,21 +435,35 @@ try:
         prop_sans = next(x for x in lignes_b if x["lien"] is None)
         call("POST", "/fuites-fournisseurs/propositions/ecarter", {"ids": [prop_lien["id"]]}, ck_admin)
 
-        # Relecture 2h plus tard : niveau passe a confirmed -> prop_sans MAJ, prop_lien reste ecartee, 0 doublon
+        # Relecture 2h plus tard : niveau passe a confirmed -> prop_sans MAJ, prop_lien (non confirmee ecartee) rouverte une fois
         r2 = service.lire_si_due(maintenant=now + timedelta(hours=2))
         _, vue_val = call("GET", "/fuites-fournisseurs/propositions?statut=a_valider", None, ck_admin)
-        _, vue_ec = call("GET", "/fuites-fournisseurs/propositions?statut=ecarte", None, ck_admin)
         maj_sans = next((x for x in vue_val["lignes"] if x["id"] == prop_sans["id"]), None)
-        ec_lien = next((x for x in vue_ec["lignes"] if x["id"] == prop_lien["id"]), None)
+        reouv_lien = next((x for x in vue_val["lignes"] if x["id"] == prop_lien["id"]), None)
         show(
-            "relecture PG 19 : 0 doublon, a_valider MAJ en confirmed, ecarte non rouverte",
+            "relecture PG 19 : 0 doublon, a_valider MAJ en confirmed, ecarte non confirmee rouverte une fois",
             r2 is True
             and maj_sans is not None
             and maj_sans["niveau"] == "confirmed"
             and maj_sans["confirme"] is True
-            and ec_lien is not None
-            and ec_lien["statut"] == "ecarte",
-            f"maj={maj_sans} ec={ec_lien}",
+            and reouv_lien is not None
+            and reouv_lien["statut"] == "a_valider"
+            and reouv_lien["niveau"] == "confirmed"
+            and reouv_lien["confirme"] is True
+            and reouv_lien["traite_le"] is None,
+            f"maj={maj_sans} reouv={reouv_lien}",
+        )
+
+        # Ecarter a nouveau prop_lien (desormais confirmee) -> ne doit plus jamais se rouvrir
+        call("POST", "/fuites-fournisseurs/propositions/ecarter", {"ids": [prop_lien["id"]]}, ck_admin)
+        pile_xml.append(xml_b2)
+        r2b = service.lire_si_due(maintenant=now + timedelta(hours=3))
+        _, vue_ec = call("GET", "/fuites-fournisseurs/propositions?statut=ecarte", None, ck_admin)
+        ec_lien = next((x for x in vue_ec["lignes"] if x["id"] == prop_lien["id"]), None)
+        show(
+            "relecture PG 19 : ecarte deja confirmee ne se rouvre jamais",
+            r2b is True and ec_lien is not None and ec_lien["statut"] == "ecarte",
+            f"ec={ec_lien}",
         )
     finally:
         service.fuites_flux.telecharger_flux_async = orig_dl
@@ -490,8 +504,13 @@ try:
         r3 = service.lire_si_due(maintenant=now + timedelta(hours=4))
         _, vue_trou = call("GET", "/fuites-fournisseurs/propositions", None, ck_admin)
         show(
-            "API expose trou_possible=True et ignorees=4",
-            r3 is True and vue_trou["veille"]["trou_possible"] is True and vue_trou["veille"]["ignorees"] == 4,
+            "API expose entrees_manquees=True et ignorees=4 (sans trou_possible ni ignores ni activee_le)",
+            r3 is True
+            and vue_trou["veille"]["entrees_manquees"] is True
+            and vue_trou["veille"]["ignorees"] == 4
+            and "trou_possible" not in vue_trou["veille"]
+            and "ignores" not in vue_trou["veille"]
+            and "activee_le" not in vue_trou["veille"],
             str(vue_trou["veille"]),
         )
         with Session(engine) as s:
@@ -546,13 +565,14 @@ try:
                             "fuites_fournisseur_suppression",
                             "fuites_proposition_ecartee",
                             "fuites_proposition_retablie",
+                            "fuites_proposition_reouverte",
                             "fuites_propositions_purge",
                         )
                     )
                 )
             ).all()
         }
-        show("journal d'audit chaine contient toutes les actions FB.2", len(actions) == 7, str(sorted(actions)))
+        show("journal d'audit chaine contient toutes les actions FB.2", len(actions) == 8, str(sorted(actions)))
 finally:
     nettoyer()
 
