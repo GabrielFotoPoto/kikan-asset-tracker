@@ -85,6 +85,7 @@ valeur d'une fiche hors du périmètre du jeton ; dans le périmètre, la fiche 
 | `POST /v1/arrivees` | `arrivees_ecriture` | Arrivée : fiche du salarié et besoins de matériel en une seule opération |
 | `GET /v1/besoins?statut=&salarie_id_externe=&limit=100&offset=0` | `besoins_lecture` | Besoins de matériel du périmètre (voir [Besoins](#besoins-de-matériel-contrat-190-lot-0d-2)) |
 | `POST /v1/besoins` | `besoins_ecriture` | Déclare un besoin pour un salarié du périmètre, idempotent par `id_externe` du besoin |
+| `PUT /v1/besoins/{besoin_id}` | `besoins_ecriture` | Corrige un besoin ouvert (`categorie`, `gamme`, `quantite`, `commentaire`, `date_souhaitee`, contrat 1.84.0 ; jeton assistant seulement, `403` pour un jeton outil ; `rh` : `demande` seul ; `informatique` : `demande` ou `en_preparation`) |
 | `POST /v1/besoins/{besoin_id}/statut` | `besoins_statut` | Change le statut d'un besoin (`demande`, `en_preparation`, `annule` ; `satisfait` : `409`) |
 | `POST /v1/users/{id_externe}/depart` | `depart_ecriture` | Déclare le départ d'un salarié (`date_sortie`), ou corrige sa date (voir [Départ](#départ-dun-salarié-contrat-1100-lot-0d-3)) |
 | `GET /v1/users/{id_externe}/materiel-detenu` | `assets_lecture` | Matériel encore affecté au salarié, à récupérer |
@@ -483,8 +484,8 @@ refus lié au rôle (rôle de la personne changé depuis la simulation) donne `4
 rien : ils se cochent dans Paramétrage > Intégrations. Pour un jeton assistant, ils font partie des droits des rôles `rh` (qui lit
 les besoins de son périmètre, comme à l'écran depuis #266) et `informatique`.
 
-**Jeton assistant** : `POST /v1/besoins?dry_run=true` et `POST /v1/besoins/{besoin_id}/statut?dry_run=true` renvoient une
-`confirmation` (opérations `besoins.creer` et `statuts.besoin`). La carte, rendue par Kikan pour la personne, nomme d'abord le
+**Jeton assistant** : `POST /v1/besoins?dry_run=true`, `PUT /v1/besoins/{besoin_id}?dry_run=true` (contrat 1.84.0, opération `besoins_correction.besoin` ; réservé aux jetons assistants, `403` pour un jeton outil) et `POST /v1/besoins/{besoin_id}/statut?dry_run=true` renvoient une
+`confirmation` (opérations `besoins.creer`, `besoins_correction.besoin` et `statuts.besoin`). Pour une correction, la réponse reste minimale (`simulation`, `resultat`, `id`, `statut`, `champs`, `confirmation`), la carte montre le salarié et l'avant/après de chaque champ réellement modifié, et l'empreinte couvre tous les champs du besoin au clic. La carte, rendue par Kikan pour la personne, nomme d'abord le
 salarié (relu dans son périmètre ; jamais renvoyé à l'assistant), puis, pour un statut, le besoin visé et son statut de départ
 (dans la confirmation et son empreinte). Comme pour l'arrivée, la situation vue à la simulation (fiche que désigne
 `salarie_id_externe`, statut de départ) est revue au clic sous verrou : si elle a changé, rien n'est écrit. Kikan

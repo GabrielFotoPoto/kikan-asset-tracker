@@ -67,7 +67,8 @@ MESSAGES = {
     "situation_modifiee": "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
     "action_echouee": "L'action a échoué (stockage ou serveur d'e-mails injoignable, par exemple) : vérifiez la configuration à l'écran",
 }
-OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user", "besoins": "besoin", "statuts": "besoin",
+OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user", "besoins": "besoin",
+         "besoins_correction": "besoin", "statuts": "besoin",
          "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise", "acces": "acces_applicatif",
          "retraits_acces": "acces_applicatif", "echeances": "asset",
          "application_creation": "application", "application_modification": "application", "application_suppression": "application",
@@ -91,7 +92,8 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "materiel_reforme_lot": "asset", "piece_jointe_suppression": "piece_jointe",
          **{g: "exploitation" for g in regles.GENRES_EXPLOITATION}, **{g: "connecteur" for g in regles.GENRES_CONNECTEURS},
          **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}, **regles.comptes_entites.OBJET_DU_GENRE}
-MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin, "statuts": Besoin,
+MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User, "besoins": Besoin,
+          "besoins_correction": Besoin, "statuts": Besoin,
           "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
           "application_creation": Application, "application_modification": Application, "application_suppression": Application,
@@ -373,6 +375,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "assets": {"id_externe": 100, "type": 100, "marque": 100, "modele": 100, "numero_serie": 100,
                      "identifiant_interne": 100, "notes": 500, "entite_code": 100},
           "besoins": {"id_externe": 100, "salarie_id_externe": 100, "categorie": 100, "gamme": 40, "commentaire": 200},
+          "besoins_correction": {"categorie": 100, "gamme": 40, "commentaire": 200},
           "statuts": {}, "departs": {"id_externe": 100}, "clotures": {"id_externe": 100},
           "remises": {"id_externe": 100, "salarie_id_externe": 100}, "non_restitutions": {},
           "acces": {"salarie_id_externe": 100, "note": 200}, "retraits_acces": {}, "echeances": {"id_externe": 100, "motif": 200},
@@ -732,8 +735,15 @@ def _avant(session: Session, conf: Confirmation, token: ApiToken | None, account
     """Valeurs actuelles de l'element que la simulation a designe (fiche liee ou retrouvee), dans le perimetre du compte ;
     None pour une creation."""
     genre = regles.genre_de(conf.operation)
-    if conf.objet_id is None or genre in regles.GENRES_CONTEXTE:
+    if conf.objet_id is None or (genre in regles.GENRES_CONTEXTE and genre != "besoins_correction"):
         return None
+    if genre == "besoins_correction":
+        besoin = session.get(Besoin, conf.objet_id)
+        user = session.get(User, besoin.user_id) if besoin else None
+        if besoin is None or user is None or not compute_scope(session, account).allows(user.entite_id):
+            return None
+        return {"categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite,
+                "commentaire": besoin.commentaire, "date_souhaitee": besoin.date_souhaitee}
     objet = session.get(MODELE[genre], conf.objet_id)
     if objet is None or not compute_scope(session, account).allows(objet.entite_id):
         return None
@@ -813,13 +823,13 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
         return {"materiel": _materiel_lu(session, genre, {"materiel_ids": [conf.objet_id] if conf.objet_id else []},
                                          compute_scope(session, account))}
     acces = session.get(UserApplication, conf.objet_id) if genre == "retraits_acces" and conf.objet_id else None
-    besoin = session.get(Besoin, conf.objet_id) if genre == "statuts" and conf.objet_id else None
+    besoin = session.get(Besoin, conf.objet_id) if genre in ("statuts", "besoins_correction") and conf.objet_id else None
     if genre in regles.GENRES_DEPART:   # la fiche que la simulation a designee (un lien refait depuis : clic refuse)
         user = session.get(User, conf.objet_id) if conf.objet_id else None
     elif genre == "non_restitutions":   # le salarie de la remise visee
         remise = session.get(Assignment, conf.objet_id) if conf.objet_id else None
         user = session.get(User, remise.user_id) if remise else None
-    elif genre == "statuts":
+    elif genre in ("statuts", "besoins_correction"):
         user = session.get(User, besoin.user_id) if besoin else None
     elif genre == "retraits_acces":   # le salarie de l'acces vise
         user = session.get(User, acces.user_id) if acces else None
@@ -836,7 +846,7 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
     if genre in regles.GENRES_ACCES:
         contexte["application"] = _application_lue(session, (conf.contenu or {}).get("application_id"),
                                                    compute_scope(session, account))
-    if besoin is not None:
+    if genre == "statuts" and besoin is not None:
         contexte.update(besoin=regles.ligne_besoin({
             "categorie": besoin.type, "gamme": besoin.gamme, "quantite": besoin.quantite,
             "date_souhaitee": besoin.date_souhaitee, "commentaire": besoin.commentaire}))
@@ -1110,8 +1120,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
     un report d'echeance et le parametrage suivent les regles du role de la personne, relu au moment du clic."""
     # import tardif : le routeur /v1 depend de ce module
-    from .routers.api_v1 import (AccesIn, ArriveeIn, AssetIn, BesoinCreationIn, CorrectionIn, DepartIn, NonRestitutionIn,
-                                 RemiseIn, ReportEcheanceIn, StatutBesoinIn, UserIn)
+    from .routers.api_v1 import (AccesIn, ArriveeIn, AssetIn, BesoinCorrectionIn, BesoinCreationIn, CorrectionIn, DepartIn,
+                                 NonRestitutionIn, RemiseIn, ReportEcheanceIn, StatutBesoinIn, UserIn)
 
     genre, systeme, contenu = regles.genre_de(conf.operation), _systeme(token, conf), dict(conf.contenu or {})
     etat_attendu = contenu.pop(ETAT_ATTENDU, None)
@@ -1151,6 +1161,18 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     if genre == "besoins":
         item = BesoinCreationIn.model_validate(contenu).model_dump()
         return besoins_api.creer_besoin(session, systeme, portee, item, acteur=acteur)
+    if genre == "besoins_correction":
+        champs = set(contenu) & set(BesoinCorrectionIn.model_fields)
+        item = BesoinCorrectionIn.model_validate({c: contenu[c] for c in champs}).model_dump()
+        resultat = besoins_api.corriger_besoin(session, portee, int(contenu["besoin_id"]), item, champs, profil=_role(account))
+        champs_mod = set(resultat["champs"])
+        ecrit = (BesoinCorrectionIn.model_validate({c: resultat[c] for c in champs_mod}).model_dump(mode="json",
+                                                                                                    include=champs_mod)
+                 if champs_mod else {})
+        attendu = {c: v for c, v in contenu.items() if c in BesoinCorrectionIn.model_fields}
+        if ecrit != attendu:
+            raise ValueError("besoins_correction: ecart entre la carte et l'ecriture")
+        return resultat
     if genre == "statuts":
         statut = StatutBesoinIn.model_validate({"statut": contenu.get("statut")}).statut
         return besoins_api.changer_statut(session, portee, int(contenu["besoin_id"]), statut, profil=_role(account),
@@ -1247,6 +1269,8 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
                 f"violation={bool(contenu_avant.get('violation_donnees_potentielle'))} ; {base}")
     if genre == "ticket_correctif":
         return regles.action_clic(genre), str(contenu_avant.get("reference")), f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
+    if genre == "besoins_correction":
+        return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), f"champs={','.join(resultat.get('champs') or [])} ; {base}"
     if genre in regles.GENRES_ACTIONS or genre in regles.GENRES_SUPPRESSIONS:
         return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), base
     if genre in regles.GENRES_TICKETS_SUIVI:

@@ -31,15 +31,27 @@ CLOS = "Ce besoin est clos"
 DEJA_CE_STATUT = "Le besoin a déjà ce statut"
 SATISFAIT_PAR_REMISE = "Le statut satisfait ne résulte que d'une remise"
 PROFIL_REFUSE = "Droits insuffisants pour changer le statut d'un besoin"
+PROFIL_CORRECTION_REFUSE = "Droits insuffisants pour corriger un besoin"
+BESOIN_NON_MODIFIABLE = "Ce besoin n'est plus modifiable"
 PROFILS_STATUT = ("rh", "informatique")
+
+
+def refus_correction(statut: str, profil: str) -> tuple[int, str] | None:
+    """Correction ou annulation d'un besoin : (code HTTP, message) du refus, ou None si permis."""
+    if profil not in PROFILS_STATUT:
+        return 403, PROFIL_CORRECTION_REFUSE
+    if statut not in OUVERTS:
+        return 409, BESOIN_NON_MODIFIABLE
+    if profil == "rh" and statut != "demande":
+        return 409, PRIS_EN_CHARGE
+    return None
 
 
 def controler_correction(statut: str, role: str) -> None:
     """Correction ou annulation d'un besoin : refusee (409) s'il est clos, ou pris en charge quand le compte est RH."""
-    if statut not in OUVERTS:
-        raise HTTPException(409, "Ce besoin n'est plus modifiable")
-    if role == "rh" and statut != "demande":
-        raise HTTPException(409, PRIS_EN_CHARGE)
+    refus = refus_correction(statut, role)
+    if refus is not None:
+        raise HTTPException(*refus)
 
 
 def refus_statut(actuel: str, demande: str, profil: str) -> tuple[int, str] | None:
