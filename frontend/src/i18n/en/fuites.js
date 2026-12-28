@@ -141,6 +141,7 @@ export default {
   "fuites.panneau.erreur_entites": "Entity list unavailable (creation still works for the group).",
   "fuites.ticket.titre": "Verification actions (supplier breach)",
   "fuites.ticket.aide": "Manual checklist: no automatic action is sent.",
+  "fuites.ticket.clos": "Ticket closed or cancelled: checklist items can no longer be changed.",
   "fuites.ticket.fait_par": "Done by {auteur} on {date}",
   "fuites.ticket.action.contacter_fournisseur": "Contact the supplier",
   "fuites.ticket.action.verifier_donnees": "Find out whether our data is affected",

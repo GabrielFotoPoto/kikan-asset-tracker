@@ -93,17 +93,18 @@ async function simulerFuites(page, { vide = false, erreur = false } = {}) {
     { id: 3, code: "action_inconnue_future", fait: false, fait_le: null, fait_par: null },
   ];
 
-  await page.route("**/api/tickets/1", async (route) => {
+  await page.route(/\/api\/tickets\/(1|2)$/, async (route) => {
     if (route.request().method() === "GET") {
+      const id = route.request().url().endsWith("/2") ? 2 : 1;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
-          id: 1,
-          reference: "TKT-ZZ-TEST-1",
+          id,
+          reference: `TKT-ZZ-TEST-${id}`,
           titre: "Fuite fournisseur Alpha ZZ-TEST",
           description: "Incident fournisseur ZZ-TEST",
-          statut: "nouveau",
+          statut: id === 2 ? "ferme" : "nouveau",
           criticite: "moyenne",
           canal: "interne",
           nature_code: "incident",
@@ -119,7 +120,7 @@ async function simulerFuites(page, { vide = false, erreur = false } = {}) {
     await route.continue();
   });
 
-  await page.route("**/api/tickets/1/securite", async (route) => {
+  await page.route(/\/api\/tickets\/(1|2)\/securite$/, async (route) => {
     await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ dossier: null }) });
   });
 
@@ -351,6 +352,13 @@ test("Fuites fournisseurs : propositions, fournisseurs, reglages, ticket et capt
   await zoneActions.getByLabel("Contacter le fournisseur").click();
   await expect(zoneActions.getByLabel("Contacter le fournisseur")).toBeChecked();
   await page.screenshot({ path: cheminCapture("fuites-ticket-cases.png"), fullPage: true });
+
+  // Ticket clos : cases visibles mais desactivees avec phrase explicative
+  await page.goto("/tickets/2");
+  const zoneClos = page.getByRole("region", { name: "Actions de vérification (fuite fournisseur)" });
+  await expect(zoneClos).toBeVisible();
+  await expect(zoneClos).toContainText("Ticket clos ou annulé : les cases ne peuvent plus être modifiées.");
+  await expect(zoneClos.getByLabel("Contacter le fournisseur")).toBeDisabled();
 });
 
 test("Fuites fournisseurs : etats vide et erreur + captures", async ({ page }) => {

@@ -19,6 +19,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { t } from "./i18n.js";
 import {
   corpsCreationTicket,
   etatBandeauxVeille,
@@ -135,6 +136,7 @@ test("libelleActionTicket gere les codes connus et affiche tout code inconnu san
   assert.equal(libelleActionTicket("prevenir_hameconnage"), "Prévenir les équipes du risque de hameçonnage");
   assert.equal(libelleActionTicket("saisir_dpo"), "Saisir le DPO");
   assert.equal(libelleActionTicket("code_futur_inconnu"), "code_futur_inconnu");
+  assert.notEqual(t("fuites.ticket.clos"), "fuites.ticket.clos");
 });
 
 test("messageCreationTicket distingue creation et reprise idempotente", () => {

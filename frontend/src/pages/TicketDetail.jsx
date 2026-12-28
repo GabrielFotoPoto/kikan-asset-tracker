@@ -339,7 +339,7 @@ export default function TicketDetail() {
           )}
 
           {actionsFuite.length > 0 && (
-            <ActionsFuiteTicket key={`fuites-act-${id}`} ticketId={id} actions={actionsFuite} onMaj={load} />
+            <ActionsFuiteTicket key={`fuites-act-${id}`} ticketId={id} actions={actionsFuite} clos={clos} onMaj={load} />
           )}
 
           {fiche && (

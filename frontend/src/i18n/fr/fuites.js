@@ -141,6 +141,7 @@ export default {
   "fuites.panneau.erreur_entites": "Liste des entités indisponible (création possible pour le groupe).",
   "fuites.ticket.titre": "Actions de vérification (fuite fournisseur)",
   "fuites.ticket.aide": "Cases à cocher manuelles : aucune action automatique n'est envoyée.",
+  "fuites.ticket.clos": "Ticket clos ou annulé : les cases ne peuvent plus être modifiées.",
   "fuites.ticket.fait_par": "Fait par {auteur} le {date}",
   "fuites.ticket.action.contacter_fournisseur": "Contacter le fournisseur",
   "fuites.ticket.action.verifier_donnees": "Savoir si nos données sont touchées",

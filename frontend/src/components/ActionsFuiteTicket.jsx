@@ -26,14 +26,14 @@ import { Feedback } from "./Notifications.jsx";
 
 // Cases a cocher de verification d'une fuite fournisseur sur la fiche ticket.
 // Un code d'action inconnu reste affiche tel quel sans planter.
-export default function ActionsFuiteTicket({ ticketId, actions, onMaj }) {
+export default function ActionsFuiteTicket({ ticketId, actions, clos = false, onMaj }) {
   const [envoiId, setEnvoiId] = useState(null);
   const [err, setErr] = useState(null);
 
   if (!Array.isArray(actions) || actions.length === 0) return null;
 
   const basculer = async (action) => {
-    if (envoiId !== null) return;
+    if (clos || envoiId !== null) return;
     setEnvoiId(action.id);
     setErr(null);
     try {
@@ -50,7 +50,7 @@ export default function ActionsFuiteTicket({ ticketId, actions, onMaj }) {
       <div className="k-entete-liste">
         <h2 id="titre-actions-fuite">{t("fuites.ticket.titre")}</h2>
       </div>
-      <p className="k-aide">{t("fuites.ticket.aide")}</p>
+      <p className="k-aide">{clos ? t("fuites.ticket.clos") : t("fuites.ticket.aide")}</p>
       <Feedback err={err} />
       <ul className="k-liste-avis" aria-label={t("fuites.ticket.titre")}>
         {actions.map((action) => (
@@ -60,7 +60,7 @@ export default function ActionsFuiteTicket({ ticketId, actions, onMaj }) {
                 <input
                   type="checkbox"
                   checked={Boolean(action.fait)}
-                  disabled={envoiId !== null}
+                  disabled={clos || envoiId !== null}
                   onChange={() => basculer(action)}
                 />
                 <span>{libelleActionTicket(action.code)}</span>
