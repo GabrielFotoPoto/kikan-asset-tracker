@@ -485,3 +485,25 @@ describe("valeurRecap (cartes de suivi de ticket)", () => {
     assert.equal(valeurRecap("ticket_statut.modifier", "statut", null), null);
   });
 });
+
+describe("valeurRecap (carte de retrait d'echeance)", () => {
+  it("mention de retrait traduite en francais et en anglais", () => {
+    assert.equal(valeurRecap("echeances.reporter", "echeance", "Plus de suivi de renouvellement"), "Plus de suivi de renouvellement");
+    definirLangue("en");
+    try {
+      assert.equal(valeurRecap("echeances.reporter", "echeance", "Plus de suivi de renouvellement"), "No longer tracked for renewal");
+    } finally {
+      definirLangue("fr");
+    }
+  });
+  it("date classique, autre champ et autre operation inchanges", () => {
+    definirLangue("en");
+    try {
+      assert.equal(valeurRecap("echeances.reporter", "echeance", "2027-12-31"), "2027-12-31");
+      assert.equal(valeurRecap("echeances.reporter", "motif", "Plus de suivi de renouvellement"), "Plus de suivi de renouvellement");
+      assert.equal(valeurRecap("assets.modifier", "echeance", "Plus de suivi de renouvellement"), "Plus de suivi de renouvellement");
+    } finally {
+      definirLangue("fr");
+    }
+  });
+});

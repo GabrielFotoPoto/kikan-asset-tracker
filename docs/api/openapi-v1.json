@@ -14714,10 +14714,17 @@
         "additionalProperties": false,
         "properties": {
           "echeance": {
-            "description": "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; plus tard (report) ou plus tot (avancement). Supprimer l'echeance se fait dans Kikan",
-            "format": "date",
-            "title": "Echeance",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nouvelle echeance de renouvellement : ni passee, ni au-dela de l'échéance maximale réglée (5 ans par défaut) ; plus tard (report) ou plus tot (avancement) ; null pour retirer l'echeance (motif obligatoire, assistant sous carte)",
+            "title": "Echeance"
           },
           "motif": {
             "anyOf": [
@@ -14729,7 +14736,7 @@
                 "type": "null"
               }
             ],
-            "description": "Facultatif, garde dans l'historique des reports (jamais dans le journal d'audit)",
+            "description": "Facultatif pour un report, obligatoire pour retirer l'echeance (null) ; garde dans l'historique des reports (jamais dans le journal d'audit)",
             "title": "Motif"
           }
         },
@@ -15032,6 +15039,54 @@
           "acces_ids"
         ],
         "title": "RetraitAnomaliesLotIn",
+        "type": "object"
+      },
+      "RetraitEcheanceSimuleOut": {
+        "properties": {
+          "confirmation": {
+            "$ref": "#/components/schemas/ConfirmationProposeeOut"
+          },
+          "echeance_precedente": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Echeance Precedente"
+          },
+          "id": {
+            "description": "Identifiant Kikan du materiel",
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_externe": {
+            "title": "Id Externe",
+            "type": "string"
+          },
+          "resultat": {
+            "const": "modifie",
+            "title": "Resultat",
+            "type": "string"
+          },
+          "simulation": {
+            "const": true,
+            "title": "Simulation",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "simulation",
+          "resultat",
+          "id",
+          "id_externe",
+          "echeance_precedente",
+          "confirmation"
+        ],
+        "title": "RetraitEcheanceSimuleOut",
         "type": "object"
       },
       "RetraitOut": {
@@ -19375,7 +19430,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.84.0"
+    "version": "1.85.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -21006,7 +21061,7 @@
     },
     "/v1/assets/{id_externe}/report-echeance": {
       "post": {
-        "description": "Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
+        "description": "Materiel en stock ou affecte seulement. L'historique garde l'ancienne echeance et le motif. Envoyer `echeance: null` avec un `motif` obligatoire retire l'echeance (plus de suivi de renouvellement) et repond 202 (RetraitEcheanceSimuleOut). Un report garde sa reponse 200 (ReportEcheanceOut). Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.",
         "operationId": "reporter_echeance_v1_v1_assets__id_externe__report_echeance_post",
         "parameters": [
           {
@@ -21069,6 +21124,16 @@
             },
             "description": "Successful Response"
           },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetraitEcheanceSimuleOut"
+                }
+              }
+            },
+            "description": "Retrait d'echeance (echeance: null) : carte proposee, rien n'est ecrit avant le clic de la personne"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -21117,7 +21182,7 @@
                 }
               }
             },
-            "description": "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), ou donnees invalides"
+            "description": "Echeance passee ou au-dela de l'échéance maximale réglée (5 ans par défaut), motif absent pour un retrait, ou donnees invalides"
           },
           "429": {
             "content": {
@@ -21156,7 +21221,7 @@
             }
           }
         },
-        "summary": "Reporter (ou avancer) l'echeance de renouvellement d'un materiel",
+        "summary": "Reporter, avancer ou retirer l'echeance de renouvellement d'un materiel",
         "tags": [
           "api-v1"
         ],

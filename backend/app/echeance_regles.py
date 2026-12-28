@@ -80,7 +80,7 @@ def refus_saisie(nouvelle: date | None, aujourd_hui: date, max_mois: int | None 
 def refus_report(statut: str | None, ancienne: date | None, nouvelle: date | None, aujourd_hui: date,
                  profil: str | None, max_mois: int | None = None) -> tuple[int, str] | None:
     """(code HTTP, message) du refus, ou None si le report est permis. statut None : materiel pas encore lu (seul le profil
-    est controle). nouvelle None : plus aucun renouvellement prevu (ecran seulement, voir echeance_api)."""
+    est controle). nouvelle None : plus aucun renouvellement prevu (ecran, ou assistant sous carte avec motif)."""
     if profil not in PROFILS_REPORT:   # refus par defaut, jeton outil compris
         return 403, REPORT_HUMAIN
     if statut is None:
