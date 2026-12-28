@@ -5,7 +5,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
-## [0.22.0] - AAAA-MM-JJ
+## [0.22.0] - 2026-12-29
 
 Grosse version mineure : espace **Cybersécurité** (Vulnérabilités, Correctifs et **Fuites fournisseurs**), source d'inventaire et de vulnérabilités (EDR), durées et plafonds réglables à l'écran et par l'API, nouvelles actions d'assistant sous carte de confirmation (`#743`, `#756`, `#758`), et journal d'audit renforcé avec file d'attente sans perte. Contrat OpenAPI `/v1` : de `1.63.0` à `1.87.0` (additions compatibles, aucune rupture). Migrations de la base : `0056` à `0060`.
 
