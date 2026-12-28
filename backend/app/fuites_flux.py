@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import logging
+import unicodedata
 import urllib.parse
 import xml.etree.ElementTree as stdlib_et
 
@@ -99,6 +100,7 @@ class LectureFlux:
     entrees: tuple[EntreeFlux, ...]
     tronque: bool = False
     flux_plein: bool = False
+    ignorees: int = 0
 
 
 @dataclass(frozen=True)
@@ -163,10 +165,16 @@ def _valider_lien(raw_lien: str | None) -> str | None:
     """N'accepte qu'un lien https strict sur frenchbreaches.com ; sinon None."""
     if not isinstance(raw_lien, str):
         return None
-    propre = certfr._nettoyer_texte(raw_lien, certfr.MAX_URL + 1)
+    propre = raw_lien.strip(" \t\r\n")
     if not propre or len(propre) > certfr.MAX_URL:
         return None
-    if any(ord(ch) < 32 or ord(ch) == 127 or ch.isspace() for ch in propre):
+    if any(
+        ord(ch) < 32
+        or ord(ch) == 127
+        or ch.isspace()
+        or unicodedata.category(ch) in {"Cc", "Cf"}
+        for ch in propre
+    ):
         return None
     try:
         parsed = urllib.parse.urlsplit(propre)
@@ -178,7 +186,17 @@ def _valider_lien(raw_lien: str | None) -> str | None:
         return None
     if ":" in parsed.netloc or parsed.netloc.lower() != HOTE_FRENCHBREACHES:
         return None
-    if not parsed.path.startswith("/") or ".." in parsed.path or "\\" in parsed.path:
+    if not parsed.path.startswith("/"):
+        return None
+    chemin = parsed.path
+    for _ in range(3):
+        if ".." in chemin or "\\" in chemin:
+            return None
+        suivant = urllib.parse.unquote(chemin)
+        if suivant == chemin:
+            break
+        chemin = suivant
+    if ".." in chemin or "\\" in chemin:
         return None
     return propre
 
@@ -197,18 +215,22 @@ def _analyser_pubdate(raw_pubdate: str | None) -> datetime | None:
 
 
 def _extraire_niveau(item: stdlib_et.Element) -> str:
+    reconnus: set[str] = set()
     for cat in item.findall("category"):
         if isinstance(cat.text, str):
             valeur = cat.text.strip().lower()
             if valeur in NIVEAUX_AUTORISES:
-                return valeur
+                reconnus.add(valeur)
+    if len(reconnus) == 1:
+        return next(iter(reconnus))
     return NIVEAU_NON_CONFIRME
 
 
 def _analyser_item(item: stdlib_et.Element) -> EntreeFlux | None:
-    raw_titre = item.findtext("title")
-    if not isinstance(raw_titre, str):
+    el_titre = item.find("title")
+    if el_titre is None:
         return None
+    raw_titre = "".join(el_titre.itertext())
     titre = " ".join(certfr._nettoyer_texte(raw_titre, len(raw_titre)).split())[:MAX_TITRE]
     if not titre:
         return None
@@ -256,9 +278,11 @@ def analyser_flux(octets: bytes | str) -> LectureFlux:
 
     entrees: list[EntreeFlux] = []
     vus: set[tuple] = set()
+    ignorees = 0
     for item in items[:MAX_ENTREES_FLUX]:
         entree = _analyser_item(item)
         if entree is None:
+            ignorees += 1
             continue
         cle = ("lien", entree.lien) if entree.lien is not None else ("titre", entree.titre, entree.publie_le)
         if cle in vus:
@@ -268,12 +292,18 @@ def analyser_flux(octets: bytes | str) -> LectureFlux:
 
     if not entrees:
         raise FormatFluxFuitesError()
-    return LectureFlux(entrees=tuple(entrees), tronque=tronque, flux_plein=flux_plein)
+    return LectureFlux(
+        entrees=tuple(entrees),
+        tronque=tronque,
+        flux_plein=flux_plein,
+        ignorees=ignorees,
+    )
 
 
 def _jetons(texte: str) -> tuple[str, ...]:
     """Decoupe un texte en jetons alphanumeriques sans casse ni accents (zero regex)."""
-    plie = accents.translitterer(texte).casefold().replace("\u00ad", "")
+    sans_cf = "".join(ch for ch in texte if unicodedata.category(ch) != "Cf")
+    plie = accents.translitterer(sans_cf).casefold()
     return tuple("".join(ch if ch.isalnum() else " " for ch in plie).split())
 
 
@@ -334,9 +364,11 @@ def trou_possible(
     if plus_ancienne > dernier_utc:
         return True
 
-    if (lecture.flux_plein or len(lecture.entrees) >= MAX_ENTREES_FLUX) and liens_precedents:
+    if lecture.flux_plein or len(lecture.entrees) >= MAX_ENTREES_FLUX:
         liens_courants = {e.lien for e in lecture.entrees if e.lien}
-        if liens_courants and liens_courants.isdisjoint(liens_precedents):
+        if not liens_courants:
+            return True
+        if liens_precedents and liens_courants.isdisjoint(liens_precedents):
             return True
 
     return False

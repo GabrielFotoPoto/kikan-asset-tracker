@@ -192,6 +192,17 @@ def test_critere1_correspondance_mots_entiers_via_et_niveau():
     assert lecture.entrees[1].est_confirme is False
 
 
+def test_correspondance_mot_entier_air_ne_matche_pas_mairie():
+    suivis = [fuites_flux.FournisseurSuivi(id=1, nom="Air")]
+    assert fuites_flux.correspondances("Mairie ZZ-TEST", suivis) == []
+
+
+def test_correspondance_supprime_caracteres_invisibles_cf_sans_couper_mot():
+    suivis = [fuites_flux.FournisseurSuivi(id=1, nom="Alpha ZZ-TEST")]
+    res = fuites_flux.correspondances("Incident Al\u200bpha ZZ\u200e-TEST", suivis)
+    assert [c.fournisseur_id for c in res] == [1]
+
+
 def test_correspondance_sans_casse_accents_ligatures_et_ponctuation():
     suivis = [
         fuites_flux.FournisseurSuivi(
@@ -258,6 +269,20 @@ def test_analyser_flux_refuse_doctype_et_entites():
     assert exc_info2.value.code == "format_inattendu"
 
 
+def test_analyser_flux_refuse_doctype_sans_entite():
+    xml_dtd_seule = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b"<!DOCTYPE rss>"
+        b'<rss version="2.0"><channel><item>'
+        b"<title>Incident ZZ-TEST</title>"
+        b"<pubDate>Mon, 28 Dec 2026 08:00:00 +0100</pubDate>"
+        b"</item></channel></rss>"
+    )
+    with pytest.raises(fuites_flux.FormatFluxFuitesError) as exc_info:
+        fuites_flux.analyser_flux(xml_dtd_seule)
+    assert exc_info.value.code == "format_inattendu"
+
+
 @pytest.mark.parametrize(
     "payload",
     [
@@ -321,6 +346,45 @@ def test_analyser_flux_niveaux_liste_blanche_et_nettoyage_titre():
     assert lecture.entrees[5].est_confirme is False
 
 
+def test_analyser_flux_plusieurs_niveaux_differents_donne_non_confirme():
+    flux = _flux_xml(
+        (
+            "<item>"
+            "<title>Conflit niveaux ZZ-TEST</title>"
+            "<pubDate>Mon, 28 Dec 2026 08:00:00 +0100</pubDate>"
+            "<category>confirmed</category>"
+            "<category>credible</category>"
+            "</item>"
+        ),
+        (
+            "<item>"
+            "<title>Niveau unique avec bruit ZZ-TEST</title>"
+            "<pubDate>Mon, 28 Dec 2026 08:05:00 +0100</pubDate>"
+            "<category>credible</category>"
+            "<category>autre_etiquette</category>"
+            "</item>"
+        ),
+    )
+    lecture = fuites_flux.analyser_flux(flux)
+    assert len(lecture.entrees) == 2
+    assert lecture.entrees[0].niveau == fuites_flux.NIVEAU_NON_CONFIRME
+    assert lecture.entrees[1].niveau == "credible"
+
+
+def test_analyser_flux_titre_avec_element_imbrique():
+    flux = _flux_xml(
+        (
+            "<item>"
+            "<title>Incident <b>Beta</b> ZZ-TEST</title>"
+            "<pubDate>Mon, 28 Dec 2026 08:00:00 +0100</pubDate>"
+            "</item>"
+        )
+    )
+    lecture = fuites_flux.analyser_flux(flux)
+    assert len(lecture.entrees) == 1
+    assert lecture.entrees[0].titre == "Incident Beta ZZ-TEST"
+
+
 def test_analyser_flux_valide_liens_et_ignore_corps_html_et_images(caplog):
     flux = _flux_xml(
         _item_rss(titre="ZZ-TEST ok", lien="https://frenchbreaches.com/alertes/zz-ok/"),
@@ -345,6 +409,56 @@ def test_analyser_flux_valide_liens_et_ignore_corps_html_et_images(caplog):
         assert not hasattr(entree, "enclosure")
         assert "ZZ-TEST-SECRET" not in repr(entree)
     assert "ZZ-TEST-SECRET" not in caplog.text
+
+
+def test_analyser_flux_refuse_liens_encodes_et_caracteres_controle_ou_bidi():
+    flux = _flux_xml(
+        _item_rss(titre="ZZ-TEST enc-dots-min", lien="https://frenchbreaches.com/alertes/%2e%2e/secret"),
+        _item_rss(titre="ZZ-TEST enc-dots-maj", lien="https://frenchbreaches.com/alertes/%2E%2e/secret"),
+        _item_rss(titre="ZZ-TEST enc-bs-min", lien="https://frenchbreaches.com/alertes/%5csecret"),
+        _item_rss(titre="ZZ-TEST enc-bs-maj", lien="https://frenchbreaches.com/alertes/%5Csecret"),
+        _item_rss(titre="ZZ-TEST ctrl-c1", lien="https://frenchbreaches.com/alertes/zz\u0085test/"),
+        _item_rss(titre="ZZ-TEST bidi", lien="https://frenchbreaches.com/alertes/zz\u202etest/"),
+    )
+    lecture = fuites_flux.analyser_flux(flux)
+    assert len(lecture.entrees) == 6
+    for entree in lecture.entrees:
+        assert entree.lien is None
+
+
+def test_analyser_flux_compte_entrees_ignorees_sans_titre_ou_date():
+    flux = _flux_xml(
+        _item_rss(
+            titre="Fournisseur ZZ-TEST valide",
+            lien="https://frenchbreaches.com/alertes/zz-valide/",
+        ),
+        (
+            "<item>"
+            "<title>Sans date ZZ-TEST</title>"
+            "<link>https://frenchbreaches.com/alertes/zz-sans-date/</link>"
+            "</item>"
+        ),
+        (
+            "<item>"
+            "<pubDate>Mon, 28 Dec 2026 08:00:00 +0100</pubDate>"
+            "<link>https://frenchbreaches.com/alertes/zz-sans-titre/</link>"
+            "</item>"
+        ),
+    )
+    lecture = fuites_flux.analyser_flux(flux)
+    assert len(lecture.entrees) == 1
+    assert lecture.entrees[0].titre == "Fournisseur ZZ-TEST valide"
+    assert lecture.ignorees == 2
+
+
+def test_analyser_flux_doublon_seul_ne_compte_pas_comme_ignoree():
+    item = _item_rss(
+        titre="Doublon ZZ-TEST",
+        lien="https://frenchbreaches.com/alertes/zz-doublon/",
+    )
+    lecture = fuites_flux.analyser_flux(_flux_xml(item, item))
+    assert len(lecture.entrees) == 1
+    assert lecture.ignorees == 0
 
 
 # --- Critere 2 : transport durci via certfr.telecharger_octets ---
@@ -511,4 +625,36 @@ def test_trou_possible_faux_si_flux_non_plein_sans_chevauchement_et_date_ok():
             liens_precedents=liens_precedents,
         )
         is False
+    )
+
+
+def test_trou_possible_flux_plein_sans_aucun_lien_valide_renvoie_vrai():
+    maintenant = datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc)
+    dernier_succes = maintenant - timedelta(hours=6)
+    entrees = tuple(
+        fuites_flux.EntreeFlux(
+            titre=f"ZZ-TEST-sans-lien-{i}",
+            niveau="confirmed",
+            publie_le=maintenant - timedelta(hours=8),
+            lien=None,
+        )
+        for i in range(100)
+    )
+    lecture = fuites_flux.LectureFlux(entrees=entrees, tronque=False, flux_plein=True)
+    liens_precedents = {"https://frenchbreaches.com/alertes/zz-ancien-0/"}
+    assert (
+        fuites_flux.trou_possible(
+            lecture,
+            dernier_succes=dernier_succes,
+            liens_precedents=liens_precedents,
+        )
+        is True
+    )
+    assert (
+        fuites_flux.trou_possible(
+            lecture,
+            dernier_succes=dernier_succes,
+            liens_precedents=frozenset(),
+        )
+        is True
     )

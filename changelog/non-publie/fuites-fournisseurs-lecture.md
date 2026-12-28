@@ -1,2 +1,2 @@
 ### Ajouté
-- Veille fuites fournisseurs (lot FB.1) : module isole de lecture du flux RSS public FrenchBreaches (`backend/app/fuites_flux.py`) avec transport durci (`certfr.telecharger_octets`, plafond 2 Mo, hote et chemin fixes), analyse XML sure (`defusedxml`, 100 entrees max, 4 niveaux autorises, liens stricts `https://frenchbreaches.com/...`, corps HTML et images ignores), correspondance locale par mots entiers sans regex et detection de trou de lecture.
+- Veille sur les fuites de fournisseurs : Kikan dispose désormais d'un module de lecture du flux public FrenchBreaches capable de détecter localement les correspondances avec des fournisseurs suivis, sans jamais faire sortir leur liste de Kikan. Aucun écran de l'application n'utilise encore ce module.
