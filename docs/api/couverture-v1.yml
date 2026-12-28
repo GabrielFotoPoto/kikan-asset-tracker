@@ -989,3 +989,45 @@ routes:
   "POST /tickets/{ticket_id}/correctif/propositions-edr/ajouter":
     v1: "POST /v1/tickets/{reference}/correctif/appareils"
     note: "Deja couvert en /v1 par POST /v1/tickets/{reference}/correctif/appareils (droit correctifs_ecriture) ; la validation humaine d'une selection de propositions EDR reste a l'ecran."
+
+  # ---- Veille fuites fournisseurs (fuites_fournisseurs.py, lot FB.2) ----
+  "GET /fuites-fournisseurs/propositions":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Consultation des propositions de fuites fournisseurs reservee a l'informatique a l'ecran (hors /v1 dans ce lot, cadrage FB.2)."
+  "POST /fuites-fournisseurs/propositions/ecarter":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Ecarter une proposition de fuite fournisseur est une decision humaine de l'informatique a l'ecran."
+  "POST /fuites-fournisseurs/propositions/retablir":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Retablir une proposition de fuite fournisseur ecartee est une decision humaine de l'informatique a l'ecran."
+  "GET /fuites-fournisseurs/fournisseurs":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Liste locale des fournisseurs suivis reservee a l'informatique a l'ecran (hors /v1 dans ce lot, ne sort jamais de Kikan)."
+  "POST /fuites-fournisseurs/fournisseurs":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Ajout manuel d'un fournisseur suivi par l'informatique a l'ecran (hors /v1 dans ce lot)."
+  "PUT /fuites-fournisseurs/fournisseurs/{fournisseur_id}":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Modification manuelle d'un fournisseur suivi par l'informatique a l'ecran (hors /v1 dans ce lot)."
+  "DELETE /fuites-fournisseurs/fournisseurs/{fournisseur_id}":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Retrait manuel d'un fournisseur suivi par l'informatique a l'ecran (hors /v1 dans ce lot)."
+  "GET /fuites-fournisseurs/suggestions":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Suggestions d'inventaire bornees par portee pour ajout manuel a l'ecran (hors /v1 dans ce lot)."
+  "GET /fuites-fournisseurs/reglages":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Consultation des reglages de la veille fuites fournisseurs reservee a l'informatique a l'ecran (hors /v1 dans ce lot)."
+  "PUT /fuites-fournisseurs/reglages":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Activation et reglages de la veille fuites fournisseurs reserves a l'informatique a l'ecran (hors /v1 dans ce lot)."
