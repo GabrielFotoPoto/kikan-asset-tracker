@@ -1237,3 +1237,54 @@ class EdrMachineLogiciel(SQLModel, table=True):
     editeur: Optional[str] = Field(default=None, max_length=160)
     produit: str = Field(max_length=200)
     version: Optional[str] = Field(default=None, max_length=100)
+
+
+# --- Veille fuites fournisseurs (lot FB.2) ---
+
+class FuiteFournisseurSuivi(SQLModel, table=True):
+    """Fournisseur ou prestataire suivi localement par l'informatique (ne sort jamais de Kikan)."""
+    __tablename__ = "fuites_fournisseurs_suivis"
+    __table_args__ = (
+        UniqueConstraint("nom_cle", name="uq_fuites_fournisseurs_suivis_nom_cle"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    nom: str = Field(max_length=80)
+    nom_cle: str = Field(max_length=120)
+    alias_json: str = Field(default="[]", sa_column=Column(Text, nullable=False, server_default="[]"))
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    maj_le: NaiveDatetime = Field(default_factory=utcnow)
+
+
+class FuiteProposition(SQLModel, table=True):
+    """Proposition issue de la veille locale FrenchBreaches (aucun corps d'article, aucun HTML ni image)."""
+    __tablename__ = "fuites_propositions"
+    __table_args__ = (
+        UniqueConstraint("empreinte", name="uq_fuites_propositions_empreinte"),
+        CheckConstraint("statut IN ('a_valider', 'ecarte', 'ticket_cree')", name="ck_fuites_propositions_statut"),
+        Index("ix_fuites_propositions_statut_publie", "statut", "publie_le"),
+        Index("ix_fuites_propositions_statut_traite", "statut", "traite_le"),
+        Index("ix_fuites_propositions_lu_le", "lu_le"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    empreinte: str = Field(max_length=64)
+    titre: str = Field(max_length=300)
+    niveau: str = Field(max_length=32)
+    confirme: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default="false"))
+    publie_le: NaiveDatetime
+    lien: Optional[str] = Field(default=None, max_length=500)
+    fournisseur_touche: str = Field(max_length=120)
+    fournisseur_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("fuites_fournisseurs_suivis.id", ondelete="SET NULL"), index=True, nullable=True),
+    )
+    lu_le: NaiveDatetime = Field(default_factory=utcnow)
+    statut: str = Field(default="a_valider", max_length=16)
+    traite_par_account_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), index=True, nullable=True),
+    )
+    traite_le: Optional[NaiveDatetime] = None
+    ticket_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="SET NULL"), index=True, nullable=True),
+    )

@@ -67,5 +67,8 @@ DELETE FROM settings WHERE key IN ('retention_apres_sortie_mois', 'purge_delai_g
 DELETE FROM settings WHERE key LIKE 'tickets\_%' OR key LIKE 'pj\_%';
 DELETE FROM settings WHERE key = 'remise_inclure_acces';
 DELETE FROM settings WHERE key = 'app_icone';
+DELETE FROM fuites_propositions WHERE empreinte LIKE 'zz-test-%';
+DELETE FROM fuites_fournisseurs_suivis WHERE nom LIKE '%ZZ-TEST%';
+DELETE FROM settings WHERE key LIKE 'fuites\_fournisseurs\_%';
 DELETE FROM login_attempts;
 COMMIT;

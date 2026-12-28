@@ -151,6 +151,10 @@ toute creation d'un ticket de correctif depuis un avis verrouille la ligne Certf
 lecture prend le verrou consultatif des reglages des tickets `pg_advisory_xact_lock(4_100_731)` (il vaut meme quand les lignes
 n'existent pas encore), puis les reglages `certfr_veille_etat`, import et veille (rang 7, cles croissantes), comme les ecrivains
 de ces reglages, avant de recontroler la veille ; jamais pendant l'appel reseau.
+La veille fuites fournisseurs (`fuites_fournisseurs_service.py`) verrouille les lignes `FuiteProposition` par identifiant
+croissant (rang 7 ; `FOR UPDATE` pour ecarter/retablir, `FOR UPDATE SKIP LOCKED` borne pour la purge), les lignes
+`FuiteFournisseurSuivi` par identifiant (rang 7) et ses reglages via `appsettings.verrouiller` (`4_100_891`, rang 7),
+toujours avant `audit_scelle` (`4_100_841`, rang 8).
 
 Documentation : SECURITY.md, section « Ordre des verrous ».
 """
