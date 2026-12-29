@@ -289,7 +289,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
             audit(audit_actor(resolved), "login_local_refuse", ip=ip, status=403, detail="reserve a Microsoft 365 ou aux comptes de secours")
             raise HTTPException(403, "Connexion par mot de passe réservée aux comptes de secours : utilisez Microsoft 365")
         login_limiter.success(ip, username)
-        audit(audit_actor(resolved), "login_ok", ip=ip, status=200, detail="ldap")
+        audit(audit_actor(resolved), "login_ok", ip=ip, status=200, detail="ldap", verrou_sans_attente=True)
         token = create_access_token(resolved.username, resolved.role.value, resolved.token_epoch, act=audit_actor(resolved))
         set_session_cookie(request, response, token)
         return TokenResponse(access_token=token, username=resolved.username, role=resolved.role.value,
@@ -311,7 +311,7 @@ def login(data: LoginRequest, request: Request, response: Response, session: Ses
     account.derniere_connexion = datetime.utcnow()
     session.add(account)
     session.commit()
-    audit(audit_actor(account), "login_ok", ip=ip, status=200)
+    audit(audit_actor(account), "login_ok", ip=ip, status=200, verrou_sans_attente=True)
     token = create_access_token(account.username, account.role.value, account.token_epoch, act=audit_actor(account))
     set_session_cookie(request, response, token)
     return TokenResponse(access_token=token, username=account.username, role=account.role.value,
