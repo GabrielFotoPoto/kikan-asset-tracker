@@ -239,6 +239,7 @@ def ecrire_ou_ranger(moteur, *entrees: dict, sans_attendre: bool = False, borner
                         audit_chaine.ecrire_entree(session, **entree)
                     session.commit()
                     return
+                session.rollback()  # le delai du verrou de chaine ne doit pas borner la mise en file
             except Exception as exc:  # noqa: BLE001
                 session.rollback()
                 audit_attente.noter_refus(exc)
