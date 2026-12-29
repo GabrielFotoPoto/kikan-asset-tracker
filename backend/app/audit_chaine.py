@@ -210,6 +210,13 @@ def verrouiller_chaine(session: Session) -> None:
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_CHAINE})
 
 
+def tenter_verrou_chaine(session: Session) -> bool:
+    """Prend le meme verrou transactionnel de rang 8 seulement s'il est disponible."""
+    if not _est_postgresql(session):
+        return True
+    return bool(session.execute(text("SELECT pg_try_advisory_xact_lock(:cle)"), {"cle": VERROU_CHAINE}).scalar_one())
+
+
 def lire_ancres(session: Session) -> list[AuditAncre]:
     if not _table_ancres_presente(session):
         return []

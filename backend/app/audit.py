@@ -146,12 +146,13 @@ def traces_reportees(session: Session) -> Iterator[list[dict]]:
 
 
 def audit(actor: str, action: str, *, target: str | None = None, status: int | None = None,
-          ip: str | None = None, detail: str | None = None, confirme_par: str | None = None, sans_attendre: bool = False) -> None:
+          ip: str | None = None, detail: str | None = None, confirme_par: str | None = None, sans_attendre: bool = False,
+          verrou_sans_attente: bool = False) -> None:
     """confirme_par : compte qui a valide une ecriture proposee par un jeton assistant (lot 0c), jamais fourni par l'appelant.
     Ne fait jamais echouer la requete : le journal occupe ou en echec, l'entree part en file d'attente (`audit_attente`)."""
     entree = _entree(actor, action, target=target, status=status, ip=ip, detail=detail, confirme_par=confirme_par)
     try:
-        ecrire_ou_ranger(engine_annexe, entree, sans_attendre=sans_attendre)
+        ecrire_ou_ranger(engine_annexe, entree, sans_attendre=sans_attendre, verrou_sans_attente=verrou_sans_attente)
     except Exception as exc:  # noqa: BLE001
         audit_attente.compter_perte(exc)
 
@@ -221,9 +222,11 @@ def sceller(session: Session, traces: Iterable[dict], *, attente_sec: float = AT
     point.commit()
 
 
-def ecrire_ou_ranger(moteur, *entrees: dict, sans_attendre: bool = False, borner_file: bool = False) -> None:
+def ecrire_ou_ranger(moteur, *entrees: dict, sans_attendre: bool = False, borner_file: bool = False,
+                    verrou_sans_attente: bool = False) -> None:
     """Hors transaction metier : les entrees vont au journal en une transaction ou, s'il refuse, toutes en file d'attente.
     Leve si la base refuse aussi ; chaque entree porte les champs `audit_attente.CHAMPS`, date comprise.
+    verrou_sans_attente : tente le verrou de la chaine sans attendre, dans la transaction d'ecriture.
     borner_file : la mise en file n'attend pas non plus un verrou sans fin, elle leve (lectures, qui refusent alors) ; sinon
     elle attend, pour ne pas perdre la trace d'une action deja faite."""
     with Session(moteur) as session:
@@ -231,10 +234,11 @@ def ecrire_ou_ranger(moteur, *entrees: dict, sans_attendre: bool = False, borner
         if not (sans_attendre or audit_attente.passage_direct()):
             try:
                 audit_attente.borner(session)
-                for entree in entrees:
-                    audit_chaine.ecrire_entree(session, **entree)
-                session.commit()
-                return
+                if not verrou_sans_attente or audit_chaine.tenter_verrou_chaine(session):
+                    for entree in entrees:
+                        audit_chaine.ecrire_entree(session, **entree)
+                    session.commit()
+                    return
             except Exception as exc:  # noqa: BLE001
                 session.rollback()
                 audit_attente.noter_refus(exc)
