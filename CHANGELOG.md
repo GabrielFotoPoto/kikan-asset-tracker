@@ -5,6 +5,116 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.22.0] - 2026-12-29
+
+Grosse version mineure : espace **Cybersécurité** (Vulnérabilités, Correctifs et **Fuites fournisseurs**), source d'inventaire et de vulnérabilités (EDR), durées et plafonds réglables à l'écran et par l'API, nouvelles actions d'assistant sous carte de confirmation (`#743`, `#756`, `#758`), et journal d'audit renforcé avec file d'attente sans perte. Contrat OpenAPI `/v1` : de `1.63.0` à `1.87.0` (additions compatibles, aucune rupture). Migrations de la base : `0056` à `0060`.
+
+### Avant de mettre à jour
+1. **Sauvegardez** la base et les fichiers, et gardez la clé privée de sauvegarde à portée de main ([SAUVEGARDE.md](docs/SAUVEGARDE.md)). Lancez la vérification : `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml --profile restore run --rm restore verify` (sans les deux `-f` depuis les sources).
+2. **Compte de secours et Microsoft 365** : vérifiez qu'au moins un compte marqué « secours » actif possède le rôle `informatique` (son rôle n'est plus écrasé par Microsoft 365). Un compte de secours déjà passé `rh` devra être délié de Microsoft 365 par un autre compte `informatique` avant de rétablir son rôle.
+3. **Jetons existants** : aucun nouveau droit sensible n'est accordé automatiquement (`materiel_correction`, `materiel_duplication`). En revanche, un jeton assistant déjà porteur de `vm_lecture` gagne la lecture seule tracée des machines virtuelles (sous délégation active d'un compte `informatique` à portée globale) ; révoquez-le et recréez-le sans `vm_lecture` si ce n'est pas souhaité. De même, un jeton global portant déjà `referentiels_lecture` et `parametrage_lecture` peut lire `GET /v1/referentiels/{type}/complet`, et un jeton portant `import_lecture` peut télécharger `GET /v1/import/modeles/{kind}`.
+4. **Images publiées (`db`)** : la ligne `image:` du service `db` de `docker-compose.yml` pointe vers une empreinte `postgres:19` plus récente (correctifs Debian). Reportez-la si votre fichier est personnalisé ; les données PostgreSQL sont relues sans conversion.
+5. **Événements sortants (webhooks)** : les nouveaux types `ticket.cree`, `ticket.statut_modifie` et `ticket.clos` sont facultatifs et inactifs tant qu'ils ne sont pas ajoutés à `KIKAN_WEBHOOK_EVENEMENTS`.
+
+### Pendant la mise à jour
+1. Arrêtez l'API de la 0.21.0 (`docker compose stop api`, sur chaque serveur s'il y en a plusieurs).
+2. Reprenez `docker-compose.yml` (empreinte `postgres:19` mise à jour).
+3. Mettez `KIKAN_VERSION=0.22.0` dans `.env`, puis `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull` et `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --no-build`. Depuis les sources : `git pull`, `docker compose up -d --build`, puis `docker compose --profile restore build restore`.
+4. Les migrations `0056` à `0060` s'appliquent seules au démarrage de l'API.
+
+### Après la mise à jour
+1. **Contrôlez** : `/api/health` affiche `0.22.0`, `docker compose exec api alembic current` affiche `0060`, `docker compose exec api python -m app.audit_chaine` répond `ok`.
+2. **File d'attente d'audit** : vérifiez dans l'écran *Journal d'audit* (panneau « Reçus ») ou via `GET /v1/audit/integrite` (champ `attente`) qu'aucune entrée n'est en perte ni modifiée en base.
+3. **Conservation du journal d'audit** : sur une **installation neuve**, la conservation passe à **12 mois** (migration `0057`), sans purge automatique. Une **installation existante** garde son réglage actuel (illimitée `0` si jamais réglée) ; pour passer à 12 mois, réglez-le dans la page *RGPD*.
+4. **Nouvelles veilles et sources** : la **Source EDR** et la veille **Fuites fournisseurs** sont **désactivées par défaut**. Activez-les au besoin dans *Administration > Paramétrage > Intégrations* et *Cybersécurité > Fuites fournisseurs*.
+
+### Revenir en 0.21.0
+Remettre `KIKAN_VERSION=0.21.0` **ne suffit pas** : redescendez d'abord les migrations avec la 0.22.0, puis restaurez la sauvegarde avec la 0.21.0.
+1. Attendez que la file `audit_attente` soit vide (`en_attente` à `0` dans le rapport d'intégrité) : le retour `0056` la supprime et perdrait les entrées non versées.
+2. Sauvegardez sous la 0.22.0 si vous voulez garder trace des données saisies depuis la mise à jour (elles seront perdues au retour).
+3. Encore en `KIKAN_VERSION=0.22.0` : `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml stop api web`, puis `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml run --rm --no-deps api alembic downgrade 0055`. Les tables `audit_attente` (`0056`), EDR (`0058`), fuites fournisseurs (`0059`) et actions de tickets de fuites (`0060`) sont supprimées ; le réglage `retention_audit_mois=12` (`0057`) n'est retiré que sur une base restée jamais utilisée.
+4. Reprenez les fichiers Compose de la 0.21.0, mettez `KIKAN_VERSION=0.21.0`, puis restaurez la sauvegarde faite avant la mise à jour (`scripts/restore.sh` ou `scripts/restore.ps1`).
+
+### Ajouté
+- **Espace Cybersécurité** (rôle `informatique`, menu repliable et palette `Ctrl K`) : deux pages **Vulnérabilités** (`/vulnerabilites`, avec compteur d'avis CERT-FR à valider et import déplacé depuis `Tickets`, redirection depuis `/tickets?vue=avis`) et **Correctifs** (`/correctifs`, liste des tickets de type correctif), plus un filtre rapide `Tous / Demandes et incidents / Correctifs` sur `Tickets` (#809).
+- **Fuites fournisseurs** (rôle `informatique`, **désactivée par défaut**, FR/EN) : suivi local d'une liste de fournisseurs contre le flux public FrenchBreaches sans jamais envoyer la liste à l'extérieur, propositions d'alertes à valider ou écarter avec mention « Revendication, non confirmée », suggestions d'inventaire, réglages de la veille (lecture 6 h, alerte 48 h, conservation 90 j après décision / 180 j sans décision, bandeau d'entrées manquées 7 j) et purge automatique même source désactivée. Création manuelle d'un ticket de sécurité (informatique seule) embarquant **5 actions à cocher** (contacter le fournisseur, vérifier nos données, renouveler les accès, prévenir du hameçonnage, saisir le DPO), conservées après purge de la proposition (migrations `0059` et `0060`, #857, #858, #859).
+- **Source d'inventaire et de vulnérabilités (EDR)** (rôle `informatique`, **désactivée par défaut**) :
+  - Socle tampon (`edr_sources`, `edr_machines`, `edr_machine_cves`, `edr_machine_logiciels`, migration `0058`), moteur de rapprochement (série, UUID, nom d'hôte, sans choix automatique en cas d'ambiguïté) et purge planifiée (`edr_purge`, 30 j par défaut, bornes 7 à 365 j, repli 365 j si illisible) (#819).
+  - Import CSV générique en deux temps (aperçu SHA-256 sans écriture puis validation par lots, mono-ligne ou multi-lignes, dates `JJ/MM/AAAA` jour d'abord, UTC sans fuseau, anti-inondation horaire, audit scellé en nombres seuls), suppression de source confirmée et routes `/v1` (`edr_lecture`, `edr_ecriture`, contrat `1.70.0`) (#820).
+  - Écran *Administration > Paramétrage > Intégrations > Source EDR* (accessible depuis la carte Correctifs) avec activation, alerte de fraîcheur, seuil « machine ancienne / hors couverture » (1 à 90 j), choix des types de matériel suivis (`types_materiel_suivis_ids` sur `GET/PUT /v1/edr/reglages`), confirmation explicite avant baisse de conservation ou suppression de source, et mention permanente « Aucune correspondance ne veut pas dire que la machine est à l'abri. » (#829, #833).
+  - Propositions EDR sur les fiches de ticket de correctif : chargement à la demande selon la portée d'entité, tri (CVE trouvée, produit présent, nom), pagination par 50, sélection par page et ajout en « à faire » des seules machines cochées, signalement des sources anciennes, résultats partiels, machines déjà sur le ticket, ambiguës ou hors inventaire (#833).
+- **Actions d'assistant sous carte de confirmation (`/v1`, `202` avant validation humaine)** :
+  - **Suivi de ticket** (contrat `1.72.0`, droit `tickets_suivi_ecriture` réservé aux assistants informatiques) : proposer un statut ou un commentaire public (4 000 caractères max, notes internes / commentaire au nom du salarié / tickets de sécurité refusés) (#743).
+  - **Appareils d'un correctif** (contrat `1.73.0`, droit `correctifs_appareils_ecriture` réservé aux assistants informatiques) : ajout (500 max par lot) ou mise à jour d'une ligne ; retrait, déploiement général, actualisation et avis restent interdits (#756).
+  - **Correction d'un besoin ouvert** (contrat `1.84.0`, `#758` ligne 6) : `PUT /v1/besoins/{besoin_id}` (`besoins_ecriture`, jeton outil refusé en `403`, mêmes règles de rôle et de statut que l'écran, anti-concurrence `409`) (#848).
+  - **Retrait d'échéance de renouvellement** (contrat `1.85.0`, `#758` ligne 5) : `POST /v1/assets/{id_externe}/report-echeance` avec `echeance: null` et `motif` obligatoire (200 caractères max, jamais au journal d'audit), carte « Plus de suivi de renouvellement » ; un report vers une date garde `200` (#849).
+  - **Duplication d'un matériel** (contrat `1.86.0`, `#758` ligne 1) : `POST /v1/materiel/{asset_id}/duplication?dry_run=true`, droit dédié `materiel_duplication` (jamais accordé aux jetons existants ni coché par défaut dans *Assistant parc*), 1 à 50 exemplaires en stock, `copier_notes=true` refusé en `403` (#850).
+  - **Correction de matériel et remise en stock** (contrat `1.87.0`, `#758` ligne 4) : `PATCH /v1/materiel/{asset_id}`, droit dédié `materiel_correction` (jamais accordé aux jetons existants ni coché par défaut dans *Assistant parc*), `rendu -> stock` uniquement (`reforme -> stock` et `notes` restent à l'écran), `PUT /v1/assets/{id_externe}` inchangé (#851).
+  - **Exemple de connecteur assistant** : `scripts/exemple_assistant.py` et son essai `tests/exemple_assistant_check.py` (refs #746).
+- **Durées, plafonds et réglages exposés à l'écran et par `/v1`** :
+  - **Page d'accueil** (`GET/PUT /v1/parametres/accueil`, contrat `1.76.0`) : durée des sortis récents (7 à 365 j, défaut 90).
+  - **Nombre maximal de pièces jointes par ticket** (contrat `1.79.0`) : `pj_max_par_ticket` (1 à 20, défaut 5), appliqué à tous les dépôts avec sérialisation des ajouts simultanés.
+  - **Veille CERT-FR** (contrat `1.68.0`) : intervalle (1 à 24 h, défaut 6), alerte d'absence de lecture (24 à 168 h, défaut 48), conservation des avis traités (30 à 365 j, défaut 90 ; baisse confirmée à l'écran, allongement seul par `/v1`).
+  - **Demandes de poste et purge planifiée d'audit** (contrat `1.70.0`) : conservation des demandes de poste (1 à 60 mois, défaut 12 ; en attente au moins 12 mois), plafond en attente par demandeur ou jeton (1 à 50, défaut 10), heure de la purge planifiée d'audit (`0-23` h locale, défaut 3 h, compatible DST `Europe/Paris`).
+  - **Prévisions, statistiques et renouvellements** (contrat `1.78.0`, *Paramétrage > Support et conformité > Prévisions et renouvellements*) : période max des prévisions (12 à 120 mois, défaut 60), fenêtre par défaut (1 à 60 mois, défaut 12), échéance max de renouvellement (12 à 120 mois, défaut 60), horizon par défaut/max (1 à 12 / 12 à 60 mois, défaut 3 / 24). `GET /v1/renouvellements` et la saisie d'échéance `/v1` suivent ces réglages.
+  - **Revue des accès et relances par e-mail** : 5 délais de revue dans *Paramétrage > Revue des acces* et `/v1/parametres/revue-acces` (préavis 1 à 90 j, rappel retraits 1 à 30 j, date limite 7 à 90 j, signalement d'allongement 30 à 180 j, anti-rafale alerte rapport altéré 1 à 24 h) et 3 cadences dans *Paramétrage > E-mails* et `/v1/emails/config` (renouvellements 1 à 180 j, départs/besoins/revue 1 à 30 j, alerte DPO 72 h de 1 à 12 h).
+  - **Connexion et annuaire** (*Paramétrage > Connexion et annuaire > Authentification*) : 5 durées réglables (`reset_mdp_min` 5 à 60 min, `portail_activation_heures` 24 à 168 h, `premiere_liaison_autorisation_jours` 1 à 30 j, `premiere_liaison_initiale_jours` 7 à 180 j, `sso_secret_alerte_jours` 7 à 90 j).
+  - **Jetons et assistant** (*Paramétrage > Jetons et assistant*) : confirmations (1 à 60 min, défaut 5), délégations (5 à 240 min, défaut 30), relecture (1 à 60 min, défaut 10), conservation technique expirée (1 à 168 h, défaut 24), durée max jeton (1 à 365 j, défaut 365), durée proposée (1 à 365 j, défaut 90).
+  - Les écritures `/v1` et écran de durées verrouillent les clés avant lecture (`409` en cas de création simultanée) et tracent avant/après.
+- **API `/v1` : référentiels complets, modèles d'import et métadonnées** :
+  - `GET /v1/referentiels/{type}/complet` (`services`, `types-materiel`, `categories-besoin`, `postes`, incluant désactivés, exige `referentiels_lecture`, `parametrage_lecture` et portée globale) et `GET /v1/import/modeles/{kind}?format=csv|xlsx` (`import_lecture`) (contrat `1.82.0`).
+  - Extension OpenAPI `x-kikan-droits-cumules` généralisée aux routes multi-droits (VM/EDR import et déploiement correctif) avec contrôle automatique dans `tests/openapi_v1_check.py` (contrat `1.83.0`).
+- **Machines virtuelles `/v1`** : lecture ouverte aux jetons assistant délégués `informatique` à portée globale (`vm_lecture`), et traçabilité ajoutée sur `/v1/vm`, `/v1/vm/sources` et `/v1/vm/reglages` (refus `503` si journal et file indisponibles).
+- **Événements sortants pour les tickets** (#747) : `ticket.cree`, `ticket.statut_modifie` et `ticket.clos` (inactifs tant qu'absents de `KIKAN_WEBHOOK_EVENEMENTS`), 5 champs fixes sans texte libre ni nom, excluant les tickets de sécurité, mails suspects, correctifs et anonymisés.
+- **Journal d'audit à l'écran** : libellés français courts des actions (code technique dessous) et bandeaux d'alerte dédiés dans le panneau « Reçus » pour les entrées en attente, perdues ou modifiées en base (FR/EN, dates UTC).
+- **Chaîne de livraison (CI)** : nomenclatures CycloneDX (SBOM) des quatre images (`kikan-api`, `kikan-web`, `kikan-converter`, `kikan-backup`) déposées en artefact `sbom-images` (non bloquant si Trivy indisponible), et essai automatique de montée puis retour arrière entre la dernière version publiée et la PR.
+
+### Sécurité
+- **File d'attente du journal d'audit** (contrat `1.64.0`, migration `0056`) : hors transaction métier, les entrées ne bloquent plus plus d'une seconde et attendent dans `audit_attente` avant d'être versées à leur date d'origine (y compris après redémarrage). Les échecs de connexion y passent aussi ; les pertes éventuelles sont comptées et signalées par `audit_perte`. `GET /audit/integrite` et `GET /v1/audit/integrite` exposent le bloc `attente` (nombres et dates seuls).
+- **Traçabilité scellée avec l'action (fail-closed `503`)** : comptes, jetons, liaisons Microsoft 365, assistants/délégations, créations (salarié, matériel, application, remise, signature), chartes, déconnexion, départs, suppressions, imports, GLPI, revues d'accès, accès, réglages, entités, sécurité des tickets, purges en base, suppression de pièce jointe, synchronisations du stockage (modèle S5 : intention avant dépôt, résultat en file après coup) et suppressions/restaurations en quarantaine ou GED. Plus aucune route `a_traiter` dans `backend/tests/test_routes_ecriture_tracees.py`.
+- **Traces de lectures `/v1` et écran renforcées** (contrats `1.65.0`, `1.66.0`, `1.67.0`) :
+  - Salariés (`/v1`), remises, besoins, demandes de postes, détail VM, tickets et pièces jointes : entrée tracée (avec `jeton=<id>` et IP) avant envoi, ou `503` avec `Retry-After` sans donnée.
+  - Lectures `/v1` déjà tracées : passage en fail-closed strict (`503` si ni journal ni file), sauf `GET /v1/audit/integrite` (rapport sans donnée personnelle rendu avec comptage de perte).
+  - Lectures écran : `GET /tickets/{id}/securite` et aperçus GLPI (`POST /glpi/import/apercu`, `POST /glpi/export/apercu`) passés en `audit_lecture` strict (`503` sans donnée).
+  - Lectures `/v1` d'état/réglages des connecteurs (`_lecture_connecteur`) : attente bornée avec comptage de perte admise.
+  - Contrôle CI vérifiant qu'aucune nouvelle lecture `/v1` n'est oubliée.
+- **Compte de secours et Microsoft 365** : un compte marqué « secours » n'est plus modifié par le rôle annoncé par Microsoft (connexion refusée et tracée si divergence) ; verrouillage du compte avant lecture pendant le retour OAuth ; changement de rôle d'un compte de secours lié refusé tant qu'il n'est pas délié.
+- **Images de base mises à jour** : `python:3.12-slim` et `postgres:19` actualisées (alertes Trivy élevées/critiques avec correctif ramenées de 11 à 0 sur `api`, `converter` et `kikan-assistant/banc`, et de 14 à 0 sur les paquets Debian de `backup`). Restent 29 élevées et 1 critique sur `gosu` (non exécuté par la sauvegarde/restauration).
+- **Gitleaks** : déclaration motivée dans `.gitleaksignore` de 7 empreintes historiques de données d'essai (`generic-api-key`).
+
+### Corrigé
+- **Avis CERT-FR et copies illisibles** : limite portée de 200 à 2 000 CVE par avis, listes repliées aux 50 premières avec bouton « tout afficher », avertissement si tronquée ou ancienne copie, actualisation préservant les saisies. Les copies JSON illisibles ou champs `cves`/`produits` mal formés ne provoquent plus d'erreur `500` dans les propositions EDR (#841).
+- **Durées de conservation (RGPD, CERT-FR, EDR)** : confirmation explicite avant toute baisse réellement appliquée (y compris activation de la purge planifiée d'audit ou modification concurrente par un autre administrateur), sans écraser les autres réglages.
+- **Champs et réglages illisibles** : lecture numérique partagée évitant les erreurs `500` (`²`, texte, vide, négatif, valeur géante) ; repli vers la conservation la plus longue pour les durées de rétention et vers le défaut pour les autres réglages ; entité GLPI illisible traitée comme non réglée.
+- **Purges RGPD et revues des accès** : plus d'erreur `409`/`500` lors d'exécutions simultanées, suppression des lignes de revue (matricule compris) lors de la suppression d'un salarié, et nettoyage des lignes orphelines dans la purge RGPD (comptées dans l'aperçu et la trace).
+- **Création d'un compte portail et concurrence** : fiche verrouillée et relue (départ simultané -> `409`, fiche supprimée -> `404` au lieu de `500`, e-mail à jour).
+- **Confirmations, liens et imports** : filtrage renforcé des caractères invisibles ou trompeurs (et affichage visible par code Unicode sur les cartes déjà enregistrées) ; conservation des saisies de formulaires après un `503` (jamais le secret d'un jeton créé) ; `Paramétrage > Support > Tickets et PDF` bloqué tant que non chargé sans écrasement de saisie.
+- **Dépôt de charte et revues** : perte de connexion après enregistrement en base ne supprimant plus les fichiers actifs (nettoyage différé 24 h si orphelins) ; double confirmation simultanée de retraits de revue non comptée deux fois.
+- **Dates et affichage** : dates de version de charte et de dernier report d'échéance alignées sur `KIKAN_TIMEZONE` ; affichage de l'échéance des tickets de correctif résolus/fermés (`Délai tenu` / retard figé, masqué si annulé) ; reprise de session plus fiable (seul un `401` déconnecte).
+- **Accessibilité (navigation clavier)** : reprise de focus sur le titre des listes (Salariés, Matériel, Entités, Renouvellements via `useRepriseFocusListe`) et sur « Permise jusqu'au ... » lors de l'autorisation de première connexion ; inventaire axe-core étendu aux 17 sections de Paramétrage (182 entrées, 364 audits calculés).
+- **Autres correctifs** : import GLPI validé par carte tracé avant import ; deux suppressions simultanées du même matériel ou application ne laissant qu'une trace.
+
+### Modifié
+- **Journal d'audit (installation neuve)** : conservation par défaut à **12 mois** au lieu d'illimitée (migration `0057`), sans changement pour les installations existantes et sans purge automatique.
+- **Couverture `/v1`** : 21 actions marquées `decision-ecran` (refs #751 à #755) ; plus d'entrée `a_couvrir`.
+- **Nettoyage** : retrait des fonctions inutilisées `avisDisponible` et `vueTickets` (`frontend/src/avisVeille.js`) et des libellés `tickets.vues.*`.
+- **Tests (aucun code applicatif)** : `test_routes_ecriture_tracees.py`, correction de tests sensibles à minuit (Paris), stabilité de `echecs_connexion_check`, vidage de la file dans `propositions_ia_check`, suppression d'une course dans `test_siem_mtls.py`.
+
+### Données personnelles
+| Donnée nouvelle | Finalité | Qui la voit | Conservation et effacement |
+|---|---|---|---|
+| File d'attente `audit_attente` | Éviter de perdre une trace | Administrateurs de base ; API/écran : nombres et dates seuls | Jusqu'au versement (max durée du journal) |
+| `jeton=<id>` et IP dans les traces `/v1` | Imputer les lectures et écritures | `informatique` (`GET /v1/audit` sans IP ni détail) | Durée du journal d'audit |
+| Fuites fournisseurs : nom/alias (personne morale), titre public, lien, date, compte décideur | Veille sécurité fournisseurs | `informatique` (`404` sinon) | 90 j après décision / 180 j sans décision (réglables) ; suppression manuelle immédiate |
+| Actions à cocher d'un ticket de fuite (5 cases, date, compte) | Suivi opérationnel | `informatique` (`404` sinon) | Durée du ticket (`ON DELETE CASCADE`), anonymisation RGPD du ticket |
+| Tables tampons EDR (`id_edr`, nom d'hôte, série, UUID, OS, CVE, logiciels ; ni IP ni MAC ni utilisateur) | Rapprochement parc / avis CERT-FR | `informatique` | 30 j après disparition (7 à 365 j réglables), purge auto et suppression par source |
+| Cartes d'assistant (`tickets_suivi_ecriture`, `correctifs_appareils_ecriture`, `besoins_ecriture`, retrait d'échéance, duplication, correction matériel) | Relecture humaine avant écriture | Compte délégant seul (`404` sinon) | 5 min max (effacement au clic/refus/expiration), ligne technique 24 h |
+| Motif de retrait d'échéance (`EcheanceReport`, 200 car. max, peut contenir une donnée saisie) | Documenter le retrait du suivi | `informatique` (jamais au journal d'audit) | Avec la fiche matériel ; supprimé si matériel jamais remis effacé |
+
+### Vérifié et non vérifié
+- **Vérifié (en local, sans Docker)** : assemblage de 82 fragments (`python scripts/assembler_changelog.py`), `python scripts/assembler_changelog.py --exiger-vide` (0 fragment restant), contrôles documentaires et hygiène (absence de tirets longs, absence de nom réel d'employeur/organisation), diff limité aux fichiers de version/changelog, inventaire des migrations `0056` à `0060` et du contrat `/v1` (`1.63.0` à `1.87.0`).
+- **Non vérifié** : pile Docker, suite de tests complète (`run_all.sh`), montée de la 0.21.0 vers la 0.22.0 et retour arrière vers la 0.21.0 (non exécutés dans cette préparation locale sans Docker), images publiées, vrais Microsoft 365 / Active Directory / SMTP / flux FrenchBreaches / imports EDR.
+
 ## [0.21.0] - 2026-12-24
 
 Grosse version mineure : inventaire des machines virtuelles, suivi des correctifs de sécurité avec la veille CERT-FR, nouvelles règles de connexion par l'annuaire et de « Mot de passe oublié », journal d'audit et export SIEM renforcés. **La mise à jour demande des actions avant et après.** Contrat OpenAPI `/v1` : de 1.46.1 à 1.63.0. Migrations de la base : `0047` à `0055`.
