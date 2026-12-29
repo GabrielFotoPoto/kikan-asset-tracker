@@ -32,7 +32,7 @@ import time
 import urllib.error
 import urllib.request
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.exc import OperationalError
 from sqlmodel import Session, col, select
 
@@ -79,6 +79,19 @@ def chrono(appel):
 def entrees(action):
     with Session(engine) as s:
         return list(s.exec(select(AuditLog).where(col(AuditLog.action) == action).order_by(col(AuditLog.id))).all())
+
+
+def id_max_journal():
+    # Les identifiants d'audit_attente sont reutilises apres un downgrade/upgrade : borner au passage courant.
+    with Session(engine) as s:
+        return s.exec(select(func.max(AuditLog.id))).one() or 0
+
+
+def entrees_depuis(action, id_min):
+    with Session(engine) as s:
+        return list(s.exec(select(AuditLog).where(
+            col(AuditLog.action) == action, col(AuditLog.id) > id_min
+        ).order_by(col(AuditLog.id))).all())
 
 
 def tenir_le_journal():
@@ -155,6 +168,7 @@ try:
     # 2. Plusieurs verseurs en meme temps (comme plusieurs instances), et une entree modifiee en base
     from app import audit, audit_attente
     action, fausse = f"zz_concurrence_{suffixe}", f"zz_alteree_{suffixe}"
+    alterees_avant_id = id_max_journal()
     verrou = tenir_le_journal()
     try:
         with ThreadPoolExecutor(max_workers=3) as pool:
@@ -180,12 +194,12 @@ try:
     show("4 verseurs : 200 entrees, aucune perdue ni doublee", sorted(cibles, key=int) == [str(i) for i in range(200)], len(cibles))
     show("entree modifiee en base : pas signee au journal", not entrees(fausse))
     show("entree modifiee en base : signalee et comptee",
-         bool(entrees("audit_attente_alteree")) and etat(ADM)["attente"]["alterees"] >= 1)
+         bool(entrees_depuis("audit_attente_alteree", alterees_avant_id)) and etat(ADM)["attente"]["alterees"] >= 1)
     show("chaine ok", etat(ADM).get("statut") == "ok")
 
     # 3. Date illisible (an 20000) : seule en file d'abord, puis suivie de deux lignes lisibles
     dates = f"zz_dates_{suffixe}"
-    alterees_avant = len(entrees("audit_attente_alteree"))
+    alterees_avant_id = id_max_journal()
     attendre_file_vide(ADM)
     verrou = tenir_le_journal()
     try:
@@ -201,27 +215,30 @@ try:
     attendre_file_vide(ADM)
     versees = sorted(e.target for e in entrees(dates))
     show("date illisible : les 2 autres lignes versees", versees == ["0", "2"], versees)
-    show("date illisible : ligne ecartee et mentionnee", len(entrees("audit_attente_alteree")) - alterees_avant == 1)
+    show("date illisible : ligne ecartee et mentionnee",
+         len(entrees_depuis("audit_attente_alteree", alterees_avant_id)) == 1)
     statut, _ = j("GET", "/audit/integrite", token=ADM)
     show("date illisible ecartee : /audit/integrite repond 200 et chaine ok", statut == 200 and etat(ADM).get("statut") == "ok", statut)
 
     # 3 ter. Beaucoup de dates illisibles : ecartees par lots, le verrou de la chaine est rendu entre deux
     lots = f"zz_lots_{suffixe}"
+    avant_lots_id = id_max_journal()
     with engine.begin() as c:
         c.execute(text("INSERT INTO audit_attente (ts, actor, action, signature, alteree) "
                        "SELECT '20000-01-01', 'zz_essai', :a, repeat('0', 64), false FROM generate_series(1, 120)"), {"a": lots})
     attendre_file_vide(ADM)
     with engine.connect() as c:
         par_transaction = c.execute(text(
-            "SELECT count(*) FROM audit_log WHERE action = 'audit_attente_alteree' AND target IN "
-            "(SELECT 'audit_attente/' || id FROM audit_attente WHERE action = :a) GROUP BY xmin::text"), {"a": lots}).scalars().all()
+            "SELECT count(*) FROM audit_log WHERE action = 'audit_attente_alteree' AND id > :avant AND target IN "
+            "(SELECT 'audit_attente/' || id FROM audit_attente WHERE action = :a) GROUP BY xmin::text"),
+            {"a": lots, "avant": avant_lots_id}).scalars().all()
     show("120 dates illisibles : toutes ecartees, 50 au plus par lot",
          sum(par_transaction) == 120 and max(par_transaction, default=0) <= 50, par_transaction)
 
     # 3 bis. Ligne recopiee avant son versement, puis reinseree apres
     rejeu = f"zz_rejeu_{suffixe}"
     colonnes = "ts, actor, action, target, status, ip, detail, confirme_par, signature, alteree"
-    mentions_avant = len(entrees("audit_attente_deja_au_journal"))
+    mentions_avant_id = id_max_journal()
     verrou = tenir_le_journal()
     try:
         audit.audit("zz_essai", rejeu)
@@ -237,7 +254,7 @@ try:
     attendre_file_vide(ADM)
     show("ligne reinseree apres versement : une seule trace", len(entrees(rejeu)) == 1, len(entrees(rejeu)))
     show("lignes ecartees mentionnees comme deja au journal",
-         len(entrees("audit_attente_deja_au_journal")) - mentions_avant == 2)
+         len(entrees_depuis("audit_attente_deja_au_journal", mentions_avant_id)) == 2)
 
     # 4. Droits : l'etat de la file suit le rapport d'integrite
     for role in ("rh", "lecture"):
