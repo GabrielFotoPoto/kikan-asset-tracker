@@ -79,6 +79,22 @@ def _texte_strict(valeur, *, nom_champ: str, limite: int, verifier_controle: boo
     return propre
 
 
+def _premier_texte_strict(
+    *valeurs, nom_champ: str, limite: int, verifier_controle: bool = False
+) -> str:
+    """Retourne la premiere valeur non vide apres nettoyage strict (evite qu'une chaine vide bloque le repli)."""
+    for valeur in valeurs:
+        propre = _texte_strict(
+            valeur,
+            nom_champ=nom_champ,
+            limite=limite,
+            verifier_controle=verifier_controle,
+        )
+        if propre:
+            return propre
+    return ""
+
+
 def _texte_borne(valeur, limite: int) -> str:
     if not isinstance(valeur, str):
         return ""
@@ -109,6 +125,8 @@ def _parser_horodatage(valeur, limite_futur: datetime) -> datetime | None:
             raise edr_sync.StructureInattendueEdrError(
                 "Date derniere_vue_le illisible dans la réponse API EDR."
             ) from exc
+    if dt == datetime(1, 1, 1):
+        return None
     if dt > limite_futur:
         raise edr_sync.StructureInattendueEdrError("Date derniere_vue_le dans le futur dans la réponse API EDR.")
     return dt
@@ -348,20 +366,16 @@ class ConnecteurOAuthCurseur:
         for item in brut_machines:
             agent = item.get("agent") if isinstance(item.get("agent"), dict) else {}
             machine = item.get("machine") if isinstance(item.get("machine"), dict) else {}
-            brut_id = agent.get("machine_id") if agent.get("machine_id") is not None else machine.get("id")
-            brut_nom = (
-                agent.get("fully_qualified_host_name")
-                if agent.get("fully_qualified_host_name") is not None
-                else agent.get("host_name")
-            )
-            id_edr = _texte_strict(
-                brut_id,
+            id_edr = _premier_texte_strict(
+                agent.get("machine_id"),
+                machine.get("id"),
                 nom_champ="id_edr",
                 limite=edr_import.MAX_LONGUEUR_ID_EDR,
                 verifier_controle=True,
             )
-            nom_hote = _texte_strict(
-                brut_nom,
+            nom_hote = _premier_texte_strict(
+                agent.get("fully_qualified_host_name"),
+                agent.get("host_name"),
                 nom_champ="nom_hote",
                 limite=edr_import.MAX_LONGUEUR_NOM_HOTE,
                 verifier_controle=True,
@@ -377,12 +391,9 @@ class ConnecteurOAuthCurseur:
                 agent.get("serial_number") if isinstance(agent.get("serial_number"), str) else None
             )
             serie = serie_norm[:120] if serie_norm else None
-            brut_date = (
-                machine.get("last_day_seen")
-                if machine.get("last_day_seen") not in (None, "")
-                else agent.get("at")
-            )
-            vue_le = _parser_horodatage(brut_date, limite_futur)
+            vue_le = _parser_horodatage(machine.get("last_day_seen"), limite_futur)
+            if vue_le is None:
+                vue_le = _parser_horodatage(agent.get("at"), limite_futur)
             cle = id_edr.casefold()
             existant = machines_par_id.get(cle)
             if existant is None:
@@ -405,7 +416,11 @@ class ConnecteurOAuthCurseur:
                     )
                 existant["numero_serie"] = _fusionner_champ_api(existant["numero_serie"], serie)
                 existant["os_nom"] = _fusionner_champ_api(existant["os_nom"], os_nom)
-                existant["derniere_vue_le"] = _fusionner_champ_api(existant["derniere_vue_le"], vue_le)
+                # Une machine peut communiquer entre deux pages : on conserve la date la plus recente.
+                if vue_le is not None and (
+                    existant["derniere_vue_le"] is None or vue_le > existant["derniere_vue_le"]
+                ):
+                    existant["derniere_vue_le"] = vue_le
 
         sans_date = sum(1 for m in machines_par_id.values() if m["derniere_vue_le"] is None)
 
@@ -445,9 +460,9 @@ class ConnecteurOAuthCurseur:
                     cible["cves_vues"].add(norm)
                     cible["cves"].append(norm)
                     cves_total += 1
-            if cves_machine_inconnue > 0 and cves_total == 0:
+            if brut_cves and cves_total == 0:
                 raise edr_sync.StructureInattendueEdrError(
-                    "Aucune CVE renvoyée par l'API EDR ne se rattache à une machine connue."
+                    "Aucune CVE valide ou rattachée à une machine connue dans la réponse API EDR."
                 )
 
         logiciels_total = 0
@@ -486,9 +501,9 @@ class ConnecteurOAuthCurseur:
                     cible["logiciels_vus"].add(cle_l)
                     cible["logiciels"].append(edr_import.LogicielLu(produit=produit, version=version, editeur=editeur))
                     logiciels_total += 1
-            if logiciels_machine_inconnue > 0 and logiciels_total == 0:
+            if brut_log and logiciels_total == 0:
                 raise edr_sync.StructureInattendueEdrError(
-                    "Aucun logiciel renvoyé par l'API EDR ne se rattache à une machine connue."
+                    "Aucun logiciel valide ou rattaché à une machine connue dans la réponse API EDR."
                 )
 
         machines = [

@@ -817,14 +817,24 @@ def _construire_reponse(
     }
 
 
-def detail_trace(compte: dict) -> str:
+def detail_trace(
+    compte: dict,
+    *,
+    cves_machine_inconnue: Optional[int] = None,
+    logiciels_machine_inconnue: Optional[int] = None,
+) -> str:
     """Trace d'audit minimale : des nombres uniquement, aucun nom de machine, CVE ou fichier."""
-    return (
+    trace = (
         f"lues : {compte['lues']} ; nouvelles : {compte['nouvelles']} ; "
         f"mises_a_jour : {compte['mises_a_jour']} ; disparues : {compte['disparues']} ; "
         f"reapparues : {compte['reapparues']} ; cves : {compte['cves']} ; "
         f"cves_ignorees : {compte['cves_ignorees']} ; logiciels : {compte['logiciels']}"
     )
+    if cves_machine_inconnue is not None:
+        trace += f" ; cves_machine_inconnue : {cves_machine_inconnue}"
+    if logiciels_machine_inconnue is not None:
+        trace += f" ; logiciels_machine_inconnue : {logiciels_machine_inconnue}"
+    return trace
 
 
 def apercu(
@@ -1104,6 +1114,8 @@ def enregistrer_cliche_api(
     acteur: str,
     action_audit: str = "edr_api_sync",
     ip: Optional[str] = None,
+    cves_machine_inconnue: int = 0,
+    logiciels_machine_inconnue: int = 0,
 ) -> tuple[str, dict, Optional[dict]]:
     """Ecrit atomiquement un cliche EDR issu de l'API dans la source unique en mode 'api'.
 
@@ -1221,6 +1233,10 @@ def enregistrer_cliche_api(
         action_audit,
         target=f"edr_sources/{source.id}",
         ip=ip,
-        detail=detail_trace(compte),
+        detail=detail_trace(
+            compte,
+            cves_machine_inconnue=cves_machine_inconnue,
+            logiciels_machine_inconnue=logiciels_machine_inconnue,
+        ),
     )
     return "ok", compte, None

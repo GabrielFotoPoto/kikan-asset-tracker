@@ -201,6 +201,8 @@ class EtatApiEdrOut(BaseModel):
     etat_logiciels: Literal["lue", "non_lue"] = "non_lue"
     alerte_reduction: Optional[edr_import.AlerteReductionEdrOut] = None
     compte: Optional[edr_import.CompteImportEdrOut] = None
+    cves_machine_inconnue: Optional[int] = None
+    logiciels_machine_inconnue: Optional[int] = None
 
 
 class LancementSynchroEdrOut(BaseModel):
@@ -431,6 +433,10 @@ class ClientHttpEdr:
             ) from None
         except (TimeoutError, socket.timeout):
             raise DelaiEdrError(f"Délai dépassé lors de l'appel API EDR ({partie}).") from None
+        except ValueError:
+            raise ReponseInvalideEdrError(
+                f"En-tête ou requête API EDR invalide ({partie})."
+            ) from None
         except (ssl.SSLError, http.client.HTTPException, OSError):
             raise ReseauEdrError(f"Erreur réseau ou TLS lors de l'appel API EDR ({partie}).") from None
         finally:
@@ -532,6 +538,8 @@ def lire_etat_api(session: Session) -> dict:
         "etat_logiciels": etat_log,
         "alerte_reduction": brut.get("alerte_reduction"),
         "compte": brut.get("compte"),
+        "cves_machine_inconnue": brut.get("cves_machine_inconnue"),
+        "logiciels_machine_inconnue": brut.get("logiciels_machine_inconnue"),
     }
 
 
@@ -731,6 +739,8 @@ def _enregistrer_resultat_sync(
             acteur=acteur,
             action_audit=action_audit,
             ip=ip,
+            cves_machine_inconnue=collecte.cves_machine_inconnue,
+            logiciels_machine_inconnue=collecte.logiciels_machine_inconnue,
         )
         if statut_ecrit == "a_confirmer":
             prochain = maintenant + timedelta(hours=freq_h)
@@ -742,6 +752,8 @@ def _enregistrer_resultat_sync(
                 "prochain_essai_le": _iso_utc(prochain),
                 "alerte_reduction": alerte,
                 "compte": compte,
+                "cves_machine_inconnue": collecte.cves_machine_inconnue,
+                "logiciels_machine_inconnue": collecte.logiciels_machine_inconnue,
             }
             _ecrire_etat_brut(session, nouvel_etat)
             audit_scelle(
@@ -751,7 +763,11 @@ def _enregistrer_resultat_sync(
                 target="edr/api",
                 status=409,
                 ip=ip,
-                detail=edr_import.detail_trace(compte),
+                detail=edr_import.detail_trace(
+                    compte,
+                    cves_machine_inconnue=collecte.cves_machine_inconnue,
+                    logiciels_machine_inconnue=collecte.logiciels_machine_inconnue,
+                ),
             )
             session.commit()
             return {
@@ -762,6 +778,8 @@ def _enregistrer_resultat_sync(
                 "etat_logiciels": precedent.get("etat_logiciels", "non_lue"),
                 "alerte_reduction": alerte,
                 "compte": compte,
+                "cves_machine_inconnue": collecte.cves_machine_inconnue,
+                "logiciels_machine_inconnue": collecte.logiciels_machine_inconnue,
             }
 
         prochain = maintenant + timedelta(hours=freq_h)
@@ -775,6 +793,8 @@ def _enregistrer_resultat_sync(
             "etat_logiciels": collecte.etat_logiciels,
             "alerte_reduction": None,
             "compte": compte,
+            "cves_machine_inconnue": collecte.cves_machine_inconnue,
+            "logiciels_machine_inconnue": collecte.logiciels_machine_inconnue,
         }
         _ecrire_etat_brut(session, nouvel_etat)
         session.commit()
@@ -786,6 +806,8 @@ def _enregistrer_resultat_sync(
             "etat_logiciels": collecte.etat_logiciels,
             "alerte_reduction": None,
             "compte": compte,
+            "cves_machine_inconnue": collecte.cves_machine_inconnue,
+            "logiciels_machine_inconnue": collecte.logiciels_machine_inconnue,
         }
     except Exception:
         session.rollback()
@@ -804,6 +826,8 @@ def _executer_cycle_sans_session_ouverte(
     """Zero session SQL ouverte pendant les appels reseau : lecture courte -> reseau -> ecriture courte."""
     with Session(engine) as session:
         reglages = edr_socle.lire_reglages(session)
+    if not reglages["actif"] or reglages["mode"] != "api":
+        return {"statut": "ignore", "dernier_motif": None}
 
     collecte = None
     erreur: ErreurEdrApi | None = None
