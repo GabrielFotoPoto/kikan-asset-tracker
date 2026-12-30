@@ -20,12 +20,14 @@ Ce module est le seul a connaitre les 4 chemins de protocole en lecture seule et
 compte : tout le moteur reseau, les garde-fous SSRF, les verrous et l'ecriture atomique sont
 portes par edr_sync.py et edr_import.py.
 """
+import base64
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import urllib.parse
 
 from . import edr_import, edr_moteur
+from .models import utcnow
 
 CHEMIN_TOKEN = "/oauth2/token"
 CHEMIN_ENDPOINTS = "/nebula/v1/endpoints"
@@ -55,6 +57,26 @@ class CollecteEdrApi:
     sans_date: int
     etat_cves: str       # "lue" | "non_lue"
     etat_logiciels: str  # "lue" | "non_lue"
+    cves_machine_inconnue: int = 0
+    logiciels_machine_inconnue: int = 0
+
+
+def _texte_strict(valeur, *, nom_champ: str, limite: int, verifier_controle: bool = False) -> str:
+    """Valide une chaine API selon les regles du CSV : pas de troncature silencieuse, controle/NUL refuses."""
+    from . import edr_sync
+
+    if valeur is None:
+        return ""
+    if not isinstance(valeur, str):
+        raise edr_sync.StructureInattendueEdrError(f"Champ {nom_champ} invalide dans la réponse API EDR.")
+    if verifier_controle and edr_import._CARACTERE_CONTROLE.search(valeur):
+        raise edr_sync.StructureInattendueEdrError(
+            f"Caractère de contrôle interdit dans {nom_champ} de la réponse API EDR."
+        )
+    propre = " ".join(valeur.split()).strip()
+    if len(propre) > limite:
+        raise edr_sync.StructureInattendueEdrError(f"Champ {nom_champ} trop long dans la réponse API EDR.")
+    return propre
 
 
 def _texte_borne(valeur, limite: int) -> str:
@@ -64,57 +86,90 @@ def _texte_borne(valeur, limite: int) -> str:
     return propre[:limite]
 
 
-def _parser_horodatage(valeur) -> datetime | None:
-    if not isinstance(valeur, str) or not valeur.strip():
+def _parser_horodatage(valeur, limite_futur: datetime) -> datetime | None:
+    """Parse une date ISO ; une valeur presente mais illisible ou future est une erreur (comme le CSV)."""
+    from . import edr_sync
+
+    if valeur is None:
         return None
+    if not isinstance(valeur, str):
+        raise edr_sync.StructureInattendueEdrError("Date derniere_vue_le illisible dans la réponse API EDR.")
     brut = valeur.strip()
+    if not brut:
+        return None
     iso = brut[:-1] + "+00:00" if brut.endswith(("Z", "z")) else brut
     try:
         dt = datetime.fromisoformat(iso)
-    except ValueError:
-        return None
+    except ValueError as exc:
+        raise edr_sync.StructureInattendueEdrError("Date derniere_vue_le illisible dans la réponse API EDR.") from exc
     if dt.tzinfo is not None:
         try:
             dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
-        except (OverflowError, ValueError):
-            return None
+        except (OverflowError, ValueError) as exc:
+            raise edr_sync.StructureInattendueEdrError(
+                "Date derniere_vue_le illisible dans la réponse API EDR."
+            ) from exc
+    if dt > limite_futur:
+        raise edr_sync.StructureInattendueEdrError("Date derniere_vue_le dans le futur dans la réponse API EDR.")
     return dt
 
 
-def _extraire_curseur(payload: dict) -> str | None:
-    """Extrait un curseur opaque ; refuse toute URL ou lien pointant vers un hote."""
+def _fusionner_champ_api(actuel, nouveau):
     from . import edr_sync
 
-    for cle in ("next_cursor", "next"):
-        if cle not in payload or payload[cle] is None:
-            continue
-        brut = payload[cle]
-        if not isinstance(brut, str):
-            raise edr_sync.StructureInattendueEdrError("Curseur de pagination invalide")
-        val = brut.strip()
-        if not val:
-            return None
-        bas = val.lower()
-        if "://" in bas or bas.startswith("//") or "/" in val:
-            raise edr_sync.CurseurInvalideEdrError("Curseur de pagination contenant une adresse refuse")
-        if len(val) > 4096:
-            raise edr_sync.CurseurInvalideEdrError("Curseur de pagination trop long")
-        return val
-    return None
+    if nouveau is None:
+        return actuel
+    if actuel is None:
+        return nouveau
+    if actuel != nouveau:
+        raise edr_sync.StructureInattendueEdrError(
+            "Champs machine incohérents pour un même identifiant dans la réponse API EDR."
+        )
+    return actuel
 
 
-def _extraire_liste(payload: dict, cles: tuple[str, ...], partie: str) -> list:
+def _extraire_curseur(payload: dict) -> str | None:
+    """Extrait le curseur opaque next_cursor ; refuse toute URL ou lien pointant vers un hote."""
+    from . import edr_sync
+
+    if "next_cursor" not in payload or payload["next_cursor"] is None:
+        return None
+    brut = payload["next_cursor"]
+    if not isinstance(brut, str):
+        raise edr_sync.StructureInattendueEdrError("Curseur de pagination invalide")
+    val = brut.strip()
+    if not val:
+        return None
+    bas = val.lower()
+    if "://" in bas or bas.startswith("//"):
+        raise edr_sync.CurseurInvalideEdrError("Curseur de pagination contenant une adresse refuse")
+    if len(val) > 4096:
+        raise edr_sync.CurseurInvalideEdrError("Curseur de pagination trop long")
+    return val
+
+
+def _extraire_liste(payload: dict, cle: str, partie: str) -> list:
     from . import edr_sync
 
     if not isinstance(payload, dict):
         raise edr_sync.StructureInattendueEdrError(f"Structure inattendue pour la partie {partie}")
-    for cle in cles:
-        if cle in payload:
-            val = payload[cle]
-            if not isinstance(val, list):
-                raise edr_sync.StructureInattendueEdrError(f"Liste invalide pour la partie {partie}")
-            return val
-    raise edr_sync.StructureInattendueEdrError(f"Donnees manquantes pour la partie {partie}")
+    if cle not in payload:
+        raise edr_sync.StructureInattendueEdrError(f"Donnees manquantes pour la partie {partie}")
+    val = payload[cle]
+    if not isinstance(val, list):
+        raise edr_sync.StructureInattendueEdrError(f"Liste invalide pour la partie {partie}")
+    return val
+
+
+def _extraire_total_count(payload: dict, partie: str) -> int | None:
+    from . import edr_sync
+
+    if "total_count" not in payload or payload["total_count"] is None:
+        return None
+    val = payload["total_count"]
+    if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+        raise edr_sync.StructureInattendueEdrError(f"Compteur total_count invalide pour la partie {partie}")
+    return val
 
 
 class ConnecteurOAuthCurseur:
@@ -125,16 +180,18 @@ class ConnecteurOAuthCurseur:
     def _obtenir_jeton(self, client, client_id: str, client_secret: str) -> str:
         from . import edr_sync
 
+        auth_basic = base64.b64encode(f"{client_id}:{client_secret}".encode("utf-8")).decode("ascii")
         corps = urllib.parse.urlencode({
             "grant_type": "client_credentials",
-            "client_id": client_id,
-            "client_secret": client_secret,
             "scope": "read",
         }).encode("utf-8")
         statut, donnees = client.requete(
             "POST",
             CHEMIN_TOKEN,
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
+            headers={
+                "Authorization": f"Basic {auth_basic}",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
             body=corps,
             partie="authentification",
         )
@@ -160,18 +217,22 @@ class ConnecteurOAuthCurseur:
         *,
         entetes: dict[str, str],
         page_size: int,
-        cles_liste: tuple[str, ...],
+        cle_liste: str,
         partie: str,
         max_elements: int,
+        filtres: dict | None = None,
     ) -> list[dict]:
         from . import edr_sync
 
         resultats: list[dict] = []
         curseurs_vus: set[str] = set()
         curseur: str | None = None
+        total_attendu: int | None = None
 
         for num_page in range(1, MAX_PAGES_PAR_CHEMIN + 1):
             corps_dict: dict = {"page_size": page_size}
+            if filtres:
+                corps_dict.update(filtres)
             if curseur is not None:
                 corps_dict["next_cursor"] = curseur
             statut, donnees = client.requete(
@@ -184,7 +245,10 @@ class ConnecteurOAuthCurseur:
             if statut != 200:
                 raise edr_sync.erreur_http_partie(statut, partie)
             payload = edr_sync.decoder_json_objet(donnees, partie)
-            items = _extraire_liste(payload, cles_liste, partie)
+            items = _extraire_liste(payload, cle_liste, partie)
+            total_page = _extraire_total_count(payload, partie)
+            if total_page is not None:
+                total_attendu = total_page
             for item in items:
                 if not isinstance(item, dict):
                     raise edr_sync.StructureInattendueEdrError(f"Element invalide pour la partie {partie}")
@@ -194,6 +258,10 @@ class ConnecteurOAuthCurseur:
 
             suivant = _extraire_curseur(payload)
             if not suivant:
+                if total_attendu is not None and len(resultats) < total_attendu:
+                    raise edr_sync.StructureInattendueEdrError(
+                        f"Lecture incomplète pour la partie {partie} ({len(resultats)} reçus sur {total_attendu} annoncés)."
+                    )
                 return resultats
             if suivant in curseurs_vus or suivant == curseur:
                 raise edr_sync.CurseurDejaVuEdrError(f"Curseur deja vu pour la partie {partie}")
@@ -220,26 +288,26 @@ class ConnecteurOAuthCurseur:
         jeton = self._obtenir_jeton(client, client_id, client_secret)
         entetes = self._entetes_api(jeton, account_id)
 
-        tests: list[tuple[str, tuple[str, ...], str]] = [
-            (CHEMIN_ENDPOINTS, ("endpoints", "items", "data"), "machines"),
+        tests: list[tuple[str, str, str, dict]] = [
+            (CHEMIN_ENDPOINTS, "endpoints", "machines", {"page_size": 1, "is_deleted": False}),
         ]
         if lire_cves:
-            tests.append((CHEMIN_CVES, ("cves", "items", "data"), "CVE"))
+            tests.append((CHEMIN_CVES, "results", "CVE", {"page_size": 1}))
         if lire_logiciels:
-            tests.append((CHEMIN_LOGICIELS, ("software", "logiciels", "items", "data"), "logiciels"))
+            tests.append((CHEMIN_LOGICIELS, "assets", "logiciels", {"page_size": 1}))
 
-        for chemin, cles, partie in tests:
+        for chemin, cle, partie, corps_dict in tests:
             statut, donnees = client.requete(
                 "POST",
                 chemin,
                 headers=entetes,
-                body=json.dumps({"page_size": 1}).encode("utf-8"),
+                body=json.dumps(corps_dict).encode("utf-8"),
                 partie=partie,
             )
             if statut != 200:
                 raise edr_sync.erreur_http_partie(statut, partie)
             payload = edr_sync.decoder_json_objet(donnees, partie)
-            _extraire_liste(payload, cles, partie)
+            _extraire_liste(payload, cle, partie)
 
         return {
             "ok": True,
@@ -268,62 +336,99 @@ class ConnecteurOAuthCurseur:
             CHEMIN_ENDPOINTS,
             entetes=entetes,
             page_size=PAGE_MACHINES,
-            cles_liste=("endpoints", "items", "data"),
+            cle_liste="endpoints",
             partie="machines",
             max_elements=edr_import.MAX_MACHINES,
+            filtres={"is_deleted": False},
         )
 
         # Minimisation stricte : ni IP, ni MAC, ni utilisateur, ni alerte.
+        limite_futur = utcnow() + timedelta(days=1)
         machines_par_id: dict[str, dict] = {}
-        sans_date = 0
         for item in brut_machines:
-            id_edr = _texte_borne(item.get("id") or item.get("id_edr") or item.get("endpoint_id"), edr_import.MAX_LONGUEUR_ID_EDR)
-            nom_hote = _texte_borne(
-                item.get("host_name") or item.get("hostname") or item.get("nom_hote") or item.get("name"),
-                edr_import.MAX_LONGUEUR_NOM_HOTE,
+            agent = item.get("agent") if isinstance(item.get("agent"), dict) else {}
+            machine = item.get("machine") if isinstance(item.get("machine"), dict) else {}
+            brut_id = agent.get("machine_id") if agent.get("machine_id") is not None else machine.get("id")
+            brut_nom = (
+                agent.get("fully_qualified_host_name")
+                if agent.get("fully_qualified_host_name") is not None
+                else agent.get("host_name")
+            )
+            id_edr = _texte_strict(
+                brut_id,
+                nom_champ="id_edr",
+                limite=edr_import.MAX_LONGUEUR_ID_EDR,
+                verifier_controle=True,
+            )
+            nom_hote = _texte_strict(
+                brut_nom,
+                nom_champ="nom_hote",
+                limite=edr_import.MAX_LONGUEUR_NOM_HOTE,
+                verifier_controle=True,
             )
             if not id_edr or not nom_hote:
                 raise edr_sync.StructureInattendueEdrError("Machine sans identifiant ou nom d'hote")
-            os_info = item.get("os_info") if isinstance(item.get("os_info"), dict) else {}
+            os_info = agent.get("os_info") if isinstance(agent.get("os_info"), dict) else {}
             os_nom = _texte_borne(
-                item.get("os_nom") or item.get("os_name") or os_info.get("os_platform") or os_info.get("os_release_name"),
+                os_info.get("os_release_name") or os_info.get("os_platform") or os_info.get("os_type"),
                 200,
             ) or None
-            serie = _texte_borne(item.get("serial_number") or item.get("numero_serie"), 120) or None
-            uuid_mat = _texte_borne(item.get("uuid_materiel") or item.get("machine_id") or item.get("bios_uuid"), 64) or None
-            vue_le = _parser_horodatage(item.get("last_seen_at") or item.get("derniere_vue_le"))
-            if vue_le is None:
-                sans_date += 1
+            serie_norm = edr_moteur.normaliser_numero_serie(
+                agent.get("serial_number") if isinstance(agent.get("serial_number"), str) else None
+            )
+            serie = serie_norm[:120] if serie_norm else None
+            brut_date = (
+                machine.get("last_day_seen")
+                if machine.get("last_day_seen") not in (None, "")
+                else agent.get("at")
+            )
+            vue_le = _parser_horodatage(brut_date, limite_futur)
             cle = id_edr.casefold()
-            machines_par_id[cle] = {
-                "id_edr": id_edr,
-                "nom_hote": nom_hote,
-                "numero_serie": serie,
-                "uuid_materiel": uuid_mat,
-                "os_nom": os_nom,
-                "derniere_vue_le": vue_le,
-                "cves": [],
-                "cves_vues": set(),
-                "logiciels": [],
-                "logiciels_vus": set(),
-            }
+            existant = machines_par_id.get(cle)
+            if existant is None:
+                machines_par_id[cle] = {
+                    "id_edr": id_edr,
+                    "nom_hote": nom_hote,
+                    "numero_serie": serie,
+                    "uuid_materiel": None,
+                    "os_nom": os_nom,
+                    "derniere_vue_le": vue_le,
+                    "cves": [],
+                    "cves_vues": set(),
+                    "logiciels": [],
+                    "logiciels_vus": set(),
+                }
+            else:
+                if existant["nom_hote"] != nom_hote:
+                    raise edr_sync.StructureInattendueEdrError(
+                        "Champs machine incohérents pour un même identifiant dans la réponse API EDR."
+                    )
+                existant["numero_serie"] = _fusionner_champ_api(existant["numero_serie"], serie)
+                existant["os_nom"] = _fusionner_champ_api(existant["os_nom"], os_nom)
+                existant["derniere_vue_le"] = _fusionner_champ_api(existant["derniere_vue_le"], vue_le)
+
+        sans_date = sum(1 for m in machines_par_id.values() if m["derniere_vue_le"] is None)
 
         cves_total = 0
         cves_ignorees = 0
+        cves_machine_inconnue = 0
         if lire_cves:
             brut_cves = self._paginer(
                 client,
                 CHEMIN_CVES,
                 entetes=entetes,
                 page_size=PAGE_CVES,
-                cles_liste=("cves", "items", "data"),
+                cle_liste="results",
                 partie="CVE",
                 max_elements=edr_import.MAX_CVES_TOTAL,
             )
             for item in brut_cves:
-                ep_id = _texte_borne(item.get("endpoint_id") or item.get("machine_id") or item.get("id_edr"), edr_import.MAX_LONGUEUR_ID_EDR)
-                brut_cve = item.get("cve_id") or item.get("cve")
-                if not ep_id or not isinstance(brut_cve, str):
+                ep_id = _texte_borne(item.get("machine_id"), edr_import.MAX_LONGUEUR_ID_EDR)
+                brut_cve = item.get("cve_id")
+                if not ep_id:
+                    cves_machine_inconnue += 1
+                    continue
+                if not isinstance(brut_cve, str):
                     cves_ignorees += 1
                     continue
                 norm = edr_moteur.normaliser_cve(brut_cve)
@@ -332,6 +437,7 @@ class ConnecteurOAuthCurseur:
                     continue
                 cible = machines_par_id.get(ep_id.casefold())
                 if cible is None:
+                    cves_machine_inconnue += 1
                     continue
                 if norm not in cible["cves_vues"]:
                     if len(cible["cves"]) >= edr_import.MAX_CVES_PAR_MACHINE:
@@ -339,27 +445,39 @@ class ConnecteurOAuthCurseur:
                     cible["cves_vues"].add(norm)
                     cible["cves"].append(norm)
                     cves_total += 1
+            if cves_machine_inconnue > 0 and cves_total == 0:
+                raise edr_sync.StructureInattendueEdrError(
+                    "Aucune CVE renvoyée par l'API EDR ne se rattache à une machine connue."
+                )
 
         logiciels_total = 0
+        logiciels_machine_inconnue = 0
         if lire_logiciels:
             brut_log = self._paginer(
                 client,
                 CHEMIN_LOGICIELS,
                 entetes=entetes,
                 page_size=PAGE_LOGICIELS,
-                cles_liste=("software", "logiciels", "items", "data"),
+                cle_liste="assets",
                 partie="logiciels",
                 max_elements=edr_import.MAX_LOGICIELS_TOTAL,
             )
             for item in brut_log:
-                ep_id = _texte_borne(item.get("endpoint_id") or item.get("machine_id") or item.get("id_edr"), edr_import.MAX_LONGUEUR_ID_EDR)
-                produit = _texte_borne(item.get("name") or item.get("produit"), 200)
-                if not ep_id or not produit:
+                ep_id = _texte_borne(item.get("machine_id"), edr_import.MAX_LONGUEUR_ID_EDR)
+                produit = _texte_borne(item.get("normalized_product") or item.get("product"), 200)
+                if not ep_id:
+                    logiciels_machine_inconnue += 1
                     continue
-                version = _texte_borne(item.get("version"), 100) or None
-                editeur = _texte_borne(item.get("vendor") or item.get("publisher") or item.get("editeur"), 160) or None
+                if not produit:
+                    continue
+                version = _texte_borne(
+                    item.get("normalized_installed_version") or item.get("installed_version"),
+                    100,
+                ) or None
+                editeur = _texte_borne(item.get("normalized_vendor") or item.get("vendor"), 160) or None
                 cible = machines_par_id.get(ep_id.casefold())
                 if cible is None:
+                    logiciels_machine_inconnue += 1
                     continue
                 cle_l = (produit.casefold(), (version or "").casefold(), (editeur or "").casefold())
                 if cle_l not in cible["logiciels_vus"]:
@@ -368,6 +486,10 @@ class ConnecteurOAuthCurseur:
                     cible["logiciels_vus"].add(cle_l)
                     cible["logiciels"].append(edr_import.LogicielLu(produit=produit, version=version, editeur=editeur))
                     logiciels_total += 1
+            if logiciels_machine_inconnue > 0 and logiciels_total == 0:
+                raise edr_sync.StructureInattendueEdrError(
+                    "Aucun logiciel renvoyé par l'API EDR ne se rattache à une machine connue."
+                )
 
         machines = [
             edr_import.MachineLue(
@@ -390,4 +512,6 @@ class ConnecteurOAuthCurseur:
             sans_date=sans_date,
             etat_cves="lue" if lire_cves else "non_lue",
             etat_logiciels="lue" if lire_logiciels else "non_lue",
+            cves_machine_inconnue=cves_machine_inconnue,
+            logiciels_machine_inconnue=logiciels_machine_inconnue,
         )

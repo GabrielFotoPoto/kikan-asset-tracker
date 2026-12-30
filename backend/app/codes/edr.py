@@ -54,6 +54,7 @@ CODES: dict[str, str] = {
     "Hôte API EDR absent ou différent de KIKAN_EDR_HOTE_AUTORISE.": "edr_api_hote_non_autorise",
     "Configuration API EDR incomplète (adresse ou identifiants d'environnement manquants).": "edr_api_configuration_incomplete",
     "Une synchronisation API EDR est déjà en cours : réessayez dans quelques instants.": "edr_api_synchro_en_cours",
+    "Service de synchronisation API EDR momentanément indisponible : réessayez plus tard.": "edr_api_synchro_indisponible",
     "Trop de tests de connexion API EDR dans l'heure : réessayez plus tard.": "edr_api_test_trop_d_appels",
     "Trop de synchronisations API EDR dans l'heure : réessayez plus tard.": "edr_api_synchro_trop_d_appels",
 }

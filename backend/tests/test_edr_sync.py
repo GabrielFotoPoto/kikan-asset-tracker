@@ -188,6 +188,31 @@ def env_edr(monkeypatch):
     monkeypatch.delenv("KIKAN_EDR_HOTE_AUTORISE", raising=False)
 
 
+def _executer_cycle(
+    session: Session,
+    monkeypatch,
+    *,
+    acteur: str = "admin-test",
+    confirmer_disparitions: bool = False,
+    action_audit: str = "edr_api_sync",
+    ip: str | None = None,
+    ssl_context: ssl.SSLContext | None = None,
+    connecteur=None,
+) -> dict:
+    """Appelle le vrai chemin _executer_cycle_sans_session_ouverte sur le moteur de test."""
+    monkeypatch.setattr(edr_sync, "engine", session.get_bind())
+    res = edr_sync._executer_cycle_sans_session_ouverte(
+        acteur=acteur,
+        confirmer_disparitions=confirmer_disparitions,
+        action_audit=action_audit,
+        ip=ip,
+        ssl_context=ssl_context,
+        connecteur=connecteur,
+    )
+    session.expire_all()
+    return res
+
+
 def _configurer_mode_api(session: Session, url: str, *, lire_cves: bool = True, lire_logiciels: bool = True):
     edr_socle.enregistrer_reglages(
         session,
@@ -373,8 +398,9 @@ def test_e4_03_secrets_absents_exceptions_journaux_et_etat(tmp_path, session_mem
         monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
         _configurer_mode_api(session_memoire, srv.url)
         with caplog.at_level(logging.DEBUG):
-            res = edr_sync.executer_synchronisation(
+            res = _executer_cycle(
                 session_memoire,
+                monkeypatch,
                 acteur="admin-test",
                 ssl_context=ctx_cli,
             )
@@ -392,6 +418,53 @@ def test_e4_03_secrets_absents_exceptions_journaux_et_etat(tmp_path, session_mem
             assert secret not in tout
 
 
+def _corps_token_valide(entetes: dict, corps: bytes) -> None:
+    """Verifie Authorization: Basic base64(id:secret) et corps grant_type/scope sans secrets."""
+    import base64
+
+    attendu = base64.b64encode(f"{SECRET_CLIENT_ID}:{SECRET_CLIENT_SECRET}".encode("utf-8")).decode("ascii")
+    assert entetes.get("authorization") == f"Basic {attendu}"
+    champs = dict(part.split("=", 1) for part in corps.decode("utf-8").split("&") if "=" in part)
+    assert champs == {"grant_type": "client_credentials", "scope": "read"}
+    assert "client_id" not in champs and "client_secret" not in champs
+
+
+def _machine_spec(
+    machine_id: str,
+    host_name: str,
+    *,
+    fqdn: str | None = None,
+    serial: str | None = None,
+    os_release: str | None = None,
+    os_platform: str | None = None,
+    last_day_seen: str | None = None,
+    agent_at: str | None = None,
+    use_machine_id_fallback: bool = False,
+) -> dict:
+    agent: dict = {}
+    if not use_machine_id_fallback:
+        agent["machine_id"] = machine_id
+    if fqdn is not None:
+        agent["fully_qualified_host_name"] = fqdn
+    agent["host_name"] = host_name
+    if serial is not None:
+        agent["serial_number"] = serial
+    if os_release is not None or os_platform is not None:
+        agent["os_info"] = {}
+        if os_release is not None:
+            agent["os_info"]["os_release_name"] = os_release
+        if os_platform is not None:
+            agent["os_info"]["os_platform"] = os_platform
+    if agent_at is not None:
+        agent["at"] = agent_at
+    machine: dict = {}
+    if use_machine_id_fallback:
+        machine["id"] = machine_id
+    if last_day_seen is not None:
+        machine["last_day_seen"] = last_day_seen
+    return {"agent": agent, "machine": machine}
+
+
 # --- E4-04 : pagination 2 pages, liste blanche seule, ecriture atomique ---
 
 def test_e4_04_pagination_2_pages_et_ecriture_atomique(tmp_path, session_memoire, env_edr, monkeypatch):
@@ -399,38 +472,69 @@ def test_e4_04_pagination_2_pages_et_ecriture_atomique(tmp_path, session_memoire
 
     def handler(methode, path, entetes, corps):
         if path == adaptateur.CHEMIN_TOKEN:
+            _corps_token_valide(entetes, corps)
             return _json_rep({"access_token": SECRET_ACCESS_TOKEN, "expires_in": 3600})
         assert entetes.get("authorization") == f"Bearer {SECRET_ACCESS_TOKEN}"
         assert entetes.get(adaptateur.ENTETE_COMPTE) == SECRET_ACCOUNT_ID
         data = json.loads(corps.decode("utf-8"))
         if path == adaptateur.CHEMIN_ENDPOINTS:
             assert data["page_size"] == adaptateur.PAGE_MACHINES
+            assert data["is_deleted"] is False
             if not data.get("next_cursor"):
                 return _json_rep({
                     "endpoints": [
-                        {"id": "ZZ-TEST-E1", "host_name": "ZZ-TEST-PC-01", "serial_number": "ZZ-TEST-SN-01",
-                         "os_info": {"os_platform": "Linux"}, "last_seen_at": "2026-12-30T10:00:00Z"},
+                        _machine_spec(
+                            "ZZ-TEST-E1",
+                            "ZZ-TEST-PC-01",
+                            fqdn="zz-test-pc-01.exemple.test",
+                            serial="ZZ-TEST-SN-01",
+                            os_release="Ubuntu 24.04",
+                            os_platform="Linux",
+                            last_day_seen="2026-12-30T10:00:00Z",
+                        ),
                     ],
-                    "next_cursor": "cur-page-2",
+                    "total_count": 2,
+                    "next_cursor": "cur/page+2==",
                 })
-            assert data["next_cursor"] == "cur-page-2"
+            assert data["next_cursor"] == "cur/page+2=="
             return _json_rep({
                 "endpoints": [
-                    {"id": "ZZ-TEST-E2", "host_name": "ZZ-TEST-PC-02", "serial_number": "ZZ-TEST-SN-02",
-                     "last_seen_at": "2026-12-30T10:05:00Z"},
+                    _machine_spec(
+                        "ZZ-TEST-E2",
+                        "ZZ-TEST-PC-02",
+                        serial="ZZ-TEST-SN-02",
+                        agent_at="2026-12-30T10:05:00Z",
+                        use_machine_id_fallback=True,
+                    ),
                 ],
+                "total_count": 2,
                 "next_cursor": None,
             })
         if path == adaptateur.CHEMIN_CVES:
             assert data["page_size"] == adaptateur.PAGE_CVES
             return _json_rep({
-                "cves": [{"endpoint_id": "ZZ-TEST-E1", "cve_id": "CVE-2026-90010"}],
+                "results": [{"machine_id": "ZZ-TEST-E1", "cve_id": "CVE-2026-90010"}],
+                "total_count": 1,
                 "next_cursor": None,
             })
         if path == adaptateur.CHEMIN_LOGICIELS:
             assert data["page_size"] == adaptateur.PAGE_LOGICIELS
             return _json_rep({
-                "software": [{"endpoint_id": "ZZ-TEST-E2", "name": "Navigateur Demo", "version": "12.0", "vendor": "Demo"}],
+                "assets": [
+                    {
+                        "machine_id": "ZZ-TEST-E2",
+                        "normalized_product": "Navigateur Demo",
+                        "normalized_installed_version": "12.0",
+                        "normalized_vendor": "Demo",
+                    },
+                    {
+                        "machine_id": "ZZ-TEST-E1",
+                        "product": "Editeur Demo",
+                        "installed_version": "3.1",
+                        "vendor": "Editeur SA",
+                    },
+                ],
+                "total_count": 2,
                 "next_cursor": None,
             })
         return 404, {}, b""
@@ -438,18 +542,24 @@ def test_e4_04_pagination_2_pages_et_ecriture_atomique(tmp_path, session_memoire
     with _FauxServeurEdr(handler, ctx_srv) as srv:
         monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
         _configurer_mode_api(session_memoire, srv.url)
-        res = edr_sync.executer_synchronisation(session_memoire, acteur="admin-test", ssl_context=ctx_cli)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
         assert res["statut"] == "ok"
         assert res["etat_cves"] == "lue"
         assert res["etat_logiciels"] == "lue"
         chemins_appeles = {(m, p) for m, p, _e, _c in srv.appels}
         assert chemins_appeles <= adaptateur.LISTE_BLANCHE
-        machines = session_memoire.exec(select(EdrMachine)).all()
+        machines = sorted(session_memoire.exec(select(EdrMachine)).all(), key=lambda m: m.id_edr)
         assert len(machines) == 2
+        assert machines[0].nom_hote == "zz-test-pc-01.exemple.test"
+        assert machines[0].uuid_materiel is None
+        assert machines[1].nom_hote == "ZZ-TEST-PC-02"
+        assert machines[1].uuid_materiel is None
         cves = session_memoire.exec(select(EdrMachineCve)).all()
         assert len(cves) == 1 and cves[0].cve_id == "CVE-2026-90010"
-        logiciels = session_memoire.exec(select(EdrMachineLogiciel)).all()
-        assert len(logiciels) == 1 and logiciels[0].produit == "Navigateur Demo"
+        logiciels = sorted(session_memoire.exec(select(EdrMachineLogiciel)).all(), key=lambda x: x.produit)
+        assert len(logiciels) == 2
+        assert logiciels[0].produit == "Editeur Demo" and logiciels[0].version == "3.1"
+        assert logiciels[1].produit == "Navigateur Demo" and logiciels[1].version == "12.0"
 
 
 # --- Point 2 : curseur deja vu, curseur vers autre hote, structure inattendue, plafond atteint ---
@@ -463,49 +573,50 @@ def test_point2_curseur_deja_vu_et_lien_autre_hote_conservent_cliche(tmp_path, s
         if path == adaptateur.CHEMIN_TOKEN:
             return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
         return _json_rep({
-            "endpoints": [{"id": "ZZ-TEST-X1", "host_name": "ZZ-TEST-PC-X1"}],
+            "endpoints": [_machine_spec("ZZ-TEST-X1", "ZZ-TEST-PC-X1")],
             "next_cursor": "cur-meme",
         })
 
     with _FauxServeurEdr(handler_boucle, ctx_srv) as srv:
         monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
         _configurer_mode_api(session_memoire, srv.url)
-        res = edr_sync.executer_synchronisation(session_memoire, acteur="admin-test", ssl_context=ctx_cli)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
         assert res["statut"] == "erreur"
         assert len(session_memoire.exec(select(EdrMachine)).all()) == 2
 
     # 2. Curseur contenant une URL vers un autre hote -> jamais suivi
-    def handler_autre_hote(m, path, e, c):
-        if path == adaptateur.CHEMIN_TOKEN:
-            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
-        return _json_rep({
-            "endpoints": [{"id": "ZZ-TEST-X1", "host_name": "ZZ-TEST-PC-X1"}],
-            "next_cursor": "https://attaquant.exemple.test/nebula/v1/endpoints?page=2",
-        })
+    for mauvais_curseur in ("https://attaquant.exemple.test/nebula/v1/endpoints?page=2", "//attaquant.exemple.test/x"):
+        def handler_autre_hote(m, path, e, c, cur=mauvais_curseur):
+            if path == adaptateur.CHEMIN_TOKEN:
+                return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+            return _json_rep({
+                "endpoints": [_machine_spec("ZZ-TEST-X1", "ZZ-TEST-PC-X1")],
+                "next_cursor": cur,
+            })
 
-    with _FauxServeurEdr(handler_autre_hote, ctx_srv) as srv:
-        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
-        _configurer_mode_api(session_memoire, srv.url)
-        res = edr_sync.executer_synchronisation(session_memoire, acteur="admin-test", ssl_context=ctx_cli)
-        assert res["statut"] == "erreur"
-        assert len(srv.appels) == 2  # token + page 1 uniquement, jamais de suite
-        assert len(session_memoire.exec(select(EdrMachine)).all()) == 2
+        with _FauxServeurEdr(handler_autre_hote, ctx_srv) as srv:
+            monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+            _configurer_mode_api(session_memoire, srv.url)
+            res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
+            assert res["statut"] == "erreur"
+            assert len(srv.appels) == 2  # token + page 1 uniquement, jamais de suite
+            assert len(session_memoire.exec(select(EdrMachine)).all()) == 2
 
 
 def test_point2_structure_inattendue_et_plafond_pages(tmp_path, session_memoire, env_edr, monkeypatch):
     ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
     _peupler_cliche_api(session_memoire, nb_machines=2)
 
-    # Structure inattendue (cle endpoints absente)
+    # Structure inattendue (cle endpoints absente ou variante non documentee items)
     def handler_bad_struct(m, path, e, c):
         if path == adaptateur.CHEMIN_TOKEN:
             return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
-        return _json_rep({"inattendu": 123})
+        return _json_rep({"items": [_machine_spec("ZZ-TEST-X1", "ZZ-TEST-PC-X1")]})
 
     with _FauxServeurEdr(handler_bad_struct, ctx_srv) as srv:
         monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
         _configurer_mode_api(session_memoire, srv.url)
-        res = edr_sync.executer_synchronisation(session_memoire, acteur="admin-test", ssl_context=ctx_cli)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
         assert res["statut"] == "erreur"
         assert len(session_memoire.exec(select(EdrMachine)).all()) == 2
 
@@ -518,14 +629,14 @@ def test_point2_structure_inattendue_et_plafond_pages(tmp_path, session_memoire,
             return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
         compteur["n"] += 1
         return _json_rep({
-            "endpoints": [{"id": f"ZZ-TEST-P{compteur['n']}", "host_name": f"ZZ-TEST-PC-{compteur['n']}"}],
+            "endpoints": [_machine_spec(f"ZZ-TEST-P{compteur['n']}", f"ZZ-TEST-PC-{compteur['n']}")],
             "next_cursor": f"cur-{compteur['n']}",
         })
 
     with _FauxServeurEdr(handler_plafond, ctx_srv) as srv:
         monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
         _configurer_mode_api(session_memoire, srv.url)
-        res = edr_sync.executer_synchronisation(session_memoire, acteur="admin-test", ssl_context=ctx_cli)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
         assert res["statut"] == "erreur"
         assert len(session_memoire.exec(select(EdrMachine)).all()) == 2
 
@@ -540,15 +651,17 @@ def test_point3_reponse_vide_ou_chute_passe_a_confirmer_puis_confirmee(tmp_path,
         if path == adaptateur.CHEMIN_TOKEN:
             return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
         if path == adaptateur.CHEMIN_ENDPOINTS:
-            return _json_rep({"endpoints": [], "next_cursor": None})
-        return _json_rep({"cves": [], "software": [], "next_cursor": None})
+            return _json_rep({"endpoints": [], "total_count": 0, "next_cursor": None})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": [], "total_count": 0, "next_cursor": None})
+        return _json_rep({"assets": [], "total_count": 0, "next_cursor": None})
 
     with _FauxServeurEdr(handler_vide, ctx_srv) as srv:
         monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
         _configurer_mode_api(session_memoire, srv.url)
         # Sans confirmation -> rien ecrit, etat a_confirmer
-        res = edr_sync.executer_synchronisation(
-            session_memoire, acteur="systeme", confirmer_disparitions=False, ssl_context=ctx_cli
+        res = _executer_cycle(
+            session_memoire, monkeypatch, acteur="systeme", confirmer_disparitions=False, ssl_context=ctx_cli
         )
         assert res["statut"] == "a_confirmer"
         assert res["alerte_reduction"] is not None
@@ -556,8 +669,8 @@ def test_point3_reponse_vide_ou_chute_passe_a_confirmer_puis_confirmee(tmp_path,
         assert len(actives) == 2
 
         # Synchronisation manuelle confirmee -> remplace le cliche
-        res_ok = edr_sync.executer_synchronisation(
-            session_memoire, acteur="admin-test", confirmer_disparitions=True, ssl_context=ctx_cli
+        res_ok = _executer_cycle(
+            session_memoire, monkeypatch, acteur="admin-test", confirmer_disparitions=True, ssl_context=ctx_cli
         )
         assert res_ok["statut"] == "ok"
         actives_apres = session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()
@@ -578,15 +691,15 @@ def test_point4_modules_reglages_403_et_non_lue(tmp_path, session_memoire, env_e
         if path == adaptateur.CHEMIN_TOKEN:
             return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
         if path == adaptateur.CHEMIN_ENDPOINTS:
-            return _json_rep({"endpoints": [{"id": "ZZ-TEST-1", "host_name": "ZZ-TEST-PC-1"}], "next_cursor": None})
+            return _json_rep({"endpoints": [_machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1")], "total_count": 1, "next_cursor": None})
         if path == adaptateur.CHEMIN_CVES:
             return 403, {"Content-Type": "application/json"}, b'{"error":"forbidden"}'
-        return _json_rep({"software": [], "next_cursor": None})
+        return _json_rep({"assets": [], "total_count": 0, "next_cursor": None})
 
     with _FauxServeurEdr(handler_403_cve, ctx_srv) as srv:
         monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
         _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=True)
-        res = edr_sync.executer_synchronisation(session_memoire, acteur="admin-test", ssl_context=ctx_cli)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
         assert res["statut"] == "erreur"
         assert "CVE" in (res["dernier_motif"] or "")
         assert len(session_memoire.exec(select(EdrMachine)).all()) == 0
@@ -596,15 +709,15 @@ def test_point4_modules_reglages_403_et_non_lue(tmp_path, session_memoire, env_e
         if path == adaptateur.CHEMIN_TOKEN:
             return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
         if path == adaptateur.CHEMIN_ENDPOINTS:
-            return _json_rep({"endpoints": [{"id": "ZZ-TEST-1", "host_name": "ZZ-TEST-PC-1"}], "next_cursor": None})
+            return _json_rep({"endpoints": [_machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1")], "total_count": 1, "next_cursor": None})
         if path == adaptateur.CHEMIN_LOGICIELS:
-            return _json_rep({"software": [], "next_cursor": None})
+            return _json_rep({"assets": [], "total_count": 0, "next_cursor": None})
         raise AssertionError(f"Chemin non attendu : {path}")
 
     with _FauxServeurEdr(handler_soft_only, ctx_srv) as srv:
         monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
         _configurer_mode_api(session_memoire, srv.url, lire_cves=False, lire_logiciels=True)
-        res = edr_sync.executer_synchronisation(session_memoire, acteur="admin-test", ssl_context=ctx_cli)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
         assert res["statut"] == "ok"
         assert res["etat_cves"] == "non_lue"
         assert res["etat_logiciels"] == "lue"
@@ -632,7 +745,7 @@ def test_point5_duree_max_bornes_et_429_respecte_delai_nouvel_essai(tmp_path, se
     with _FauxServeurEdr(handler_429, ctx_srv) as srv:
         monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
         _configurer_mode_api(session_memoire, srv.url)
-        res = edr_sync.executer_synchronisation(session_memoire, acteur="systeme", ssl_context=ctx_cli)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="systeme", ssl_context=ctx_cli)
         assert res["statut"] == "erreur"
         assert "429" in (res["dernier_motif"] or "")
         assert res["prochain_essai_le"] is not None
@@ -665,10 +778,10 @@ def test_point6_verrou_concurrence_et_etat_en_cours(monkeypatch):
         liberer.wait(timeout=3)
 
     assert edr_sync.synchro_en_cours() is False
-    assert edr_sync.demarrer_tache_verrouillee(travail_lent) is True
+    assert edr_sync.demarrer_tache_verrouillee(travail_lent) == "pris"
     assert edr_sync.synchro_en_cours() is True
-    # Deuxieme lancement concurrent -> refuse (False -> route renvoie 409)
-    assert edr_sync.demarrer_tache_verrouillee(travail_lent) is False
+    # Deuxieme lancement concurrent -> refuse ("occupe" -> route renvoie 409)
+    assert edr_sync.demarrer_tache_verrouillee(travail_lent) == "occupe"
     liberer.set()
     for _ in range(50):
         if not edr_sync.synchro_en_cours():
@@ -769,3 +882,472 @@ def test_point7_propositions_lisent_seulement_le_mode_actif_sans_suppression(ses
     res_api = edr_propositions.lister_propositions(session_memoire, compte, ticket.id, scope=GLOBAL)
     assert res_api.nb_concerne_cve == 0
     assert res_api.nb_sans_correspondance == 1
+
+
+# --- Relecture T2 : Points 1 a 8 (rouge puis vert) ---
+
+def test_relecture_p1_variantes_non_documentees_refusees(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+
+    # Champs a la racine (id/host_name) refuses : la spec impose agent/machine
+    def handler_racine(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        return _json_rep({"endpoints": [{"id": "ZZ-TEST-1", "host_name": "ZZ-TEST-PC-1"}], "total_count": 1})
+
+    with _FauxServeurEdr(handler_racine, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
+        assert res["statut"] == "erreur"
+
+    # Cle cves refusee (results attendu)
+    def handler_cves_cle(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": [_machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1")], "total_count": 1})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"cves": [{"machine_id": "ZZ-TEST-1", "cve_id": "CVE-2026-90010"}]})
+        return _json_rep({"assets": [], "total_count": 0})
+
+    with _FauxServeurEdr(handler_cves_cle, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
+        assert res["statut"] == "erreur"
+
+
+def test_relecture_p3_cves_et_logiciels_orphelins_echouent(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    _peupler_cliche_api(session_memoire, nb_machines=2)
+
+    def handler_cve_orphelines(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": [_machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1")], "total_count": 1})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({
+                "results": [{"machine_id": "INCONNUE-99", "cve_id": "CVE-2026-90099"}],
+                "total_count": 1,
+            })
+        return _json_rep({"assets": [], "total_count": 0})
+
+    with _FauxServeurEdr(handler_cve_orphelines, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
+        assert res["statut"] == "erreur"
+        assert len(session_memoire.exec(select(EdrMachine)).all()) == 2
+
+    def handler_log_orphelins(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": [_machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1")], "total_count": 1})
+        if path == adaptateur.CHEMIN_LOGICIELS:
+            return _json_rep({
+                "assets": [{"machine_id": "INCONNUE-99", "normalized_product": "Produit Demo"}],
+                "total_count": 1,
+            })
+        return _json_rep({"results": [], "total_count": 0})
+
+    with _FauxServeurEdr(handler_log_orphelins, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=False, lire_logiciels=True)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
+        assert res["statut"] == "erreur"
+        assert len(session_memoire.exec(select(EdrMachine)).all()) == 2
+
+
+def test_relecture_p4_total_count_incomplet_echoue_avec_deux_nombres(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    _peupler_cliche_api(session_memoire, nb_machines=2)
+
+    def handler_incomplet(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({
+                "endpoints": [_machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1")],
+                "total_count": 5,
+                "next_cursor": None,
+            })
+        return _json_rep({"results": [], "assets": [], "total_count": 0})
+
+    with _FauxServeurEdr(handler_incomplet, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url)
+        res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
+        assert res["statut"] == "erreur"
+        motif = res["dernier_motif"] or ""
+        assert "1" in motif and "5" in motif
+        assert len(session_memoire.exec(select(EdrMachine)).all()) == 2
+
+
+def test_relecture_p5_compte_gouttes_entetes_et_corps(tmp_path, env_edr, monkeypatch):
+    import socket as _socket
+
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+
+    def _lancer_serveur_lent(octets_a_distiller: bytes, *, avant_corps: bytes = b""):
+        srv_sock = _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM)
+        srv_sock.bind(("127.0.0.1", 0))
+        srv_sock.listen(1)
+        port = srv_sock.getsockname()[1]
+        arret = threading.Event()
+
+        def _worker():
+            try:
+                srv_sock.settimeout(3.0)
+                conn, _ = srv_sock.accept()
+                with ctx_srv.wrap_socket(conn, server_side=True) as tls:
+                    tls.settimeout(2.0)
+                    try:
+                        tls.recv(4096)
+                    except OSError:
+                        return
+                    if avant_corps:
+                        tls.sendall(avant_corps)
+                    for b in octets_a_distiller:
+                        if arret.is_set():
+                            break
+                        try:
+                            tls.sendall(bytes([b]))
+                        except OSError:
+                            break
+                        time.sleep(0.06)
+            except OSError:
+                pass
+            finally:
+                srv_sock.close()
+
+        th = threading.Thread(target=_worker, daemon=True)
+        th.start()
+        return port, arret, th
+
+    # 1. En-tetes au compte-gouttes
+    entetes_lents = b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}"
+    port1, arret1, th1 = _lancer_serveur_lent(entetes_lents)
+    try:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", f"127.0.0.1:{port1}")
+        client = edr_sync.ClientHttpEdr(f"https://127.0.0.1:{port1}", duree_max_sec=0.3, ssl_context=ctx_cli)
+        t0 = time.monotonic()
+        with pytest.raises(edr_sync.DelaiEdrError):
+            client.requete("POST", adaptateur.CHEMIN_TOKEN, body=b"grant_type=client_credentials&scope=read")
+        assert (time.monotonic() - t0) < 2.0
+    finally:
+        arret1.set()
+        th1.join(timeout=2)
+
+    # 2. Corps au compte-gouttes
+    corps_lent = b'{"access_token":"' + (b"a" * 80) + b'"}'
+    entetes_ok = (
+        f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(corps_lent)}\r\n\r\n"
+    ).encode("ascii")
+    port2, arret2, th2 = _lancer_serveur_lent(corps_lent, avant_corps=entetes_ok)
+    try:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", f"127.0.0.1:{port2}")
+        client = edr_sync.ClientHttpEdr(f"https://127.0.0.1:{port2}", duree_max_sec=0.3, ssl_context=ctx_cli)
+        t0 = time.monotonic()
+        with pytest.raises(edr_sync.DelaiEdrError):
+            client.requete("POST", adaptateur.CHEMIN_TOKEN, body=b"grant_type=client_credentials&scope=read")
+        assert (time.monotonic() - t0) < 2.0
+    finally:
+        arret2.set()
+        th2.join(timeout=2)
+
+
+def test_relecture_p6_synchro_en_cours_lit_pg_locks_sans_verrou(monkeypatch):
+    requetes: list[str] = []
+
+    class _FakeResult:
+        def scalar(self):
+            return True
+
+    class _FakeConn:
+        def execution_options(self, **_kw):
+            return self
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def execute(self, stmt, params=None):
+            requetes.append(str(stmt))
+            return _FakeResult()
+
+    class _FakeEngine:
+        class dialect:
+            name = "postgresql"
+
+        def connect(self):
+            return _FakeConn()
+
+    monkeypatch.setattr(edr_sync, "_engine_verrou", _FakeEngine())
+    assert edr_sync.synchro_en_cours() is True
+    assert len(requetes) == 1
+    sql_bas = requetes[0].lower()
+    assert "pg_locks" in sql_bas
+    assert "current_database()" in sql_bas
+    assert "pg_try_advisory_lock" not in sql_bas
+
+
+def test_relecture_p7_reglages_changes_pendant_reseau_ne_rien_ecrire(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    _peupler_cliche_api(session_memoire, nb_machines=2)
+
+    def handler_desactive_pendant_appel(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            # Simule un changement de reglage pendant l'appel reseau
+            edr_socle.enregistrer_reglages(session_memoire, {"actif": False})
+            session_memoire.commit()
+            return _json_rep({"endpoints": [_machine_spec("ZZ-TEST-NEW", "ZZ-TEST-PC-NEW")], "total_count": 1})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": [], "total_count": 0})
+        return _json_rep({"assets": [], "total_count": 0})
+
+    with _FauxServeurEdr(handler_desactive_pendant_appel, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url)
+        etat_avant = appsettings.get(session_memoire, edr_sync.CLE_API_ETAT)
+        _executer_cycle(session_memoire, monkeypatch, acteur="admin-test", ssl_context=ctx_cli)
+        # Rien ecrit : l'ancien cliche (2 machines) et l'etat sont inchanges
+        machines = session_memoire.exec(select(EdrMachine)).all()
+        assert len(machines) == 2
+        assert appsettings.get(session_memoire, edr_sync.CLE_API_ETAT) == etat_avant
+
+
+def test_relecture_p8_source_desactivee_refuse_synchro_422_mais_autorise_test(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+
+    def handler_ok(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            _corps_token_valide(e, c)
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": [], "total_count": 0})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": [], "total_count": 0})
+        return _json_rep({"assets": [], "total_count": 0})
+
+    with _FauxServeurEdr(handler_ok, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        edr_socle.enregistrer_reglages(
+            session_memoire,
+            {"actif": False, "mode": "api", "url_api": srv.url, "lire_cves": True, "lire_logiciels": True},
+        )
+        session_memoire.commit()
+        with pytest.raises(HTTPException) as exc:
+            edr_sync.lancer_synchro_arriere_plan(session_memoire, acteur="admin-test")
+        assert exc.value.status_code == 422
+
+        # Le test de connexion reste possible avant activation
+        res = edr_sync.tester_connexion(session_memoire, acteur="admin-test", ssl_context=ctx_cli)
+        assert res["ok"] is True
+
+
+# --- Relecture T2 : Points 9 a 15 (rouge puis vert) ---
+
+def test_relecture_p9_regles_csv_sur_donnees_api(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+
+    def _collecter(endpoints_list):
+        def handler(m, path, e, c):
+            if path == adaptateur.CHEMIN_TOKEN:
+                return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+            if path == adaptateur.CHEMIN_ENDPOINTS:
+                return _json_rep({"endpoints": endpoints_list, "total_count": len(endpoints_list)})
+            return _json_rep({"results": [], "assets": [], "total_count": 0})
+
+        with _FauxServeurEdr(handler, ctx_srv) as srv:
+            monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+            client = edr_sync.ClientHttpEdr(srv.url, ssl_context=ctx_cli)
+            return adaptateur.ConnecteurOAuthCurseur().collecter(
+                client,
+                client_id=SECRET_CLIENT_ID,
+                client_secret=SECRET_CLIENT_SECRET,
+                account_id=SECRET_ACCOUNT_ID,
+                lire_cves=False,
+                lire_logiciels=True,
+            )
+
+    # 1. Caracteres de controle / NUL dans id_edr ou nom_hote -> erreur
+    with pytest.raises(edr_sync.StructureInattendueEdrError):
+        _collecter([_machine_spec("ZZ-TEST\x001", "ZZ-TEST-PC-1")])
+    with pytest.raises(edr_sync.StructureInattendueEdrError):
+        _collecter([_machine_spec("ZZ-TEST-1", "ZZ-TEST\nPC-1")])
+
+    # 2. Trop long = erreur et non coupure
+    with pytest.raises(edr_sync.StructureInattendueEdrError):
+        _collecter([_machine_spec("X" * (edr_import.MAX_LONGUEUR_ID_EDR + 1), "ZZ-TEST-PC-1")])
+    with pytest.raises(edr_sync.StructureInattendueEdrError):
+        _collecter([_machine_spec("ZZ-TEST-1", "H" * (edr_import.MAX_LONGUEUR_NOM_HOTE + 1))])
+
+    # 3. normaliser_numero_serie (generique ignore -> None, valide normalise en majuscules)
+    col_ok = _collecter([
+        _machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1", serial="To be filled by O.E.M."),
+        _machine_spec("ZZ-TEST-2", "ZZ-TEST-PC-2", serial="  zz-test-sn-02  "),
+    ])
+    par_id = {m.id_edr: m for m in col_ok.machines}
+    assert par_id["ZZ-TEST-1"].numero_serie is None
+    assert par_id["ZZ-TEST-2"].numero_serie == "ZZ-TEST-SN-02"
+
+    # 4. Date illisible ou future -> erreur
+    with pytest.raises(edr_sync.StructureInattendueEdrError):
+        _collecter([_machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1", last_day_seen="pas-une-date")])
+    with pytest.raises(edr_sync.StructureInattendueEdrError):
+        _collecter([_machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1", last_day_seen="2099-01-01T00:00:00Z")])
+
+    # 5. Meme identifiant en double avec champs differents -> erreur
+    with pytest.raises(edr_sync.StructureInattendueEdrError):
+        _collecter([
+            _machine_spec("ZZ-TEST-DUP", "ZZ-TEST-PC-1", serial="ZZ-TEST-SN-01"),
+            _machine_spec("zz-test-dup", "ZZ-TEST-PC-2", serial="ZZ-TEST-SN-01"),
+        ])
+    with pytest.raises(edr_sync.StructureInattendueEdrError):
+        _collecter([
+            _machine_spec("ZZ-TEST-DUP", "ZZ-TEST-PC-1", serial="ZZ-TEST-SN-01"),
+            _machine_spec("ZZ-TEST-DUP", "ZZ-TEST-PC-1", serial="ZZ-TEST-SN-02"),
+        ])
+
+
+def test_relecture_p10_echec_ecriture_inattendu_enregistre_erreur(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    monkeypatch.setattr(edr_sync, "engine", session_memoire.get_bind())
+
+    def handler_ok(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": [_machine_spec("ZZ-TEST-1", "ZZ-TEST-PC-1")], "total_count": 1})
+        return _json_rep({"results": [], "assets": [], "total_count": 0})
+
+    def panne_ecriture(*a, **kw):
+        raise RuntimeError("panne sql simulee")
+
+    monkeypatch.setattr(edr_import, "enregistrer_cliche_api", panne_ecriture)
+
+    with _FauxServeurEdr(handler_ok, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url)
+        edr_sync._executer_cycle_sans_session_ouverte(
+            acteur="admin-test",
+            confirmer_disparitions=False,
+            action_audit="edr_api_sync",
+            ip=None,
+            ssl_context=ctx_cli,
+        )
+        session_memoire.expire_all()
+        etat = edr_sync.lire_etat_api(session_memoire)
+        assert etat["dernier_statut"] == "erreur"
+        assert etat["prochain_essai_le"] is not None
+
+
+def test_relecture_p11_tester_connexion_ferme_transaction_avant_reseau(session_memoire, env_edr, monkeypatch):
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "api.exemple.test")
+    monkeypatch.setattr(edr_socle.netguard, "probleme_hote", lambda h, reseau_prive=None: None)
+    edr_socle.enregistrer_reglages(session_memoire, {"url_api": "https://api.exemple.test"})
+    session_memoire.commit()
+
+    etat_tx = {"en_tx_pendant_reseau": None}
+
+    class _FauxConnecteur:
+        liste_blanche = adaptateur.LISTE_BLANCHE
+
+        def tester_connexion(self, client, **kw):
+            etat_tx["en_tx_pendant_reseau"] = session_memoire.in_transaction()
+            return {"ok": True, "etat_cves": "lue", "etat_logiciels": "lue"}
+
+    res = edr_sync.tester_connexion(session_memoire, acteur="admin-test", connecteur=_FauxConnecteur())
+    assert res["ok"] is True
+    assert etat_tx["en_tx_pendant_reseau"] is False
+
+
+def test_relecture_p12_demarrer_tache_panne_ou_delai_repond_503_sans_lancement_tardif(
+    session_memoire, env_edr, monkeypatch
+):
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "api.exemple.test")
+    monkeypatch.setattr(edr_socle.netguard, "probleme_hote", lambda h, reseau_prive=None: None)
+    _configurer_mode_api(session_memoire, "https://api.exemple.test")
+
+    # 1. Panne de connexion DB dans verrou_unique -> 503 (pas 409)
+    @contextmanager
+    def verrou_en_panne(_cle):
+        raise RuntimeError("connexion pg perdue")
+        yield False
+
+    monkeypatch.setattr(edr_sync, "verrou_unique", verrou_en_panne)
+    with pytest.raises(HTTPException) as exc_panne:
+        edr_sync.lancer_synchro_arriere_plan(session_memoire, acteur="admin-test")
+    assert exc_panne.value.status_code == 503
+
+    # 2. Delai depasse -> 503 et aucun lancement tardif quand le verrou finit par repondre
+    debloquer = threading.Event()
+    cible_appelee = threading.Event()
+
+    @contextmanager
+    def verrou_lent(_cle):
+        debloquer.wait(timeout=2.0)
+        yield True
+
+    monkeypatch.setattr(edr_sync, "verrou_unique", verrou_lent)
+    statut = edr_sync.demarrer_tache_verrouillee(lambda: cible_appelee.set(), delai_attente_sec=0.08)
+    assert statut == "erreur"
+    debloquer.set()
+    time.sleep(0.1)
+    assert not cible_appelee.is_set()
+
+
+def test_relecture_p13_v1_synchroniser_limite_12_par_heure(session_memoire, env_edr, monkeypatch):
+    from types import SimpleNamespace
+    from app.routers import api_v1
+
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "api.exemple.test")
+    monkeypatch.setattr(edr_socle.netguard, "probleme_hote", lambda h, reseau_prive=None: None)
+    _configurer_mode_api(session_memoire, "https://api.exemple.test")
+    monkeypatch.setattr(
+        edr_sync,
+        "lancer_synchro_arriere_plan",
+        lambda *a, **kw: {"lance": True, "en_cours": True, "statut": "lancee"},
+    )
+    appels = {"n": 0}
+
+    def faux_consommer(cle, limite):
+        assert cle == "edr_api_sync:token:42"
+        assert limite == edr_sync.SYNCHROS_PAR_HEURE
+        appels["n"] += 1
+        return appels["n"] <= limite
+
+    monkeypatch.setattr(api_v1.anti_flood, "consommer", faux_consommer)
+
+    class _FakeAuth:
+        actor = "token-test"
+        token = SimpleNamespace(id=42)
+        scope = GLOBAL
+
+        def need(self, _droit):
+            return None
+
+    req = SimpleNamespace(headers={}, client=SimpleNamespace(host="127.0.0.1"))
+    for _ in range(edr_sync.SYNCHROS_PAR_HEURE):
+        rep = api_v1.synchroniser_api_edr_v1(req, None, auth=_FakeAuth(), session=session_memoire)
+        assert rep["lance"] is True
+    with pytest.raises(HTTPException) as exc_429:
+        api_v1.synchroniser_api_edr_v1(req, None, auth=_FakeAuth(), session=session_memoire)
+    assert exc_429.value.status_code == 429
+
+
+def test_relecture_p14_executer_synchronisation_retiree():
+    assert not hasattr(edr_sync, "executer_synchronisation")
+
+
+def test_relecture_p15_decoder_json_objet_attrape_recursion_error():
+    profond = (b'{"a":' * 12000) + b"1" + (b"}" * 12000)
+    with pytest.raises(edr_sync.StructureInattendueEdrError):
+        edr_sync.decoder_json_objet(profond, "machines")

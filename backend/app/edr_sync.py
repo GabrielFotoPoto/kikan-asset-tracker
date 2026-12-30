@@ -38,16 +38,21 @@ import ssl
 import threading
 import time
 from typing import Literal, Optional, Protocol
-import urllib.error
-import urllib.parse
-import urllib.request
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlmodel import Session
 
-from . import appsettings, edr_connecteur_oauth_curseur as adaptateur_defaut, edr_import, edr_socle, journal_securise, netguard
+from . import (
+    appsettings,
+    edr_connecteur_oauth_curseur as adaptateur_defaut,
+    edr_import,
+    edr_socle,
+    journal_securise,
+    netguard,
+    webhooks,
+)
 from .audit import audit_scelle
 from .db import engine
 from .depot_verrou import _engine_verrou, verrou_unique
@@ -67,6 +72,8 @@ TESTS_PAR_HEURE = 12
 SYNCHROS_PAR_HEURE = 12
 USER_AGENT = "Kikan-EDR/1"
 SYNCHRO_EN_COURS_MSG = "Une synchronisation API EDR est déjà en cours : réessayez dans quelques instants."
+SYNCHRO_INDISPONIBLE_MSG = "Service de synchronisation API EDR momentanément indisponible : réessayez plus tard."
+TROP_DE_SYNCHROS_MSG = "Trop de synchronisations API EDR dans l'heure : réessayez plus tard."
 
 
 # --- Exceptions (jamais de secret ni de corps d'erreur distant dans leurs messages) ---
@@ -237,7 +244,7 @@ def erreur_http_partie(statut: int, partie: str) -> ErreurEdrApi:
 def decoder_json_objet(donnees: bytes, partie: str) -> dict:
     try:
         obj = json.loads(donnees.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise StructureInattendueEdrError(f"Réponse JSON illisible pour la partie {partie}.") from exc
     if not isinstance(obj, dict):
         raise StructureInattendueEdrError(f"Objet JSON attendu pour la partie {partie}.")
@@ -245,33 +252,6 @@ def decoder_json_objet(donnees: bytes, partie: str) -> dict:
 
 
 # --- Client HTTP epingle (HTTPS seul, 0 redirection, 0 proxy, 5 Mo max, 360 req/min) ---
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise RedirectionRefuseeEdrError(f"Redirection HTTP {code} refusée par le connecteur API EDR.")
-
-
-class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
-    def __init__(self, cibles: list, *, context: ssl.SSLContext, echeance):
-        super().__init__(context=context)
-        self._cibles = cibles
-        self._ssl_ctx = context
-        self._echeance = echeance
-
-    def https_open(self, req):
-        cibles, ctx, echeance = self._cibles, self._ssl_ctx, self._echeance
-
-        class _Conn(http.client.HTTPSConnection):
-            def connect(self_c):
-                raw = netguard.connecter_epingle(cibles, echeance=echeance)
-                try:
-                    self_c.sock = ctx.wrap_socket(raw, server_hostname=self_c.host)
-                except BaseException:
-                    raw.close()
-                    raise
-
-        return self.do_open(_Conn, req, context=ctx)
-
 
 def _normaliser_chemin_strict(chemin: str) -> str:
     """Rejette toute tentative de traversee, encodage %xx, double slash, query ou schema."""
@@ -316,8 +296,13 @@ class ClientHttpEdr:
         self._port = port
         self._liste_blanche = liste_blanche if liste_blanche is not None else adaptateur_defaut.LISTE_BLANCHE
         self._max_octets = max_octets
-        self._echeance_mono = time.monotonic() + max(1.0, float(duree_max_sec))
-        self._ssl_ctx = ssl_context if ssl_context is not None else ssl.create_default_context()
+        self._echeance_mono = time.monotonic() + max(0.05, float(duree_max_sec))
+        if ssl_context is not None:
+            self._ssl_ctx = ssl_context
+        else:
+            ctx = ssl.create_default_context()
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+            self._ssl_ctx = ctx
         self._instants_req: deque[float] = deque()
 
     def _verifier_hote_autorise(self) -> None:
@@ -332,6 +317,12 @@ class ClientHttpEdr:
         if restant <= 0:
             raise DelaiEdrError("Durée maximale de synchronisation API EDR dépassée.")
         return min(TIMEOUT_REQUETE_SEC, restant)
+
+    def _temps_restant_socket(self, echeance_req: float) -> float:
+        restant = min(self._echeance_mono, echeance_req) - time.monotonic()
+        if restant <= 0:
+            raise socket.timeout("echeance requete API EDR depassee")
+        return restant
 
     def _respecter_debit(self) -> None:
         maintenant = time.monotonic()
@@ -367,6 +358,10 @@ class ClientHttpEdr:
         # 3. Delai global + cadence 360 req/min
         self._respecter_debit()
         timeout_req = self._temps_restant()
+        echeance_req = time.monotonic() + timeout_req
+
+        def _delai_restant() -> float:
+            return self._temps_restant_socket(echeance_req)
 
         # 4. Garde netguard + resolution epinglee (reseau_prive=False par defaut)
         try:
@@ -380,69 +375,75 @@ class ClientHttpEdr:
         except OSError:
             raise ReseauEdrError(f"Impossible de résoudre le serveur API EDR ({partie}).") from None
 
-        opener = urllib.request.build_opener(
-            _NoRedirect(),
-            urllib.request.ProxyHandler({}),
-            _PinnedHTTPSHandler(cibles, context=self._ssl_ctx, echeance=self._temps_restant),
-        )
         entetes_req = {
             "User-Agent": USER_AGENT,
             "Accept": "application/json",
             "Accept-Encoding": "identity",
+            "Connection": "close",
         }
         if headers:
             entetes_req.update(headers)
-        req = urllib.request.Request(
-            f"{self._base_url}{chemin_propre}",
-            data=body,
-            headers=entetes_req,
-            method=meth,
-        )
 
+        raw = None
+        conn = None
         try:
-            with opener.open(req, timeout=timeout_req) as rep:
-                statut = int(getattr(rep, "status", 200))
-                if 300 <= statut < 400:
-                    raise RedirectionRefuseeEdrError(f"Redirection HTTP {statut} refusée.")
-                if _est_encode(rep.headers):
-                    raise ReponseInvalideEdrError(f"Réponse compressée refusée pour la partie {partie}.")
-                cl = rep.headers.get("Content-Length")
-                if cl is not None:
-                    try:
-                        if int(cl) > self._max_octets:
-                            raise ReponseTropVolumineuseEdrError(
-                                f"Réponse API EDR trop volumineuse pour la partie {partie}."
-                            )
-                    except ValueError:
-                        pass
-                tampon = bytearray()
-                while True:
-                    self._temps_restant()
-                    morceau = rep.read(16384)
-                    if not morceau:
-                        break
-                    tampon.extend(morceau)
-                    if len(tampon) > self._max_octets:
+            raw = netguard.connecter_epingle(cibles, echeance=_delai_restant)
+            raw.settimeout(_delai_restant())
+            sock = self._ssl_ctx.wrap_socket(raw, server_hostname=self._hote)
+            conn = http.client.HTTPSConnection(self._hote, self._port)
+            conn.sock = webhooks._SocketEcheance(sock, _delai_restant, max_octets=self._max_octets + 65536)
+            conn.request(meth, chemin_propre, body=body, headers=entetes_req)
+            rep = conn.getresponse()
+            statut = int(rep.status)
+            if 300 <= statut < 400:
+                raise RedirectionRefuseeEdrError(f"Redirection HTTP {statut} refusée.")
+            if statut != 200:
+                # Ne jamais lire ni exposer le corps d'erreur distant (peut refleter un secret ou jeton).
+                return statut, b""
+            if _est_encode(rep.headers):
+                raise ReponseInvalideEdrError(f"Réponse compressée refusée pour la partie {partie}.")
+            cl = rep.headers.get("Content-Length")
+            if cl is not None:
+                try:
+                    if int(cl) > self._max_octets:
                         raise ReponseTropVolumineuseEdrError(
                             f"Réponse API EDR trop volumineuse pour la partie {partie}."
                         )
-                return statut, bytes(tampon)
+                except ValueError:
+                    pass
+            tampon = bytearray()
+            while True:
+                _delai_restant()
+                morceau = rep.read1(16384)
+                if not morceau:
+                    break
+                tampon.extend(morceau)
+                if len(tampon) > self._max_octets:
+                    raise ReponseTropVolumineuseEdrError(
+                        f"Réponse API EDR trop volumineuse pour la partie {partie}."
+                    )
+            return statut, bytes(tampon)
         except ErreurEdrApi:
             raise
-        except urllib.error.HTTPError as exc:
-            # Ne jamais lire ni exposer le corps d'erreur distant (peut refleter un secret ou jeton).
-            code = int(exc.code)
-            try:
-                exc.close()
-            except Exception:  # noqa: BLE001
-                pass
-            if 300 <= code < 400:
-                raise RedirectionRefuseeEdrError(f"Redirection HTTP {code} refusée.") from None
-            return code, b""
+        except webhooks.ReponseTropGrandeError:
+            raise ReponseTropVolumineuseEdrError(
+                f"Réponse API EDR trop volumineuse pour la partie {partie}."
+            ) from None
         except (TimeoutError, socket.timeout):
             raise DelaiEdrError(f"Délai dépassé lors de l'appel API EDR ({partie}).") from None
-        except (urllib.error.URLError, ssl.SSLError, http.client.HTTPException, OSError):
+        except (ssl.SSLError, http.client.HTTPException, OSError):
             raise ReseauEdrError(f"Erreur réseau ou TLS lors de l'appel API EDR ({partie}).") from None
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            elif raw is not None:
+                try:
+                    raw.close()
+                except Exception:  # noqa: BLE001
+                    pass
 
 
 # --- Etat persiste (Setting JSON) et detection "en cours" par le verrou 4_100_882 ---
@@ -480,18 +481,29 @@ def _ecrire_etat_brut(session: Session, etat: dict) -> None:
 
 
 def synchro_en_cours() -> bool:
-    """Deduit l'etat 'en cours' du verrou PostgreSQL 4_100_882 (jamais un drapeau bloque)."""
+    """Deduit l'etat 'en cours' en lisant pg_locks pour VERROU_SYNC_API sans prendre de verrou."""
     try:
         if _engine_verrou.dialect.name != "postgresql":
             return False
+        haut = (VERROU_SYNC_API >> 32) & 0xFFFFFFFF
+        bas = VERROU_SYNC_API & 0xFFFFFFFF
         with _engine_verrou.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
-            pris = bool(
-                conn.execute(text("SELECT pg_try_advisory_lock(:cle)"), {"cle": VERROU_SYNC_API}).scalar()
+            return bool(
+                conn.execute(
+                    text(
+                        "SELECT EXISTS ("
+                        "  SELECT 1 FROM pg_locks"
+                        "  WHERE locktype = 'advisory'"
+                        "    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+                        "    AND objsubid = 1"
+                        "    AND classid::bigint = :haut"
+                        "    AND objid::bigint = :bas"
+                        "    AND granted"
+                        ")"
+                    ),
+                    {"haut": haut, "bas": bas},
+                ).scalar()
             )
-            if pris:
-                conn.execute(text("SELECT pg_advisory_unlock(:cle)"), {"cle": VERROU_SYNC_API})
-                return False
-            return True
     except Exception:  # noqa: BLE001
         return False
 
@@ -546,6 +558,10 @@ def tester_connexion(
     """Teste la connexion API EDR sans rien ecrire dans les tables machines, avec trace d'audit scellee."""
     reglages = edr_socle.lire_reglages(session)
     url_api, cid, csec, acc = _verifier_prerequis_config(reglages)
+    lire_cves = bool(reglages["lire_cves"])
+    lire_log = bool(reglages["lire_logiciels"])
+    # Fermer la transaction SQL de lecture avant tout appel reseau (jusqu'a 30 s).
+    session.rollback()
     conn = connecteur or adaptateur_defaut.ConnecteurOAuthCurseur()
     client = ClientHttpEdr(
         url_api,
@@ -553,8 +569,6 @@ def tester_connexion(
         duree_max_sec=30.0,
         ssl_context=ssl_context,
     )
-    lire_cves = bool(reglages["lire_cves"])
-    lire_log = bool(reglages["lire_logiciels"])
     try:
         res = conn.tester_connexion(
             client,
@@ -622,6 +636,26 @@ def _collecter_hors_sql(
     )
 
 
+_CLES_REGLAGES_ET_ETAT: tuple[str, ...] = tuple(sorted((*edr_socle.CLES_REGLAGES, CLE_API_ETAT)))
+
+
+def _empreinte_reglages_sync(reglages: dict) -> tuple:
+    return (
+        bool(reglages["actif"]),
+        reglages["mode"],
+        reglages["url_api"],
+        bool(reglages["lire_cves"]),
+        bool(reglages["lire_logiciels"]),
+    )
+
+
+def _reglages_inchanges(session: Session, reglages_avant: dict) -> bool:
+    actuels = edr_socle.lire_reglages(session)
+    if not actuels["actif"] or actuels["mode"] != "api":
+        return False
+    return _empreinte_reglages_sync(actuels) == _empreinte_reglages_sync(reglages_avant)
+
+
 def _enregistrer_resultat_sync(
     session: Session,
     reglages: dict,
@@ -634,22 +668,25 @@ def _enregistrer_resultat_sync(
     ip: Optional[str],
 ) -> dict:
     maintenant = utcnow()
-    precedent = _lire_etat_brut(session)
     delai_retry = int(reglages["delai_nouvel_essai_minutes"])
     freq_h = int(reglages["frequence_heures"])
 
     if erreur is not None or collecte is None:
         motif = str(erreur or "Erreur de synchronisation API EDR")[:200]
         prochain = maintenant + timedelta(minutes=delai_retry)
-        nouvel_etat = {
-            **precedent,
-            "dernier_statut": "erreur",
-            "dernier_motif": motif,
-            "dernier_essai_le": _iso_utc(maintenant),
-            "prochain_essai_le": _iso_utc(prochain),
-        }
         try:
-            appsettings.verrouiller(session, (CLE_API_ETAT,))
+            appsettings.verrouiller(session, _CLES_REGLAGES_ET_ETAT)
+            if not _reglages_inchanges(session, reglages):
+                session.rollback()
+                return {"statut": "ignore", "dernier_motif": None}
+            precedent = _lire_etat_brut(session)
+            nouvel_etat = {
+                **precedent,
+                "dernier_statut": "erreur",
+                "dernier_motif": motif,
+                "dernier_essai_le": _iso_utc(maintenant),
+                "prochain_essai_le": _iso_utc(prochain),
+            }
             _ecrire_etat_brut(session, nouvel_etat)
             audit_scelle(
                 session,
@@ -674,6 +711,14 @@ def _enregistrer_resultat_sync(
         }
 
     try:
+        # Ordre des verrous : rang 1 (4_100_881 puis 4_100_891 via appsettings.verrouiller) ->
+        # rang 7 (Setting puis edr_machines) -> rang 8 (audit_scelle).
+        edr_import._verrouiller_brique(session)
+        appsettings.verrouiller(session, _CLES_REGLAGES_ET_ETAT)
+        if not _reglages_inchanges(session, reglages):
+            session.rollback()
+            return {"statut": "ignore", "dernier_motif": None}
+        precedent = _lire_etat_brut(session)
         statut_ecrit, compte, alerte = edr_import.enregistrer_cliche_api(
             session,
             collecte.machines,
@@ -747,43 +792,15 @@ def _enregistrer_resultat_sync(
         raise
 
 
-def executer_synchronisation(
-    session: Session,
-    *,
-    acteur: str,
-    confirmer_disparitions: bool = False,
-    action_audit: str = "edr_api_sync",
-    ip: Optional[str] = None,
-    ssl_context: ssl.SSLContext | None = None,
-    connecteur: ConnecteurEdrApi | None = None,
-) -> dict:
-    """Execute une synchronisation synchrone sur la session fournie (tests unitaires)."""
-    reglages = edr_socle.lire_reglages(session)
-    collecte = None
-    erreur: ErreurEdrApi | None = None
-    try:
-        collecte = _collecter_hors_sql(reglages, ssl_context=ssl_context, connecteur=connecteur)
-    except ErreurEdrApi as exc:
-        erreur = exc
-    return _enregistrer_resultat_sync(
-        session,
-        reglages,
-        collecte,
-        erreur,
-        acteur=acteur,
-        confirmer_disparitions=confirmer_disparitions,
-        action_audit=action_audit,
-        ip=ip,
-    )
-
-
 def _executer_cycle_sans_session_ouverte(
     *,
     acteur: str,
     confirmer_disparitions: bool,
     action_audit: str,
     ip: Optional[str],
-) -> None:
+    ssl_context: ssl.SSLContext | None = None,
+    connecteur: ConnecteurEdrApi | None = None,
+) -> dict:
     """Zero session SQL ouverte pendant les appels reseau : lecture courte -> reseau -> ecriture courte."""
     with Session(engine) as session:
         reglages = edr_socle.lire_reglages(session)
@@ -791,7 +808,7 @@ def _executer_cycle_sans_session_ouverte(
     collecte = None
     erreur: ErreurEdrApi | None = None
     try:
-        collecte = _collecter_hors_sql(reglages)
+        collecte = _collecter_hors_sql(reglages, ssl_context=ssl_context, connecteur=connecteur)
     except ErreurEdrApi as exc:
         erreur = exc
     except Exception as exc:  # noqa: BLE001
@@ -800,7 +817,7 @@ def _executer_cycle_sans_session_ouverte(
 
     with Session(engine) as session:
         try:
-            _enregistrer_resultat_sync(
+            return _enregistrer_resultat_sync(
                 session,
                 reglages,
                 collecte,
@@ -816,32 +833,65 @@ def _executer_cycle_sans_session_ouverte(
                 log, "Echec d'enregistrement du resultat de synchronisation API EDR (%s)", type(exc).__name__, exc=exc
             )
 
+    # Transaction neuve pour persister l'etat 'erreur' et le prochain essai apres echec d'ecriture inattendu.
+    erreur_ecriture = ErreurEdrApi("Erreur interne lors de l'enregistrement de la synchronisation API EDR.")
+    with Session(engine) as session_err:
+        try:
+            return _enregistrer_resultat_sync(
+                session_err,
+                reglages,
+                None,
+                erreur_ecriture,
+                acteur=acteur,
+                confirmer_disparitions=confirmer_disparitions,
+                action_audit=action_audit,
+                ip=ip,
+            )
+        except Exception as exc_err:  # noqa: BLE001
+            session_err.rollback()
+            journal_securise.erreur(
+                log, "Echec d'enregistrement de l'etat d'erreur API EDR (%s)", type(exc_err).__name__, exc=exc_err
+            )
+            return {"statut": "erreur", "dernier_motif": str(erreur_ecriture)}
 
-def demarrer_tache_verrouillee(cible) -> bool:
+
+def demarrer_tache_verrouillee(cible, *, delai_attente_sec: float = 5.0) -> Literal["pris", "occupe", "erreur"]:
     """Acquiert VERROU_SYNC_API (4_100_882) dans un thread d'arriere-plan.
 
-    Attend uniquement le resultat immediat de pg_try_advisory_lock (non bloquant) :
-    renvoie True si le verrou est acquis et la tache lancee, False si deja en cours (409).
+    Attend le resultat immediat de pg_try_advisory_lock (non bloquant) :
+    - "pris" : verrou acquis et tache lancee ;
+    - "occupe" : verrou deja tenu par une autre synchro (409) ;
+    - "erreur" : panne de connexion ou delai depasse (503), sans lancement tardif.
     """
     pret = threading.Event()
-    resultat = {"pris": False}
+    verrou_etat = threading.Lock()
+    etat: dict = {"statut": None, "annule": False}
 
     def _run() -> None:
         try:
             with verrou_unique(VERROU_SYNC_API) as pris:
-                resultat["pris"] = pris
-                pret.set()
+                with verrou_etat:
+                    if etat["annule"]:
+                        return
+                    etat["statut"] = "pris" if pris else "occupe"
+                    pret.set()
                 if not pris:
                     return
                 cible()
         except Exception as exc:  # noqa: BLE001
-            if not pret.is_set():
+            with verrou_etat:
+                if not etat["annule"] and etat["statut"] is None:
+                    etat["statut"] = "erreur"
                 pret.set()
             journal_securise.erreur(log, "Echec du fil de synchronisation API EDR (%s)", type(exc).__name__, exc=exc)
 
     threading.Thread(target=_run, name="kikan-edr-sync", daemon=True).start()
-    pret.wait(timeout=5.0)
-    return bool(resultat["pris"])
+    pret.wait(timeout=delai_attente_sec)
+    with verrou_etat:
+        if etat["statut"] is None:
+            etat["annule"] = True
+            return "erreur"
+        return etat["statut"]
 
 
 def lancer_synchro_arriere_plan(
@@ -852,8 +902,10 @@ def lancer_synchro_arriere_plan(
     action_audit: str = "edr_api_sync",
     ip: Optional[str] = None,
 ) -> dict:
-    """Valide les prerequis puis lance la synchronisation API EDR en arriere-plan (202 ou 409)."""
+    """Valide les prerequis puis lance la synchronisation API EDR en arriere-plan (202, 409, 422 ou 503)."""
     reglages = edr_socle.lire_reglages(session)
+    if not reglages["actif"]:
+        raise HTTPException(422, "Source EDR désactivée")
     if reglages["mode"] != "api":
         raise HTTPException(422, "La source EDR n'est pas en mode API.")
     try:
@@ -869,7 +921,7 @@ def lancer_synchro_arriere_plan(
             "Configuration API EDR incomplète (adresse ou identifiants d'environnement manquants).",
         ) from exc
 
-    lancee = demarrer_tache_verrouillee(
+    statut = demarrer_tache_verrouillee(
         lambda: _executer_cycle_sans_session_ouverte(
             acteur=acteur,
             confirmer_disparitions=confirmer_disparitions,
@@ -877,8 +929,10 @@ def lancer_synchro_arriere_plan(
             ip=ip,
         )
     )
-    if not lancee:
+    if statut == "occupe":
         raise HTTPException(409, SYNCHRO_EN_COURS_MSG)
+    if statut != "pris":
+        raise HTTPException(503, SYNCHRO_INDISPONIBLE_MSG)
     return {"lance": True, "en_cours": True, "statut": "lancee"}
 
 

@@ -24504,7 +24504,7 @@
     },
     "/v1/edr/api/synchroniser": {
       "post": {
-        "description": "Jeton outil a portee globale, droits edr_ecriture et edr_lecture. Renvoie 202 immediatement ; 409 si une synchronisation est deja en cours ; l'adresse API reste modifiable uniquement a l'ecran.",
+        "description": "Jeton outil a portee globale, droits edr_ecriture et edr_lecture. Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ; 422 si source desactivee, mode non API ou configuration incomplete ; 503 si le verrou est indisponible ; l'adresse API reste modifiable uniquement a l'ecran.",
         "operationId": "synchroniser_api_edr_v1_v1_edr_api_synchroniser_post",
         "parameters": [
           {
@@ -24592,7 +24592,7 @@
                 }
               }
             },
-            "description": "Configuration API EDR incomplete ou mode non API"
+            "description": "Source EDR desactivee, mode non API ou configuration incomplete"
           },
           "429": {
             "content": {
@@ -24602,7 +24602,7 @@
                 }
               }
             },
-            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "description": "Trop de synchronisations API EDR dans l'heure",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",
@@ -24620,7 +24620,7 @@
                 }
               }
             },
-            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "description": "Service de synchronisation API EDR momentaneement indisponible",
             "headers": {
               "Retry-After": {
                 "description": "Secondes a attendre avant de reessayer",

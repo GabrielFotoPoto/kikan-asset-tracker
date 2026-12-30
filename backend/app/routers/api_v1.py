@@ -6971,16 +6971,21 @@ def get_etat_api_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = De
 @router.post("/edr/api/synchroniser", status_code=202, response_model=edr_sync.LancementSynchroEdrOut,
              summary="Lancer une synchronisation API EDR en arriere-plan",
              description="Jeton outil a portee globale, droits edr_ecriture et edr_lecture. "
-                         "Renvoie 202 immediatement ; 409 si une synchronisation est deja en cours ; "
+                         "Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ; "
+                         "422 si source desactivee, mode non API ou configuration incomplete ; 503 si le verrou est indisponible ; "
                          "l'adresse API reste modifiable uniquement a l'ecran.",
              responses=_erreurs({403: ECRITURE_REFUSEE, 409: "Synchronisation deja en cours",
-                                 422: "Configuration API EDR incomplete ou mode non API"}),
+                                 422: "Source EDR desactivee, mode non API ou configuration incomplete",
+                                 429: "Trop de synchronisations API EDR dans l'heure",
+                                 503: "Service de synchronisation API EDR momentaneement indisponible"}),
              openapi_extra=_droits_cumules("edr_ecriture", "edr_lecture"))
 def synchroniser_api_edr_v1(request: Request, data: edr_sync.SynchroniserEdrIn | None = None,
                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("edr_ecriture")
     auth.need("edr_lecture")
     _exiger_portee_globale(auth)
+    if not anti_flood.consommer(f"edr_api_sync:token:{auth.token.id}", edr_sync.SYNCHROS_PAR_HEURE):
+        raise HTTPException(429, edr_sync.TROP_DE_SYNCHROS_MSG)
     confirmer = bool(data.confirmer_disparitions) if data is not None else False
     return edr_sync.lancer_synchro_arriere_plan(
         session,
