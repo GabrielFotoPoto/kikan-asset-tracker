@@ -1671,3 +1671,40 @@ def test_relecture_r2_p7_date_zero_repli_agent_at(tmp_path, env_edr, monkeypatch
         assert par_id["ZZ-TEST-Z1"] == datetime(2026, 12, 18, 8, 15, 0)
         assert par_id["ZZ-TEST-Z2"] is None
         assert col.sans_date == 1
+
+
+def test_tls_certificat_non_approuve_leve_reseau_sans_envoi_identifiants(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, _ = _generer_certificat_local(tmp_path)
+    autre_ca_dir = tmp_path / "autre_ca"
+    autre_ca_dir.mkdir()
+    _, ctx_cli_non_fiable = _generer_certificat_local(autre_ca_dir)
+
+    def handler_jamais_atteint(m, path, e, c):
+        return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+
+    with _FauxServeurEdr(handler_jamais_atteint, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        client = edr_sync.ClientHttpEdr(srv.url, ssl_context=ctx_cli_non_fiable)
+        with pytest.raises(edr_sync.ReseauEdrError) as exc_info:
+            client.requete(
+                "POST",
+                adaptateur.CHEMIN_TOKEN,
+                headers={"Authorization": f"Bearer {SECRET_ACCESS_TOKEN}"},
+                body=b"grant_type=client_credentials&scope=read",
+                partie="jeton",
+            )
+        assert "TLS" in str(exc_info.value)
+        assert exc_info.value.__cause__ is None
+        assert len(srv.appels) == 0
+
+        _configurer_mode_api(session_memoire, srv.url)
+        res = edr_sync.tester_connexion(
+            session_memoire,
+            acteur="admin-test",
+            ssl_context=ctx_cli_non_fiable,
+        )
+        assert res["ok"] is False
+        assert "TLS" in (res["motif"] or "")
+        assert len(srv.appels) == 0

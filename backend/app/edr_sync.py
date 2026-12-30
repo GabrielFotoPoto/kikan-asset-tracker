@@ -433,12 +433,13 @@ class ClientHttpEdr:
             ) from None
         except (TimeoutError, socket.timeout):
             raise DelaiEdrError(f"Délai dépassé lors de l'appel API EDR ({partie}).") from None
+        except (ssl.SSLError, http.client.HTTPException, OSError):
+            raise ReseauEdrError(f"Erreur réseau ou TLS lors de l'appel API EDR ({partie}).") from None
         except ValueError:
+            # Apres ssl.SSLError : ssl.SSLCertVerificationError herite aussi de ValueError.
             raise ReponseInvalideEdrError(
                 f"En-tête ou requête API EDR invalide ({partie})."
             ) from None
-        except (ssl.SSLError, http.client.HTTPException, OSError):
-            raise ReseauEdrError(f"Erreur réseau ou TLS lors de l'appel API EDR ({partie}).") from None
         finally:
             if conn is not None:
                 try:
