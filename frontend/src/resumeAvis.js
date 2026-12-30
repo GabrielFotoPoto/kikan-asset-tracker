@@ -45,7 +45,7 @@ const BALISES_HTML_CONNUES = new Set([
   "em", "embed",
   "fieldset", "figcaption", "figure", "footer", "form",
   "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html",
-  "i", "iframe", "img", "input", "ins",
+  "i", "iframe", "input", "ins",
   "kbd", "label", "legend", "li", "link",
   "main", "map", "mark", "meta", "nav", "noscript",
   "object", "ol", "option", "output",

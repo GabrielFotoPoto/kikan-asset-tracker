@@ -130,12 +130,13 @@ test("critere 3 : script, img onerror et lien javascript ne creent aucun element
   const blocs = analyserResumeAvis(brut);
   const types = collecterTypes(blocs);
   assert.ok(!types.has("lien"), `Aucun lien actif attendu, trouve : ${[...types]}`);
+  assert.ok(!types.has("img"), `Aucun element img attendu, trouve : ${[...types]}`);
   const texte = blocs.map((b) => texteBrut(b.contenu)).join("\n");
   assert.ok(!texte.includes("<script"), texte);
-  assert.ok(!texte.includes("<img"), texte);
-  assert.ok(!texte.includes("onerror"), texte);
+  assert.ok(texte.includes('<img src=x onerror="alert(2)">'), texte);
   assert.ok(!texte.includes("javascript:"), texte);
   assert.ok(texte.includes("cliquer"), texte);
+  assert.ok(texte.includes("http (http://exemple.test)"), texte);
   assert.ok(texte.includes("brut"), texte);
 });
 
