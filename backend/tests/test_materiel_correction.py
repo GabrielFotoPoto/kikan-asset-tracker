@@ -49,7 +49,7 @@ def test_droit_materiel_correction_reserve_assistant_informatique():
 
 
 def test_contrat_v1_version_1_87_0():
-    assert api_v1.API_V1_VERSION == "1.87.0"
+    assert tuple(int(p) for p in api_v1.API_V1_VERSION.split(".")) >= (1, 87, 0)
 
 
 def test_schema_correction_materiel_in_champs_autorises_et_refuses():

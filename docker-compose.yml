@@ -121,6 +121,12 @@ services:
       KIKAN_GLPI_CA_BUNDLE: ${KIKAN_GLPI_CA_BUNDLE:-}
       KIKAN_GLPI_PROXY: ${KIKAN_GLPI_PROXY:-}
       KIKAN_GLPI_ALLOW_HTTP: ${KIKAN_GLPI_ALLOW_HTTP:-}
+      # Connecteur API EDR en lecture seule (facultatif, desactive par defaut) : identifiants et hote autorise en environnement uniquement.
+      KIKAN_EDR_CLIENT_ID: ${KIKAN_EDR_CLIENT_ID:-}
+      KIKAN_EDR_CLIENT_SECRET: ${KIKAN_EDR_CLIENT_SECRET:-}
+      KIKAN_EDR_ACCOUNT_ID: ${KIKAN_EDR_ACCOUNT_ID:-}
+      KIKAN_EDR_HOTE_AUTORISE: ${KIKAN_EDR_HOTE_AUTORISE:-}
+      KIKAN_EDR_RESEAU_PRIVE: ${KIKAN_EDR_RESEAU_PRIVE:-}
       # Conversion des chartes Word en PDF (service isole, sans acces Internet). Vide = desactivee.
       KIKAN_WORD_CONVERTER_URL: ${KIKAN_WORD_CONVERTER_URL:-http://converter:8090}
       KIKAN_CORS_ORIGINS: ${KIKAN_CORS_ORIGINS:-}

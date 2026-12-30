@@ -7133,6 +7133,142 @@
         "title": "EtapeParcoursOut",
         "type": "object"
       },
+      "EtatApiEdrOut": {
+        "properties": {
+          "alerte_reduction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlerteReductionEdrOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "compte": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompteImportEdrOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dernier_essai_le": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dernier Essai Le"
+          },
+          "dernier_motif": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dernier Motif"
+          },
+          "dernier_statut": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ok",
+                  "erreur",
+                  "a_confirmer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dernier Statut"
+          },
+          "derniere_lecture_le": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derniere Lecture Le"
+          },
+          "en_cours": {
+            "title": "En Cours",
+            "type": "boolean"
+          },
+          "etat_cves": {
+            "default": "non_lue",
+            "enum": [
+              "lue",
+              "non_lue"
+            ],
+            "title": "Etat Cves",
+            "type": "string"
+          },
+          "etat_logiciels": {
+            "default": "non_lue",
+            "enum": [
+              "lue",
+              "non_lue"
+            ],
+            "title": "Etat Logiciels",
+            "type": "string"
+          },
+          "hote_autorise_configure": {
+            "title": "Hote Autorise Configure",
+            "type": "boolean"
+          },
+          "mode_actif": {
+            "title": "Mode Actif",
+            "type": "string"
+          },
+          "prochain_essai_le": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prochain Essai Le"
+          },
+          "secrets_configures": {
+            "title": "Secrets Configures",
+            "type": "boolean"
+          },
+          "source_active": {
+            "title": "Source Active",
+            "type": "boolean"
+          },
+          "url_configuree": {
+            "title": "Url Configuree",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "en_cours",
+          "mode_actif",
+          "source_active",
+          "url_configuree",
+          "hote_autorise_configure",
+          "secrets_configures"
+        ],
+        "title": "EtatApiEdrOut",
+        "type": "object"
+      },
       "EtatLdapOut": {
         "properties": {
           "actif": {
@@ -9170,6 +9306,30 @@
           "deja_echoue"
         ],
         "title": "LaissesDeCoteOut",
+        "type": "object"
+      },
+      "LancementSynchroEdrOut": {
+        "properties": {
+          "en_cours": {
+            "title": "En Cours",
+            "type": "boolean"
+          },
+          "lance": {
+            "title": "Lance",
+            "type": "boolean"
+          },
+          "statut": {
+            "const": "lancee",
+            "default": "lancee",
+            "title": "Statut",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lance",
+          "en_cours"
+        ],
+        "title": "LancementSynchroEdrOut",
         "type": "object"
       },
       "LangueParametreIn": {
@@ -13656,6 +13816,19 @@
             ],
             "title": "Delai Nouvel Essai Minutes"
           },
+          "duree_max_minutes": {
+            "anyOf": [
+              {
+                "maximum": 15.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duree Max Minutes"
+          },
           "frequence_heures": {
             "anyOf": [
               {
@@ -13668,6 +13841,28 @@
               }
             ],
             "title": "Frequence Heures"
+          },
+          "lire_cves": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lire Cves"
+          },
+          "lire_logiciels": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lire Logiciels"
           },
           "mode": {
             "anyOf": [
@@ -13745,9 +13940,24 @@
             "title": "Delai Nouvel Essai Minutes",
             "type": "integer"
           },
+          "duree_max_minutes": {
+            "default": 5,
+            "title": "Duree Max Minutes",
+            "type": "integer"
+          },
           "frequence_heures": {
             "title": "Frequence Heures",
             "type": "integer"
+          },
+          "lire_cves": {
+            "default": true,
+            "title": "Lire Cves",
+            "type": "boolean"
+          },
+          "lire_logiciels": {
+            "default": true,
+            "title": "Lire Logiciels",
+            "type": "boolean"
           },
           "mode": {
             "title": "Mode",
@@ -13767,6 +13977,11 @@
             },
             "title": "Types Materiel Suivis Ids",
             "type": "array"
+          },
+          "url_api": {
+            "default": "",
+            "title": "Url Api",
+            "type": "string"
           }
         },
         "required": [
@@ -13795,9 +14010,24 @@
             "title": "Delai Nouvel Essai Minutes",
             "type": "integer"
           },
+          "duree_max_minutes": {
+            "default": 5,
+            "title": "Duree Max Minutes",
+            "type": "integer"
+          },
           "frequence_heures": {
             "title": "Frequence Heures",
             "type": "integer"
+          },
+          "lire_cves": {
+            "default": true,
+            "title": "Lire Cves",
+            "type": "boolean"
+          },
+          "lire_logiciels": {
+            "default": true,
+            "title": "Lire Logiciels",
+            "type": "boolean"
           },
           "mode": {
             "title": "Mode",
@@ -13822,6 +14052,11 @@
             },
             "title": "Types Materiel Suivis Ids",
             "type": "array"
+          },
+          "url_api": {
+            "default": "",
+            "title": "Url Api",
+            "type": "string"
           }
         },
         "required": [
@@ -16906,6 +17141,18 @@
         "title": "SuppressionSalariesLotOut",
         "type": "object"
       },
+      "SynchroniserEdrIn": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmer_disparitions": {
+            "default": false,
+            "title": "Confirmer Disparitions",
+            "type": "boolean"
+          }
+        },
+        "title": "SynchroniserEdrIn",
+        "type": "object"
+      },
       "TauxEquipementOut": {
         "properties": {
           "equipes": {
@@ -19630,7 +19877,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.87.0"
+    "version": "1.88.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -24144,6 +24391,255 @@
           "api-v1"
         ],
         "x-kikan-droit": "correctifs_ecriture"
+      }
+    },
+    "/v1/edr/api/etat": {
+      "get": {
+        "description": "Jeton outil a portee globale, droit edr_lecture. Aucun secret ni liste de machines/CVE.",
+        "operationId": "get_etat_api_edr_v1_v1_edr_api_etat_get",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatApiEdrOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lire l'etat de la synchronisation API EDR",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "edr_lecture"
+      }
+    },
+    "/v1/edr/api/synchroniser": {
+      "post": {
+        "description": "Jeton outil a portee globale, droits edr_ecriture et edr_lecture. Renvoie 202 immediatement ; 409 si une synchronisation est deja en cours ; l'adresse API reste modifiable uniquement a l'ecran.",
+        "operationId": "synchroniser_api_edr_v1_v1_edr_api_synchroniser_post",
+        "parameters": [
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SynchroniserEdrIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LancementSynchroEdrOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Synchronisation deja en cours"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Configuration API EDR incomplete ou mode non API"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge (connexions a la base occupees) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lancer une synchronisation API EDR en arriere-plan",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "edr_ecriture",
+        "x-kikan-droits-cumules": [
+          "edr_ecriture",
+          "edr_lecture"
+        ]
       }
     },
     "/v1/edr/import": {

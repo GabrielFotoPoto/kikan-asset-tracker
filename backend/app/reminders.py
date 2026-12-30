@@ -32,7 +32,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from . import appsettings, certfr_veille_service, fuites_fournisseurs_service, journal_securise, mailer, purge, revue_acces, revue_periode
+from . import appsettings, certfr_veille_service, edr_sync, fuites_fournisseurs_service, journal_securise, mailer, purge, revue_acces, revue_periode
 from .audit import audit
 from .db import engine
 from .docname import fuseau, heure_locale, jour_local
@@ -644,6 +644,10 @@ def _loop() -> None:
             fuites_fournisseurs_service.passage_planifie()
         except Exception as exc:  # noqa: BLE001
             journal_securise.erreur(log, "Echec de la veille fuites fournisseurs (%s)", type(exc).__name__, exc=exc)
+        try:
+            edr_sync.passage_planifie()
+        except Exception as exc:  # noqa: BLE001
+            journal_securise.erreur(log, "Echec de la synchronisation API EDR (%s)", type(exc).__name__, exc=exc)
 
 
 def start_scheduler() -> None:

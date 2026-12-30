@@ -58,7 +58,7 @@ from .. import exploitation_actions, exploitation_actions_regles as actions_regl
 from .. import connecteurs_actions, connecteurs_actions_regles as connecteurs_regles_actions
 from .. import revues_rgpd_actions, revues_rgpd_actions_regles as revues_rgpd_regles
 from .. import comptes_entites_actions, comptes_entites_regles
-from .. import appsettings, duplication_materiel, edr_import, edr_socle, materiel_correction_api, suppressions_api, suppressions_regles, vm_import, vm_service
+from .. import appsettings, duplication_materiel, edr_import, edr_socle, edr_sync, materiel_correction_api, suppressions_api, suppressions_regles, vm_import, vm_service
 from .. import certfr_veille_service, conflit_concurrence
 from .certfr_veille import AvisProposesOut
 from .. import correctifs_import
@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.87.0"
+API_V1_VERSION = "1.88.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -6956,6 +6956,39 @@ def importer_edr_v1(request: Request, data: ImportEdrIn, auth: ApiAuth = Depends
     return edr_import.importer(session, _fichier_edr(data), data, auth.actor,
                                max_octets=edr_import.MAX_OCTETS_API, action_audit="api_edr_import",
                                ip=client_ip(request))
+
+
+@router.get("/edr/api/etat", response_model=edr_sync.EtatApiEdrOut,
+            summary="Lire l'etat de la synchronisation API EDR",
+            description="Jeton outil a portee globale, droit edr_lecture. Aucun secret ni liste de machines/CVE.",
+            responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("edr_lecture"))
+def get_etat_api_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    return edr_sync.lire_etat_api(session)
+
+
+@router.post("/edr/api/synchroniser", status_code=202, response_model=edr_sync.LancementSynchroEdrOut,
+             summary="Lancer une synchronisation API EDR en arriere-plan",
+             description="Jeton outil a portee globale, droits edr_ecriture et edr_lecture. "
+                         "Renvoie 202 immediatement ; 409 si une synchronisation est deja en cours ; "
+                         "l'adresse API reste modifiable uniquement a l'ecran.",
+             responses=_erreurs({403: ECRITURE_REFUSEE, 409: "Synchronisation deja en cours",
+                                 422: "Configuration API EDR incomplete ou mode non API"}),
+             openapi_extra=_droits_cumules("edr_ecriture", "edr_lecture"))
+def synchroniser_api_edr_v1(request: Request, data: edr_sync.SynchroniserEdrIn | None = None,
+                            auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("edr_ecriture")
+    auth.need("edr_lecture")
+    _exiger_portee_globale(auth)
+    confirmer = bool(data.confirmer_disparitions) if data is not None else False
+    return edr_sync.lancer_synchro_arriere_plan(
+        session,
+        acteur=auth.actor,
+        confirmer_disparitions=confirmer,
+        action_audit="api_edr_sync",
+        ip=client_ip(request),
+    )
 
 
 # Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).

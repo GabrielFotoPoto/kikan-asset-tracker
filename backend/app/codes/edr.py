@@ -42,6 +42,20 @@ CODES: dict[str, str] = {
     "Cette source EDR n'est pas en mode CSV.": "edr_source_mode_non_csv",
     "Fichier EDR : encodage base64 invalide.": "edr_import_base64_invalide",
     "Trop d'imports CSV EDR dans l'heure : réessayez plus tard.": "edr_import_trop_d_appels",
+    "url_api doit être une chaîne de caractères": "edr_reglage_url_api_invalide",
+    "Adresse API EDR invalide : HTTPS obligatoire (https://serveur)": "edr_reglage_url_api_invalide",
+    "KIKAN_EDR_HOTE_AUTORISE doit être configuré pour enregistrer une adresse API EDR": "edr_reglage_hote_autorise_absent",
+    "L'adresse API EDR ne correspond pas à l'hôte autorisé (KIKAN_EDR_HOTE_AUTORISE)": "edr_reglage_hote_non_autorise",
+    "Adresse de serveur API EDR non autorisée": "edr_reglage_hote_refuse",
+    "lire_cves doit être un booléen": "edr_reglage_lire_cves_booleen",
+    "lire_logiciels doit être un booléen": "edr_reglage_lire_logiciels_booleen",
+    "Au moins une partie (CVE ou logiciels) doit rester active": "edr_reglage_aucune_partie_active",
+    "La source EDR n'est pas en mode API.": "edr_api_mode_non_api",
+    "Hôte API EDR absent ou différent de KIKAN_EDR_HOTE_AUTORISE.": "edr_api_hote_non_autorise",
+    "Configuration API EDR incomplète (adresse ou identifiants d'environnement manquants).": "edr_api_configuration_incomplete",
+    "Une synchronisation API EDR est déjà en cours : réessayez dans quelques instants.": "edr_api_synchro_en_cours",
+    "Trop de tests de connexion API EDR dans l'heure : réessayez plus tard.": "edr_api_test_trop_d_appels",
+    "Trop de synchronisations API EDR dans l'heure : réessayez plus tard.": "edr_api_synchro_trop_d_appels",
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (

@@ -477,6 +477,14 @@ Le compte est **déclaré, pas vérifié** : c'est l'accès au serveur qui vaut 
 
 `cause` vaut `reprise`, `purge` (purge faite export éteint), `trou` (rang manquant depuis plus de 60 s ; l'export continue) ou `curseur_absent` ; une valeur non prouvée vaut `inconnu`. Créez une alerte sur le MSGID `trou-export` dans le SIEM. Le contrôle complet d'un journal rompu n'est refait que toutes les 15 minutes ou dès qu'une reprise est déclarée. Tant que l'annonce d'une reprise n'est pas partie (SIEM injoignable), la purge du journal est refusée (`409`). Pendant un arrêt, le signal de vie `signal-vie` ne part plus.
 
+### Connecteur API EDR en lecture seule (facultatif)
+
+Désactivé par défaut (`edr_actif = 0`, aucun appel sortant). Pour utiliser le mode API de la source EDR, renseignez ces variables dans `.env` (valeurs vides par défaut ; aucun secret n'est stocké en base) puis relancez `docker compose up -d` :
+
+- `KIKAN_EDR_CLIENT_ID`, `KIKAN_EDR_CLIENT_SECRET`, `KIKAN_EDR_ACCOUNT_ID` : identifiants du compte API en lecture seule.
+- `KIKAN_EDR_HOTE_AUTORISE` : hôte exact autorisé (port compris si différent de 443, par exemple `api.exemple.test` ou `api.exemple.test:443`). Obligatoire pour enregistrer l'adresse API à l'écran et recontrôlé avant chaque envoi de secret ou de jeton ; absent ou différent, aucun appel réseau n'est émis.
+- `KIKAN_EDR_RESEAU_PRIVE` : vide par défaut (adresses privées et de bouclage refusées par `netguard`) ; renseigner `autoriser` uniquement si le serveur API EDR est hébergé sur un réseau interne.
+
 ## 12. Aller plus loin
 
 - [SECURITY.md](../SECURITY.md) : modèle de sécurité, liste de contrôle de mise en production, risques acceptés.

@@ -215,8 +215,12 @@ class ImportEdrOut(BaseModel):
 class ReglagesEdrOut(BaseModel):
     actif: bool
     mode: str
+    url_api: str = ""
+    lire_cves: bool = True
+    lire_logiciels: bool = True
     frequence_heures: int
     delai_nouvel_essai_minutes: int
+    duree_max_minutes: int = 5
     seuil_obsolescence_jours: int
     seuil_alerte_heures: int
     conservation_jours: int
@@ -236,6 +240,8 @@ class ReglagesEdrIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     actif: Optional[StrictBool] = None
     mode: Optional[Literal["csv", "api"]] = None
+    lire_cves: Optional[StrictBool] = None
+    lire_logiciels: Optional[StrictBool] = None
     frequence_heures: Optional[StrictInt] = Field(
         default=None,
         ge=_bornes_reglage("frequence_heures")[0],
@@ -245,6 +251,11 @@ class ReglagesEdrIn(BaseModel):
         default=None,
         ge=_bornes_reglage("delai_nouvel_essai_minutes")[0],
         le=_bornes_reglage("delai_nouvel_essai_minutes")[1],
+    )
+    duree_max_minutes: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("duree_max_minutes")[0],
+        le=_bornes_reglage("duree_max_minutes")[1],
     )
     seuil_obsolescence_jours: Optional[StrictInt] = Field(
         default=None,
@@ -1078,3 +1089,138 @@ def supprimer_source(
         session.rollback()
         raise
     return effacees
+
+
+def enregistrer_cliche_api(
+    session: Session,
+    machines: list[MachineLue],
+    *,
+    nom_source: str,
+    cves_total: int,
+    cves_ignorees: int,
+    logiciels_total: int,
+    sans_date: int,
+    confirmer_disparitions: bool,
+    acteur: str,
+    action_audit: str = "edr_api_sync",
+    ip: Optional[str] = None,
+) -> tuple[str, dict, Optional[dict]]:
+    """Ecrit atomiquement un cliche EDR issu de l'API dans la source unique en mode 'api'.
+
+    Respecte ordre_verrous.py : rang 1 (4_100_881) -> rang 7 (verrouiller_edr_machines) ->
+    ligne EdrSource -> tables filles -> rang 8 (audit_scelle) dans la meme transaction.
+    Si une chute importante ou un cliche vide survient sans confirmation explicite, rien n'est
+    ecrit dans edr_machines et la fonction renvoie ("a_confirmer", compte, alerte_reduction).
+    """
+    lecture = LectureCsv(
+        machines=machines,
+        cves_total=cves_total,
+        cves_ignorees=cves_ignorees,
+        logiciels_total=logiciels_total,
+        colonnes_ignorees=0,
+        sans_date=sans_date,
+    )
+    _verrouiller_brique(session)
+
+    source = session.exec(
+        select(EdrSource).where(EdrSource.mode == "api").order_by(EdrSource.id)
+    ).first()
+    cible_source_id = source.id if (source is not None and source.id is not None) else -1
+    verrouiller_edr_machines(session, col(EdrMachine.source_id) == cible_source_id)
+    if source is not None and source.id is not None:
+        source = session.get(EdrSource, source.id, with_for_update=True, populate_existing=True)
+
+    connues = _connues_source(session, source)
+    plan = _comparer(connues, lecture)
+    compte = {
+        "lues": len(lecture.machines),
+        "nouvelles": len(plan.nouvelles),
+        "mises_a_jour": len(plan.mises_a_jour),
+        "disparues": len(plan.disparues),
+        "reapparues": len(plan.reapparues),
+        "cves": lecture.cves_total,
+        "cves_ignorees": lecture.cves_ignorees,
+        "logiciels": lecture.logiciels_total,
+        "colonnes_ignorees": 0,
+        "sans_date": lecture.sans_date,
+    }
+    if plan.confirmation_requise and not confirmer_disparitions:
+        return "a_confirmer", compte, plan.alerte_reduction
+
+    maintenant = utcnow()
+    if source is None:
+        source = EdrSource(nom=nom_source, mode="api")
+    source.derniere_lecture_le = maintenant
+    source.dernier_statut = "ok"
+    source.dernier_motif = None
+    session.add(source)
+    session.flush()
+
+    ids_maj = [m.id for m, _ in plan.mises_a_jour if m.id is not None]
+    for i in range(0, len(ids_maj), LOT_SUPPRESSION):
+        lot = ids_maj[i : i + LOT_SUPPRESSION]
+        session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(lot)))
+        session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(lot)))
+
+    for i in range(0, len(plan.mises_a_jour), LOT_INSERTION):
+        lot_maj = [
+            {
+                "id": existante.id,
+                "nom_hote": lue.nom_hote,
+                "numero_serie": lue.numero_serie,
+                "uuid_materiel": lue.uuid_materiel,
+                "os_nom": lue.os_nom,
+                "derniere_vue_le": lue.derniere_vue_le or maintenant,
+                "disparue_le": None,
+            }
+            for existante, lue in plan.mises_a_jour[i : i + LOT_INSERTION]
+        ]
+        if lot_maj:
+            session.execute(update(EdrMachine), lot_maj)
+
+    nouvelles_ids: list[tuple[int, MachineLue]] = []
+    table_machines = EdrMachine.__table__
+    for i in range(0, len(plan.nouvelles), LOT_INSERTION):
+        tranche = plan.nouvelles[i : i + LOT_INSERTION]
+        lot_nouvelles = [
+            {
+                "source_id": source.id,
+                "id_edr": lue.id_edr,
+                "nom_hote": lue.nom_hote,
+                "numero_serie": lue.numero_serie,
+                "uuid_materiel": lue.uuid_materiel,
+                "os_nom": lue.os_nom,
+                "derniere_vue_le": lue.derniere_vue_le or maintenant,
+                "disparue_le": None,
+                "cree_le": maintenant,
+            }
+            for lue in tranche
+        ]
+        ids_inseres = list(
+            session.execute(
+                insert(table_machines).returning(table_machines.c.id, sort_by_parameter_order=True),
+                lot_nouvelles,
+            ).scalars().all()
+        )
+        nouvelles_ids.extend(zip(ids_inseres, tranche, strict=True))
+
+    ids_disparues = [absente.id for absente in plan.disparues if absente.id is not None]
+    for i in range(0, len(ids_disparues), LOT_SUPPRESSION):
+        lot_disp = ids_disparues[i : i + LOT_SUPPRESSION]
+        session.execute(
+            update(table_machines).where(table_machines.c.id.in_(lot_disp)).values(disparue_le=maintenant)
+        )
+
+    paires_filles = [(m.id, lue) for m, lue in plan.mises_a_jour if m.id is not None] + nouvelles_ids
+    _ecrire_filles_par_lots(session, paires_filles)
+
+    session.flush()
+    audit_scelle(
+        session,
+        acteur,
+        action_audit,
+        target=f"edr_sources/{source.id}",
+        ip=ip,
+        detail=detail_trace(compte),
+    )
+    return "ok", compte, None
