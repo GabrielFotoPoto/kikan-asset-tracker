@@ -22,6 +22,7 @@ import { formaterDate, formaterNombre } from "../format.js";
 import { t } from "../i18n.js";
 import { avisIncomplet, lienCve, lienHttps, SEUIL_CVES_VISIBLES } from "../support.js";
 import LienExterne from "./LienExterne.jsx";
+import ResumeAvis from "./ResumeAvis.jsx";
 import Bouton from "./charte/Bouton.jsx";
 
 // Le contenu de l'avis est distant : rendu en texte, et cliquable seulement pour un lien https que le serveur a admis.
@@ -69,7 +70,7 @@ export default function AvisCertFr({ avis, reference }) {
     <div>
       <dl className="k-liste-def">
         <dt>{t("tickets.certfr.champ.titre")}</dt><dd>{avis.titre || absent()}</dd>
-        <dt>{t("tickets.certfr.champ.resume")}</dt><dd className="k-message-texte">{avis.resume || absent()}</dd>
+        <dt>{t("tickets.certfr.champ.resume")}</dt><dd>{avis.resume ? <ResumeAvis texte={avis.resume} /> : absent()}</dd>
         {["date_publication", "date_cloture"].filter((c) => avis[c]).map((champ) => (
           <Fragment key={champ}><dt>{t(`tickets.certfr.champ.${champ}`)}</dt><dd>{formaterDate(avis[champ].slice(0, 10))}</dd></Fragment>
         ))}

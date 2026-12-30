@@ -25,6 +25,7 @@ import { alerteLecture, enteteLecture, messageTicket, rangApresRetrait, texteNon
 import Feuille from "../components/charte/Feuille.jsx";
 import ImportAvisCertFr from "../components/ImportAvisCertFr.jsx";
 import LienExterne from "../components/LienExterne.jsx";
+import ResumeAvis from "../components/ResumeAvis.jsx";
 import { Feedback } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Loading } from "../components/State.jsx";
@@ -184,7 +185,7 @@ export default function TicketsAvis() {
           <span className="k-id">{avis.reference}</span>
         </p>
         <h3>{avis.titre}</h3>
-        <p>{avis.resume}</p>
+        <ResumeAvis texte={avis.resume} />
         <p className="muted">
           {t("tickets.avis.publie", { date: formaterDate(avis.publie_le) })}
           {ecarte && ` ${t("tickets.avis.ecarte_le", { date: formaterDate(avis.traite_le).slice(0, 10) })}`}

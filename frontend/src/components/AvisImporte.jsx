@@ -23,7 +23,20 @@ import { formaterDate } from "../format.js";
 import { t } from "../i18n.js";
 import { differencesAvis, estMajTotauxSeule, libelleValeurDifference } from "../support.js";
 import AvisCertFr from "./AvisCertFr.jsx";
+import ResumeAvis from "./ResumeAvis.jsx";
 import Bouton from "./charte/Bouton.jsx";
+
+function ValeurDifference({ champ, etiquette, valeur }) {
+  if (champ === "resume" && valeur) {
+    return (
+      <li>
+        <span>{t(etiquette, { valeur: "" }).trimEnd()}</span>
+        <ResumeAvis texte={valeur} />
+      </li>
+    );
+  }
+  return <li className="k-message-texte">{t(etiquette, { valeur: libelleValeurDifference(champ, valeur) })}</li>;
+}
 
 function Difference({ champ, liste, ajoutes, retires, avant, apres }) {
   return (
@@ -37,8 +50,8 @@ function Difference({ champ, liste, ajoutes, retires, avant, apres }) {
         </ul>
       ) : (
         <ul className="k-liste-puces">
-          <li className="k-message-texte">{t("tickets.certfr.avant", { valeur: libelleValeurDifference(champ, avant) })}</li>
-          <li className="k-message-texte">{t("tickets.certfr.apres", { valeur: libelleValeurDifference(champ, apres) })}</li>
+          <ValeurDifference champ={champ} etiquette="tickets.certfr.avant" valeur={avant} />
+          <ValeurDifference champ={champ} etiquette="tickets.certfr.apres" valeur={apres} />
         </ul>
       )}
     </li>
