@@ -1311,6 +1311,7 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
 .k-resume-avis { overflow-wrap: anywhere; }
 .k-resume-avis p { margin: 0 0 var(--sp-2); }
 .k-resume-avis p:last-child, .k-resume-avis ul:last-child { margin-bottom: 0; }
+.k-resume-avis code { font-family: var(--mono); font-size: 0.92em; }
 .k-avis-alerte p { flex-basis: 100%; margin: 0; }
 
 /* ---- Source EDR (Administration > Parametrage > Integrations, lot E2b) ---- */

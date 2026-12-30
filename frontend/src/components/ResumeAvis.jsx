@@ -28,6 +28,7 @@ function rendreInline(noeuds, prefixe) {
     if (n.type === "br") return <br key={cle} />;
     if (n.type === "gras") return <strong key={cle}>{rendreInline(n.contenu, cle)}</strong>;
     if (n.type === "italique") return <em key={cle}>{rendreInline(n.contenu, cle)}</em>;
+    if (n.type === "code") return <code key={cle}>{n.valeur}</code>;
     if (n.type === "lien") return <LienExterne key={cle} href={n.href}>{n.texte}</LienExterne>;
     return null;
   });

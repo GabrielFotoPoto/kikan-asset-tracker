@@ -19,37 +19,98 @@
 
 // Analyseur lineaire pour le champ « resume » des avis CERT-FR (contenu distant, non sur).
 // Sous-ensemble autorise, limite aux marques observees dans les avis publics du CERT-FR :
-// gras (**...**, <strong>, <b>), italique (*...*), sauts de ligne (\n, <br>), paragraphes,
-// listes a puces (* / -), liens Markdown [texte](https://...) filtres par lienHttps,
-// et crochets echappes (\[, \]). Toute autre balise est retiree en conservant son texte.
+// gras (**...**, <strong>, <b>), italique (*...*, <i>, <em>), code (`...`, <code>),
+// titres Markdown (## a ##### en ligne grasse), sauts de ligne (\n, <br>), paragraphes et blocs HTML
+// (p, ul/ol/li, h1..h6, table/tr/td/th, pre), listes a puces (* / -), liens Markdown [texte](url)
+// filtres par lienHttps, crochets echappes (\[, \]) et decodage unique des entites HTML de base.
+// Seules les balises HTML connues sont retirees en conservant leur texte ; tout autre <...> reste du texte.
 import { lienHttps } from "./support.js";
 
 const PROFONDEUR_MAX = 2;
 
+// Sentinelles internes entre passe 1 (retrait HTML) et passe 3 (inline), retirees de l'entree brute.
+const M_GRAS_O = "\u0001";
+const M_GRAS_F = "\u0002";
+const M_ITAL_O = "\u0003";
+const M_ITAL_F = "\u0004";
+const M_CODE_O = "\u0005";
+const M_CODE_F = "\u0006";
+const RE_SENTINELLES = /[\u0001-\u0006]/g;
+
+const BALISES_HTML_CONNUES = new Set([
+  "a", "abbr", "address", "article", "aside", "audio",
+  "b", "bdi", "bdo", "blockquote", "body", "br", "button",
+  "caption", "cite", "code", "col", "colgroup",
+  "data", "dd", "del", "details", "dfn", "div", "dl", "dt",
+  "em", "embed",
+  "fieldset", "figcaption", "figure", "footer", "form",
+  "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html",
+  "i", "iframe", "img", "input", "ins",
+  "kbd", "label", "legend", "li", "link",
+  "main", "map", "mark", "meta", "nav", "noscript",
+  "object", "ol", "option", "output",
+  "p", "param", "picture", "pre", "progress",
+  "q", "rp", "rt", "ruby",
+  "s", "samp", "script", "section", "select", "small", "source", "span", "strong", "style", "sub", "summary", "sup", "svg",
+  "table", "tbody", "td", "template", "textarea", "tfoot", "th", "thead", "time", "title", "tr", "track",
+  "u", "ul", "var", "video", "wbr",
+]);
+
+const BALISES_BLOC = new Set([
+  "p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "table", "pre", "blockquote", "hr",
+]);
+const BALISES_LIGNE = new Set(["tr", "div"]);
+const BALISES_CELLULE = new Set(["td", "th"]);
+
+const ENTITES_HTML = {
+  lt: "<",
+  gt: ">",
+  amp: "&",
+  quot: '"',
+  "#39": "'",
+  nbsp: "\u00a0",
+};
+
 const estLettreAscii = (ch) => (ch >= "a" && ch <= "z") || (ch >= "A" && ch <= "Z");
-const estNomBalise = (ch) => estLettreAscii(ch) || (ch >= "0" && ch <= "9") || ch === "-" || ch === ":";
+const estNomBalise = (ch) => estLettreAscii(ch) || (ch >= "0" && ch <= "9");
 const estEspaceHorizontal = (ch) => ch === " " || ch === "\t";
 
+// Recherche la fin '>' d'une balise : un guillemet ne compte qu'apres '=', et un '<' hors guillemets invalide la balise.
 function trouverFinBalise(texte, depart) {
   let guillemet = null;
+  let attendValeur = false;
   for (let i = depart; i < texte.length; i += 1) {
     const ch = texte[i];
     if (guillemet) {
       if (ch === guillemet) guillemet = null;
-    } else if (ch === '"' || ch === "'") {
-      guillemet = ch;
     } else if (ch === ">") {
-      return i;
+      return { fin: i, eof: false, dansGuillemet: false };
+    } else if (ch === "<") {
+      return { fin: -1, eof: false, dansGuillemet: false };
+    } else if (attendValeur && (ch === '"' || ch === "'")) {
+      guillemet = ch;
+      attendValeur = false;
+    } else if (ch === "=") {
+      attendValeur = true;
+    } else if (!estEspaceHorizontal(ch) && ch !== "\n") {
+      attendValeur = false;
     }
   }
-  return -1;
+  return { fin: -1, eof: true, dansGuillemet: guillemet !== null };
 }
 
-// Passe 1 (O(n)) : retire les balises non autorisees et normalise <br>, <strong> et <b> sans reprendre d'attribut.
+function sauterRetourLigneSuivant(texte, position) {
+  let k = position;
+  while (k < texte.length && estEspaceHorizontal(texte[k])) k += 1;
+  return texte[k] === "\n" ? k + 1 : position;
+}
+
+// Passe 1 (O(n)) : retire les balises HTML connues sans reprendre d'attribut, et preserve les blocs / styles admis.
 function nettoyerBalisesHtml(brut) {
-  const texte = brut.replace(/\r\n?/g, "\n");
+  const texte = brut.replace(/\r\n?/g, "\n").replace(RE_SENTINELLES, "");
   let out = "";
   let plusDeChevron = false;
+  let plusDeFinCommentaire = false;
 
   for (let i = 0; i < texte.length; ) {
     if (texte[i] !== "<" || plusDeChevron) {
@@ -59,10 +120,13 @@ function nettoyerBalisesHtml(brut) {
     }
 
     if (texte.startsWith("<!--", i)) {
-      const finCom = texte.indexOf("-->", i + 4);
-      if (finCom !== -1) {
-        i = finCom + 3;
-        continue;
+      if (!plusDeFinCommentaire) {
+        const finCom = texte.indexOf("-->", i + 4);
+        if (finCom !== -1) {
+          i = finCom + 3;
+          continue;
+        }
+        plusDeFinCommentaire = true;
       }
       out += "<";
       i += 1;
@@ -91,29 +155,61 @@ function nettoyerBalisesHtml(brut) {
       continue;
     }
 
-    const fin = trouverFinBalise(texte, j);
-    if (fin === -1) {
-      plusDeChevron = true;
+    const tag = texte.slice(debutNom, j).toLowerCase();
+    if (!BALISES_HTML_CONNUES.has(tag)) {
       out += "<";
       i += 1;
       continue;
     }
 
-    const tag = texte.slice(debutNom, j).toLowerCase();
-    i = fin + 1;
+    const res = trouverFinBalise(texte, j);
+    if (res.fin === -1) {
+      if (res.eof && !res.dansGuillemet) plusDeChevron = true;
+      out += "<";
+      i += 1;
+      continue;
+    }
+
+    i = res.fin + 1;
 
     if (tag === "br") {
       out += "\n";
-      // Evite de doubler le saut de ligne quand <br/> est suivi directement d'un retour ligne dans la source.
-      let k = i;
-      while (k < texte.length && estEspaceHorizontal(texte[k])) k += 1;
-      if (texte[k] === "\n") i = k + 1;
+      i = sauterRetourLigneSuivant(texte, i);
     } else if (tag === "strong" || tag === "b") {
-      out += fermante ? "</strong>" : "<strong>";
+      out += fermante ? M_GRAS_F : M_GRAS_O;
+    } else if (tag === "em" || tag === "i") {
+      out += fermante ? M_ITAL_F : M_ITAL_O;
+    } else if (tag === "code") {
+      out += fermante ? M_CODE_F : M_CODE_O;
+    } else if (tag === "li") {
+      if (!fermante) {
+        out = out.replace(/[ \t]+$/, "");
+        if (out && !out.endsWith("\n")) out += "\n";
+        out += "- ";
+      } else {
+        if (out && !out.endsWith("\n")) out += "\n";
+        i = sauterRetourLigneSuivant(texte, i);
+      }
+    } else if (BALISES_CELLULE.has(tag)) {
+      if (!fermante && out && !out.endsWith("\n") && !out.endsWith(" ") && !out.endsWith("\t")) {
+        out += " ";
+      }
+    } else if (BALISES_LIGNE.has(tag)) {
+      if (out && !out.endsWith("\n")) out += "\n";
+      if (fermante) i = sauterRetourLigneSuivant(texte, i);
+    } else if (BALISES_BLOC.has(tag)) {
+      if (!(tag === "p" && !fermante && out.endsWith("- ")) && out && !out.endsWith("\n\n")) {
+        out += out.endsWith("\n") ? "\n" : "\n\n";
+      }
     }
   }
 
   return out;
+}
+
+// Decodage unique apres retrait des balises HTML : &lt;script&gt; devient du texte <script>, jamais une balise.
+function decoderEntitesHtml(texte) {
+  return texte.replace(/&(lt|gt|amp|quot|#39|nbsp);/g, (_, nom) => ENTITES_HTML[nom]);
 }
 
 function ajouterTexte(noeuds, valeur) {
@@ -126,21 +222,29 @@ function ajouterTexte(noeuds, valeur) {
   }
 }
 
+function trouverFinBacktick(texte, depart) {
+  for (let i = depart; i < texte.length; i += 1) {
+    if (texte[i] === "\n") return -1;
+    if (texte[i] === "`") return i;
+  }
+  return -1;
+}
+
 function trouverFinItalique(texte, depart) {
   for (let i = depart; i < texte.length; i += 1) {
     const ch = texte[i];
-    if (ch === "\n") return -1;
+    if (ch === "\n") return { fin: -1, finLigne: i };
     if (ch === "*") {
       if (texte[i + 1] === "*") {
         i += 1;
         continue;
       }
       if (i > depart && !estEspaceHorizontal(texte[i - 1])) {
-        return i;
+        return { fin: i, finLigne: -1 };
       }
     }
   }
-  return -1;
+  return { fin: -1, finLigne: texte.length };
 }
 
 function lireLienMarkdown(texte, depart) {
@@ -160,12 +264,18 @@ function lireLienMarkdown(texte, depart) {
   if (finLibelle === -1 || texte[finLibelle + 1] !== "(") return null;
 
   let finUrl = -1;
+  let parentheses = 0;
   for (let i = finLibelle + 2; i < texte.length; i += 1) {
     const ch = texte[i];
     if (ch === "\n" || ch === " " || ch === "\t") return null;
-    if (ch === ")") {
-      finUrl = i;
-      break;
+    if (ch === "(") {
+      parentheses += 1;
+    } else if (ch === ")") {
+      if (parentheses === 0) {
+        finUrl = i;
+        break;
+      }
+      parentheses -= 1;
     }
   }
   if (finUrl === -1) return null;
@@ -176,12 +286,22 @@ function lireLienMarkdown(texte, depart) {
   return { libelle, url, suivant: finUrl + 1 };
 }
 
+// Garde l'adresse en texte pour http:// ou lien relatif ; masque les schemas dangereux (javascript:, data:, vbscript:, ...).
+function adresseTexteAutorisee(url) {
+  const propre = url.trim();
+  if (!propre) return false;
+  if (/^http:\/\/[^\s]+$/i.test(propre)) return true;
+  return !/^[a-z][a-z0-9+.-]*:/i.test(propre);
+}
+
 // Passe 3 (O(n)) : analyse les marques en ligne dans un paragraphe ou un element de liste.
 function analyserInline(texte, profondeur = 0) {
   const noeuds = [];
+  let plusDeCodeHtml = false;
   let plusDeStrong = false;
+  let plusDEm = false;
   let plusDeGras = false;
-  let plusDItalique = false;
+  let finLigneSansItalique = -1;
   let plusDeCrochet = false;
 
   for (let i = 0; i < texte.length; ) {
@@ -199,23 +319,78 @@ function analyserInline(texte, profondeur = 0) {
       continue;
     }
 
-    if (ch === "<" && texte.startsWith("<strong>", i)) {
-      if (!plusDeStrong && profondeur < PROFONDEUR_MAX) {
-        const fin = texte.indexOf("</strong>", i + 8);
+    if (ch === M_CODE_O) {
+      if (!plusDeCodeHtml) {
+        const fin = texte.indexOf(M_CODE_F, i + 1);
         if (fin !== -1) {
-          const contenu = analyserInline(texte.slice(i + 8, fin), profondeur + 1);
+          const valeur = texte.slice(i + 1, fin).replace(RE_SENTINELLES, "");
+          if (valeur.length > 0) noeuds.push({ type: "code", valeur });
+          i = fin + 1;
+          continue;
+        }
+        plusDeCodeHtml = true;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === M_CODE_F) {
+      i += 1;
+      continue;
+    }
+
+    if (ch === "`") {
+      const fin = trouverFinBacktick(texte, i + 1);
+      if (fin !== -1) {
+        const valeur = texte.slice(i + 1, fin).replace(RE_SENTINELLES, "");
+        if (valeur.length > 0) {
+          noeuds.push({ type: "code", valeur });
+          i = fin + 1;
+          continue;
+        }
+      }
+      ajouterTexte(noeuds, "`");
+      i += 1;
+      continue;
+    }
+
+    if (ch === M_GRAS_O) {
+      if (!plusDeStrong && profondeur < PROFONDEUR_MAX) {
+        const fin = texte.indexOf(M_GRAS_F, i + 1);
+        if (fin !== -1) {
+          const contenu = analyserInline(texte.slice(i + 1, fin), profondeur + 1);
           if (contenu.length > 0) noeuds.push({ type: "gras", contenu });
-          i = fin + 9;
+          i = fin + 1;
           continue;
         }
         plusDeStrong = true;
       }
-      i += 8;
+      i += 1;
       continue;
     }
 
-    if (ch === "<" && texte.startsWith("</strong>", i)) {
-      i += 9;
+    if (ch === M_GRAS_F) {
+      i += 1;
+      continue;
+    }
+
+    if (ch === M_ITAL_O) {
+      if (!plusDEm && profondeur < PROFONDEUR_MAX) {
+        const fin = texte.indexOf(M_ITAL_F, i + 1);
+        if (fin !== -1) {
+          const contenu = analyserInline(texte.slice(i + 1, fin), profondeur + 1);
+          if (contenu.length > 0) noeuds.push({ type: "italique", contenu });
+          i = fin + 1;
+          continue;
+        }
+        plusDEm = true;
+      }
+      i += 1;
+      continue;
+    }
+
+    if (ch === M_ITAL_F) {
+      i += 1;
       continue;
     }
 
@@ -240,17 +415,17 @@ function analyserInline(texte, profondeur = 0) {
 
     if (ch === "*") {
       const suiv = texte[i + 1];
-      if (!plusDItalique && profondeur < PROFONDEUR_MAX && suiv && suiv !== "*" && suiv !== "\n" && !estEspaceHorizontal(suiv)) {
-        const fin = trouverFinItalique(texte, i + 1);
-        if (fin !== -1) {
-          const tranche = texte.slice(i + 1, fin);
+      if (i >= finLigneSansItalique && profondeur < PROFONDEUR_MAX && suiv && suiv !== "*" && suiv !== "\n" && !estEspaceHorizontal(suiv)) {
+        const res = trouverFinItalique(texte, i + 1);
+        if (res.fin !== -1) {
+          const tranche = texte.slice(i + 1, res.fin);
           if (tranche.trim().length > 0) {
             noeuds.push({ type: "italique", contenu: analyserInline(tranche, profondeur + 1) });
-            i = fin + 1;
+            i = res.fin + 1;
             continue;
           }
-        } else if (texte.indexOf("*", i + 1) === -1) {
-          plusDItalique = true;
+        } else {
+          finLigneSansItalique = res.finLigne;
         }
       }
       ajouterTexte(noeuds, "*");
@@ -259,7 +434,7 @@ function analyserInline(texte, profondeur = 0) {
     }
 
     if (ch === "[" && !plusDeCrochet) {
-      if (texte.indexOf("](", i + 1) === -1) {
+      if (texte.indexOf("](", i + 1) === -1 || texte.indexOf(")", i + 1) === -1) {
         plusDeCrochet = true;
       } else {
         const lien = lireLienMarkdown(texte, i);
@@ -267,6 +442,8 @@ function analyserInline(texte, profondeur = 0) {
           const sur = lienHttps(lien.url);
           if (sur) {
             noeuds.push({ type: "lien", href: sur, texte: lien.libelle });
+          } else if (adresseTexteAutorisee(lien.url)) {
+            ajouterTexte(noeuds, `${lien.libelle} (${lien.url})`);
           } else {
             ajouterTexte(noeuds, lien.libelle);
           }
@@ -283,6 +460,20 @@ function analyserInline(texte, profondeur = 0) {
   return noeuds;
 }
 
+function extraireTitre(ligne) {
+  let i = 0;
+  while (i < ligne.length && estEspaceHorizontal(ligne[i])) i += 1;
+  let dieses = 0;
+  while (ligne[i] === "#") {
+    dieses += 1;
+    i += 1;
+  }
+  if (dieses < 2 || dieses > 5 || !estEspaceHorizontal(ligne[i])) return null;
+  while (i < ligne.length && estEspaceHorizontal(ligne[i])) i += 1;
+  const texte = ligne.slice(i).trimEnd();
+  return texte.length > 0 ? texte : null;
+}
+
 function extrairePuce(ligne) {
   let i = 0;
   while (i < ligne.length && estEspaceHorizontal(ligne[i])) i += 1;
@@ -292,10 +483,10 @@ function extrairePuce(ligne) {
   return j < ligne.length ? ligne.slice(j) : null;
 }
 
-// Passe 2 (O(n)) : decoupe en paragraphes et listes a puces.
+// Passe 2 (O(n)) : decoupe en paragraphes, titres en gras et listes a puces.
 export function analyserResumeAvis(texte) {
   if (typeof texte !== "string" || !texte.trim()) return [];
-  const propre = nettoyerBalisesHtml(texte);
+  const propre = decoderEntitesHtml(nettoyerBalisesHtml(texte));
   const lignes = propre.split("\n");
   const blocs = [];
   let paragraphe = [];
@@ -319,6 +510,19 @@ export function analyserResumeAvis(texte) {
     if (ligne.trim() === "") {
       viderParagraphe();
       viderListe();
+      continue;
+    }
+    const titre = extraireTitre(ligne);
+    if (titre !== null) {
+      viderParagraphe();
+      viderListe();
+      const contenu = analyserInline(titre);
+      if (contenu.length > 0) {
+        const gras = contenu.length === 1 && contenu[0].type === "gras"
+          ? contenu
+          : [{ type: "gras", contenu }];
+        blocs.push({ type: "paragraphe", contenu: gras });
+      }
       continue;
     }
     const puce = extrairePuce(ligne);
