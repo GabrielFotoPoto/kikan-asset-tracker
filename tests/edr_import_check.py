@@ -536,7 +536,10 @@ try:
         edr_socle.enregistrer_reglages(s, {"actif": False})
         s.commit()
         juste_coupee = edr_import.purger_sources_non_lues(s, utcnow())
-        effacees = edr_import.purger_sources_non_lues(s, utcnow() + timedelta(days=31))
+        # La coupure est vieillie, sans avancer l'horloge : les autres sources de la base ne deviennent pas purgeables.
+        appsettings.put(s, edr_socle.CLE_COUPURE_LE, (utcnow() - timedelta(days=31)).isoformat())
+        s.commit()
+        effacees = edr_import.purger_sources_non_lues(s, utcnow())
         restantes = s.exec(select(func.count()).select_from(EdrMachine).where(EdrMachine.source_id == src_id)).one()
     show(
         "source coupee non lue : delai depuis la coupure, puis machines effacees ; source active conservee",
