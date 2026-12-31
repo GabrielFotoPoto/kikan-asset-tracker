@@ -53,7 +53,7 @@ from .models import (
 )
 from .ordre_verrous import verrouiller_edr_machines
 
-VERROU = 4_100_881  # Rang 1 (ordre_verrous.py) : un import ou une suppression de source EDR a la fois
+VERROU = edr_socle.VERROU_BRIQUE  # Rang 1 (ordre_verrous.py) : un import ou une suppression de source EDR a la fois
 MAX_OCTETS_ECRAN = 5 * 1024 * 1024
 MAX_OCTETS_API = 2 * 1024 * 1024
 MAX_LIGNES = 200_000
@@ -725,9 +725,7 @@ def lire(
 # --- Comparaison, empreinte et persistance ---
 
 def _verrouiller_brique(session: Session) -> None:
-    bind = session.get_bind()
-    if bind is not None and bind.dialect.name == "postgresql":
-        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU})
+    edr_socle.verrouiller_brique(session)
 
 
 def _nom_libre(session: Session, nom: str) -> str:
@@ -1060,6 +1058,8 @@ def _synchroniser_suivis_par_serie(session: Session, source_id: int, maintenant:
         if sn:
             assets_par_serie.setdefault(sn, []).append(int(aid))
 
+    from . import edr_changements
+
     for m in machines:
         cle = m.id_edr.casefold()
         sv = suivis_par_cle.get(cle)
@@ -1076,13 +1076,15 @@ def _synchroniser_suivis_par_serie(session: Session, source_id: int, maintenant:
         if len(cands) != 1:
             continue
         asset_id = cands[0]
+        est_mobile = edr_changements.determiner_categorie(m.os_type, m.os_nom) == "mobile"
+        nom_ref = None if est_mobile else m.nom_hote
 
         if sv is None:
             sv = EdrSuivi(
                 source_id=source_id,
                 id_edr=m.id_edr,
                 asset_id=asset_id,
-                nom_reference=m.nom_hote,
+                nom_reference=nom_ref,
                 serie_reference=m.numero_serie,
                 rattache_le=maintenant,
                 derniere_vue_edr_le=m.derniere_vue_le,
@@ -1094,11 +1096,14 @@ def _synchroniser_suivis_par_serie(session: Session, source_id: int, maintenant:
         else:
             if sv.asset_id is None:
                 sv.asset_id = asset_id
-                sv.rattache_le = maintenant
-            if not sv.nom_reference:
-                sv.nom_reference = m.nom_hote
-            if not sv.serie_reference:
+                sv.nom_reference = nom_ref
                 sv.serie_reference = m.numero_serie
+                sv.rattache_le = maintenant
+            else:
+                if not est_mobile and not sv.nom_reference:
+                    sv.nom_reference = nom_ref
+                if not sv.serie_reference:
+                    sv.serie_reference = m.numero_serie
             session.add(sv)
 
 

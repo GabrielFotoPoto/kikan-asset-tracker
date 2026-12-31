@@ -845,6 +845,42 @@ class RetablirDecisionsEdrOut(BaseModel):
     nb_retablies: int
 
 
+_MAX_DETAIL_AUDIT_DECISIONS = 500
+
+
+def _detail_audit_decisions(
+    prefixe: str,
+    paires: list[tuple[int, int | None]],
+    *,
+    delai_jours: int | None = None,
+) -> str:
+    """Resume borne d'une action sur des decisions EDR (identifiants techniques uniquement, sans nom d'hote)."""
+    entete = f"{prefixe} : {len(paires)}"
+    if delai_jours is not None:
+        entete += f" ; delai_jours : {delai_jours}"
+    items = [
+        f"decision={dec_id}(asset={aid})" if aid is not None else f"decision={dec_id}"
+        for dec_id, aid in paires
+    ]
+    if not items:
+        return entete
+    base = entete + " ; "
+    retenus: list[str] = []
+    longueur = len(base)
+    for idx, item in enumerate(items):
+        restants = len(items) - idx - 1
+        suffixe = f" (+{restants} autres)" if restants > 0 else ""
+        ajout = (", " if retenus else "") + item
+        if longueur + len(ajout) + len(suffixe) > _MAX_DETAIL_AUDIT_DECISIONS:
+            restants_total = len(items) - idx
+            if retenus:
+                return base + ", ".join(retenus) + f" (+{restants_total} autres)"
+            return (base + item)[: _MAX_DETAIL_AUDIT_DECISIONS - 3] + "..."
+        retenus.append(item)
+        longueur += len(ajout)
+    return base + ", ".join(retenus)
+
+
 def _detail_audit_creation_materiel(asset: Asset) -> str:
     """Trace technique avant/apres d'une creation depuis l'EDR (sans nom de personne ni nom d'hote mobile)."""
     morceaux = [
@@ -875,6 +911,8 @@ def accepter_changements(
     renvoie 422 sans rien ecrire. Une fiche ou valeur modifiee depuis l'affichage renvoie 409 (rien d'ecrit
     pour la ligne, proposition actuelle renvoyee pour reaffichage).
     """
+    if not scope.globale:
+        raise HTTPException(404, "Not Found")
     ref_now = maintenant or utcnow()
     if len(demande.lignes) > MAX_LIGNES_ACCEPTATION:
         raise HTTPException(422, f"{MAX_LIGNES_ACCEPTATION} lignes au plus par acceptation.")
@@ -974,7 +1012,20 @@ def accepter_changements(
                 continue
 
             serie_norm = edr_moteur.normaliser_numero_serie(machine.numero_serie)
-            serie_val = serie_norm[:100] if serie_norm else None
+            if serie_norm and len(serie_norm) > 100:
+                nb_conflits += 1
+                resultats.append(
+                    ResultatAcceptationEdrOut(
+                        source_id=int(ligne.source_id),
+                        id_edr=ligne.id_edr,
+                        genre=ligne.genre,
+                        statut="conflit",
+                        message="Numéro de série trop long (100 caractères maximum).",
+                        proposition_actuelle=prop,
+                    )
+                )
+                continue
+            serie_val = serie_norm or None
             if serie_val:
                 deja_prise = session.exec(
                     select(Asset.id).where(func.lower(Asset.numero_serie) == serie_val.lower())
@@ -1036,11 +1087,16 @@ def accepter_changements(
                         maj_le=ref_now,
                     )
                 else:
+                    nouveau_rattachement = suivi.asset_id is None
                     suivi.asset_id = int(asset.id)
-                    if not suivi.nom_reference and nom_ref:
+                    if nouveau_rattachement:
                         suivi.nom_reference = nom_ref
-                    if not suivi.serie_reference and machine.numero_serie:
                         suivi.serie_reference = machine.numero_serie
+                    else:
+                        if prop.categorie != "mobile" and not suivi.nom_reference and nom_ref:
+                            suivi.nom_reference = nom_ref
+                        if not suivi.serie_reference and machine.numero_serie:
+                            suivi.serie_reference = machine.numero_serie
                     suivi.rattache_le = ref_now
                     suivi.derniere_vue_edr_le = machine.derniere_vue_le
                     suivi.maj_le = ref_now
@@ -1177,9 +1233,11 @@ def enregistrer_decisions(
             enregistrees.append((dec, prop.asset_id))
 
         action = "edr_changement_ignore" if type_decision == "ignore" else "edr_changement_plus_tard"
-        detail = f"lignes : {len(enregistrees)}"
-        if type_decision == "plus_tard":
-            detail += f" ; delai_jours : {delai_jours}"
+        detail = _detail_audit_decisions(
+            "lignes",
+            [(int(dec.id), aid) for dec, aid in enregistrees],
+            delai_jours=delai_jours if type_decision == "plus_tard" else None,
+        )
         audit_scelle(session, acteur, action, ip=ip, detail=detail)
         session.commit()
     except Exception:
@@ -1297,18 +1355,28 @@ def retablir_decisions(
         session.rollback()
         raise HTTPException(404, "Not Found")
 
+    source_ids = sorted({int(d.source_id) for d in decs})
+    asset_par_cle, entite_par_asset = _asset_par_decision(session, source_ids)
     if not scope.globale:
-        source_ids = sorted({int(d.source_id) for d in decs})
-        asset_par_cle, entite_par_asset = _asset_par_decision(session, source_ids)
         for dec in decs:
             aid = asset_par_cle.get((int(dec.source_id), dec.id_edr.casefold()))
             if aid is None or aid not in entite_par_asset or not scope.allows(entite_par_asset[aid]):
                 session.rollback()
                 raise HTTPException(404, "Not Found")
 
+    paires_retablies = [
+        (int(dec.id), asset_par_cle.get((int(dec.source_id), dec.id_edr.casefold())))
+        for dec in decs
+    ]
     try:
         sup = int(session.exec(delete(EdrDecision).where(col(EdrDecision.id).in_(uniques))).rowcount or 0)
-        audit_scelle(session, acteur, "edr_changement_retabli", ip=ip, detail=f"decisions retablies : {sup}")
+        audit_scelle(
+            session,
+            acteur,
+            "edr_changement_retabli",
+            ip=ip,
+            detail=_detail_audit_decisions("decisions retablies", paires_retablies),
+        )
         session.commit()
     except Exception:
         session.rollback()

@@ -25,7 +25,7 @@ import urllib.parse
 from typing import Optional
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete, func, update
+from sqlalchemy import and_, delete, exists, func, or_, text, update
 from sqlmodel import Session, col, select
 
 from . import appsettings, netguard
@@ -72,6 +72,13 @@ MAX_LOGICIELS_PAR_MACHINE_DEFAUT = 10_000
 MAX_LOGICIELS_PAR_MACHINE_MIN = 2_000
 MAX_LOGICIELS_PAR_MACHINE_MAX = 50_000
 PURGE_LOT_MAX = 1000
+VERROU_BRIQUE = 4_100_881  # Rang 1 (ordre_verrous.py) : meme verrou consultatif que edr_import.VERROU
+
+
+def verrouiller_brique(session: Session) -> None:
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_BRIQUE})
 MAX_TYPES_SUIVIS = 500
 MAX_LONGUEUR_URL_API = 255
 
@@ -252,7 +259,7 @@ def conservation_sans_lecture_jours(session: Session) -> int:
 
 
 def conservation_suivi_jours(session: Session) -> int:
-    """Conservation de edr_suivi et edr_decisions apres la derniere vue par l'EDR ; jamais moins que conservation_jours."""
+    """Conservation de edr_suivi et edr_decisions apres purge d'edr_machines ; jamais moins que conservation_jours."""
     return max(_lire_entier_reglage(session, "conservation_suivi_jours"), conservation_jours(session))
 
 
@@ -508,59 +515,64 @@ def purger_disparues(session: Session, maintenant: datetime) -> int:
 
 
 def purger_suivi_et_decisions(session: Session, maintenant: datetime) -> int:
-    """Efface les lignes edr_suivi et edr_decisions au-dela de conservation_suivi_jours apres la derniere vue EDR.
+    """Efface les lignes edr_suivi et edr_decisions dont la machine n'est plus dans edr_machines
+    au-dela de conservation_suivi_jours apres la plus recente des dates :
+    - edr_suivi : derniere_vue_edr_le ou maj_le ;
+    - edr_decisions : derniere_vue_edr_le ou decide_le.
 
-    Tant qu'une ligne edr_machines existe pour (source_id, id_edr), sa colonne derniere_vue_le fait foi ;
-    une fois edr_machines purgee, derniere_vue_edr_le (repli maj_le / decide_le) fait foi.
-    Verrouille par identifiant croissant (FOR UPDATE SKIP LOCKED), lot borne a PURGE_LOT_MAX,
-    trace d'audit scellee avec des nombres uniquement. Ferme sa transaction meme a 0.
+    Tant que la ligne existe dans edr_machines (meme avec disparue_le renseigne), suivi et decisions sont gardes.
+    Prend le verrou de brique EDR (4_100_881), selectionne en SQL les seules lignes a effacer par lot borne
+    a PURGE_LOT_MAX (FOR UPDATE SKIP LOCKED), scelle la trace d'audit avec des nombres uniquement.
+    Ferme sa transaction meme a 0.
     """
+    verrouiller_brique(session)
     limite = maintenant - timedelta(days=conservation_suivi_jours(session))
-    machines_vues: dict[tuple[int, str], datetime] = {
-        (int(sid), id_edr.casefold()): vue_le
-        for sid, id_edr, vue_le in session.exec(
-            select(EdrMachine.source_id, EdrMachine.id_edr, EdrMachine.derniere_vue_le)
-        ).all()
-        if vue_le is not None
-    }
 
-    suivis_candidats = list(
+    machine_existe_suivi = exists(
+        select(1).where(
+            EdrMachine.source_id == EdrSuivi.source_id,
+            func.lower(EdrMachine.id_edr) == func.lower(EdrSuivi.id_edr),
+        )
+    )
+    suivi_ids_a_purger = list(
         session.exec(
-            select(EdrSuivi)
+            select(EdrSuivi.id)
+            .where(
+                ~machine_existe_suivi,
+                col(EdrSuivi.maj_le) < limite,
+                or_(
+                    col(EdrSuivi.derniere_vue_edr_le).is_(None),
+                    col(EdrSuivi.derniere_vue_edr_le) < limite,
+                ),
+            )
             .order_by(EdrSuivi.id)
+            .limit(PURGE_LOT_MAX)
             .with_for_update(skip_locked=True)
         ).all()
     )
-    suivi_ids_a_purger: list[int] = []
-    for sv in suivis_candidats:
-        if sv.id is None:
-            continue
-        ref = machines_vues.get((int(sv.source_id), sv.id_edr.casefold()))
-        if ref is None:
-            ref = sv.derniere_vue_edr_le or sv.maj_le or sv.cree_le
-        if ref is not None and ref < limite:
-            suivi_ids_a_purger.append(int(sv.id))
-            if len(suivi_ids_a_purger) >= PURGE_LOT_MAX:
-                break
 
-    decisions_candidates = list(
+    machine_existe_decision = exists(
+        select(1).where(
+            EdrMachine.source_id == EdrDecision.source_id,
+            func.lower(EdrMachine.id_edr) == func.lower(EdrDecision.id_edr),
+        )
+    )
+    decision_ids_a_purger = list(
         session.exec(
-            select(EdrDecision)
+            select(EdrDecision.id)
+            .where(
+                ~machine_existe_decision,
+                col(EdrDecision.decide_le) < limite,
+                or_(
+                    col(EdrDecision.derniere_vue_edr_le).is_(None),
+                    col(EdrDecision.derniere_vue_edr_le) < limite,
+                ),
+            )
             .order_by(EdrDecision.id)
+            .limit(PURGE_LOT_MAX)
             .with_for_update(skip_locked=True)
         ).all()
     )
-    decision_ids_a_purger: list[int] = []
-    for dec in decisions_candidates:
-        if dec.id is None:
-            continue
-        ref = machines_vues.get((int(dec.source_id), dec.id_edr.casefold()))
-        if ref is None:
-            ref = dec.derniere_vue_edr_le or dec.decide_le
-        if ref is not None and ref < limite:
-            decision_ids_a_purger.append(int(dec.id))
-            if len(decision_ids_a_purger) >= PURGE_LOT_MAX:
-                break
 
     if not suivi_ids_a_purger and not decision_ids_a_purger:
         session.rollback()

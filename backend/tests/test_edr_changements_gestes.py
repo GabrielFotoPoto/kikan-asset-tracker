@@ -223,6 +223,7 @@ def test_purge_suivi_et_decisions_survit_purge_machine_puis_efface_a_90_jours(en
                 id_edr="DEMO-SURV-1",
                 nom_reference="ZZ-TEST-SURV-1",
                 derniere_vue_edr_le=vue_il_y_a_35j,
+                maj_le=vue_il_y_a_35j,
             )
         )
         s.add(
@@ -907,3 +908,529 @@ def test_c1_droits_et_cloisonnement_entite_gestes(env):
             edr_changements.accepter_changements(s, dem_e2, scope_e1, acteur="zz_test_it", account_id=env["it_id"])
         assert exc_acc.value.status_code == 404
         assert len(s.exec(select(Asset)).all()) == 1
+
+
+# --- 7. Corrections PR #881 (TDD) ---
+
+def test_c13_ignorer_machine_absente_depuis_100j_survit_tant_que_dans_edr_machines(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s, derniere_lecture=_NOW)
+        vue_100j = _NOW - timedelta(days=100)
+        a = Asset(type="PC portable", identifiant_interne="ZZ-TEST-ABS100", numero_serie="DEMO-SN-ABS100", entite_id=env["e1_id"])
+        s.add(a)
+        s.flush()
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-ABS-100",
+            nom_hote="ZZ-TEST-ABS100-NEW",
+            numero_serie="DEMO-SN-ABS100",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=vue_100j,
+            disparue_le=vue_100j,
+        )
+        s.add(m)
+        s.add(
+            EdrSuivi(
+                source_id=src.id,
+                id_edr="DEMO-ABS-100",
+                asset_id=a.id,
+                nom_reference="ZZ-TEST-ABS100-ORIG",
+                serie_reference="DEMO-SN-ABS100",
+                derniere_vue_edr_le=vue_100j,
+                maj_le=vue_100j,
+            )
+        )
+        s.commit()
+
+        props = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions
+        p_pv = next(p for p in props if p.genre == "plus_vue" and p.id_edr == "DEMO-ABS-100")
+        edr_changements.enregistrer_decisions(
+            s,
+            edr_changements.DecisionChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneDecisionEdrIn(
+                        source_id=p_pv.source_id, id_edr=p_pv.id_edr, genre=p_pv.genre, empreinte=p_pv.empreinte
+                    )
+                ]
+            ),
+            "ignore",
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+
+        # Tant que la machine existe dans edr_machines (meme disparue depuis 100j), suivi et decision survivent
+        assert edr_socle.purger_suivi_et_decisions(s, _NOW + timedelta(minutes=5)) == 0
+        assert len(s.exec(select(EdrSuivi)).all()) == 1
+        assert len(s.exec(select(EdrDecision)).all()) == 1
+
+        # Une fois la machine purgee d'edr_machines :
+        # - decision : 90j apres max(derniere_vue_edr_le, decide_le) -> decide_le = _NOW
+        # - suivi : 90j apres max(derniere_vue_edr_le, maj_le) -> maj_le = vue_100j (deja > 90j)
+        s.delete(s.exec(select(EdrMachine).where(EdrMachine.id_edr == "DEMO-ABS-100")).one())
+        s.commit()
+
+        # A _NOW + 89j : la decision (decide_le = _NOW) est conservee, le suivi (maj_le = _NOW - 100j) est purge
+        assert edr_socle.purger_suivi_et_decisions(s, _NOW + timedelta(days=89)) == 1
+        assert s.exec(select(EdrSuivi)).all() == []
+        assert len(s.exec(select(EdrDecision)).all()) == 1
+
+        # A _NOW + 91j : la decision est purgee
+        assert edr_socle.purger_suivi_et_decisions(s, _NOW + timedelta(days=91)) == 1
+        assert s.exec(select(EdrDecision)).all() == []
+
+
+def test_accepter_portee_non_globale_refuse_404_empreinte_fausse_et_juste(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        s.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-SC-LEAK",
+                nom_hote="ZZ-TEST-SC-LEAK",
+                numero_serie="DEMO-SN-LEAK1",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=_NOW,
+            )
+        )
+        s.commit()
+
+        p = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+        scope_e1 = Scope(globale=False, ids=frozenset({env["e1_id"]}))
+
+        # Empreinte fausse sur sa propre entite E1 -> 404 neutre (pas 409 avec proposition_actuelle)
+        dem_fausse = edr_changements.AccepterChangementsEdrIn(
+            lignes=[
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=p.source_id, id_edr=p.id_edr, genre="nouvelle_machine", empreinte="0" * 64
+                )
+            ],
+            type_defaut="PC portable",
+            entite_id_defaut=env["e1_id"],
+        )
+        with pytest.raises(HTTPException) as exc1:
+            edr_changements.accepter_changements(s, dem_fausse, scope_e1, acteur="zz_test_it", account_id=env["it_id"])
+        assert exc1.value.status_code == 404
+
+        # Empreinte juste sur sa propre entite E1 -> 404 neutre, aucune ecriture
+        dem_juste = edr_changements.AccepterChangementsEdrIn(
+            lignes=[
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=p.source_id, id_edr=p.id_edr, genre="nouvelle_machine", empreinte=p.empreinte
+                )
+            ],
+            type_defaut="PC portable",
+            entite_id_defaut=env["e1_id"],
+        )
+        with pytest.raises(HTTPException) as exc2:
+            edr_changements.accepter_changements(s, dem_juste, scope_e1, acteur="zz_test_it", account_id=env["it_id"])
+        assert exc2.value.status_code == 404
+        assert s.exec(select(Asset)).all() == []
+
+
+def test_mobile_nom_reference_jamais_ecrit_ni_acceptation_ni_synchro_serie(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        # Cas A : mobile accepte puis synchronise par serie
+        s.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-MOB-A",
+                nom_hote="iPhone de ZZ-TEST-PERSONNE",
+                numero_serie="DEMO-SN-MOBA",
+                os_type="iOS",
+                os_nom="iOS 18",
+                derniere_vue_le=_NOW,
+            )
+        )
+        # Cas B : mobile deja en base Asset sans suivi prealable
+        asset_b = Asset(type="Smartphone", numero_serie="DEMO-SN-MOBB", entite_id=env["e1_id"])
+        s.add(asset_b)
+        s.flush()
+        s.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-MOB-B",
+                nom_hote="Pixel de ZZ-TEST-AUTRE",
+                numero_serie="DEMO-SN-MOBB",
+                os_type="Android",
+                os_nom="Android 15",
+                derniere_vue_le=_NOW,
+            )
+        )
+        s.commit()
+
+        p_a = next(p for p in edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions if p.id_edr == "DEMO-MOB-A")
+        code, bilan = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneAcceptationEdrIn(
+                        source_id=p_a.source_id, id_edr=p_a.id_edr, genre="nouvelle_machine", empreinte=p_a.empreinte
+                    )
+                ],
+                type_defaut="Smartphone",
+                entite_id_defaut=env["e1_id"],
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert code == 200
+        assert bilan.nb_crees == 1
+
+        edr_import._synchroniser_suivis_par_serie(s, src.id, _NOW)
+        s.commit()
+
+        sv_a = s.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "DEMO-MOB-A")).one()
+        sv_b = s.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "DEMO-MOB-B")).one()
+        assert sv_a.nom_reference is None
+        assert sv_b.asset_id == asset_b.id
+        assert sv_b.nom_reference is None
+
+
+def test_nouveau_rattachement_remplace_references_sauf_mobile(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        # Cas A : synchro par serie apres suppression d'une ancienne fiche (asset_id=None)
+        asset_pc = Asset(type="PC portable", numero_serie="DEMO-SN-RATT1", entite_id=env["e1_id"])
+        s.add(asset_pc)
+        s.flush()
+        s.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-RATT-PC",
+                nom_hote="ZZ-TEST-PC-NEUF",
+                numero_serie="DEMO-SN-RATT1",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=_NOW,
+            )
+        )
+        s.add(
+            EdrSuivi(
+                source_id=src.id,
+                id_edr="DEMO-RATT-PC",
+                asset_id=None,
+                nom_reference="ZZ-TEST-PC-ANCIEN",
+                serie_reference="DEMO-SN-ANCIEN",
+            )
+        )
+        # Cas B : acceptation d'un poste dont le suivi existait avec asset_id=None
+        s.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-RATT-ACC",
+                nom_hote="ZZ-TEST-ACC-NEUF",
+                numero_serie="DEMO-SN-RATT2",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=_NOW,
+            )
+        )
+        s.add(
+            EdrSuivi(
+                source_id=src.id,
+                id_edr="DEMO-RATT-ACC",
+                asset_id=None,
+                nom_reference="ZZ-TEST-ACC-ANCIEN",
+                serie_reference="DEMO-SN-ACC-OLD",
+            )
+        )
+        # Cas C : mobile dont le suivi avait asset_id=None et un ancien nom_reference
+        asset_mob = Asset(type="Smartphone", numero_serie="DEMO-SN-RATTMOB", entite_id=env["e1_id"])
+        s.add(asset_mob)
+        s.flush()
+        s.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-RATT-MOB",
+                nom_hote="iPhone de ZZ-TEST-NEUF",
+                numero_serie="DEMO-SN-RATTMOB",
+                os_type="iOS",
+                os_nom="iOS 18",
+                derniere_vue_le=_NOW,
+            )
+        )
+        s.add(
+            EdrSuivi(
+                source_id=src.id,
+                id_edr="DEMO-RATT-MOB",
+                asset_id=None,
+                nom_reference="ZZ-TEST-MOB-OLD",
+                serie_reference="DEMO-SN-MOB-OLD",
+            )
+        )
+        s.commit()
+
+        edr_import._synchroniser_suivis_par_serie(s, src.id, _NOW)
+        s.commit()
+
+        sv_pc = s.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "DEMO-RATT-PC")).one()
+        assert sv_pc.asset_id == asset_pc.id
+        assert sv_pc.nom_reference == "ZZ-TEST-PC-NEUF"
+        assert sv_pc.serie_reference == "DEMO-SN-RATT1"
+
+        sv_mob = s.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "DEMO-RATT-MOB")).one()
+        assert sv_mob.asset_id == asset_mob.id
+        assert sv_mob.nom_reference is None
+        assert sv_mob.serie_reference == "DEMO-SN-RATTMOB"
+
+        p_acc = next(
+            p for p in edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions
+            if p.id_edr == "DEMO-RATT-ACC"
+        )
+        code, _bilan = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneAcceptationEdrIn(
+                        source_id=p_acc.source_id, id_edr=p_acc.id_edr, genre="nouvelle_machine", empreinte=p_acc.empreinte
+                    )
+                ],
+                type_defaut="PC portable",
+                entite_id_defaut=env["e1_id"],
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert code == 200
+        sv_acc = s.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "DEMO-RATT-ACC")).one()
+        assert sv_acc.nom_reference == "ZZ-TEST-ACC-NEUF"
+        assert sv_acc.serie_reference == "DEMO-SN-RATT2"
+        # Aucun nom_change immediat apres rattachement
+        ch = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW)
+        assert not any(p.genre == "nom_change" for p in ch.propositions)
+
+
+def test_accepter_serie_plus_de_100_caracteres_en_conflit_sans_creation(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        serie_longue = "DEMO-" + ("X" * 105)
+        s.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-LONG-SN",
+                nom_hote="ZZ-TEST-LONG-SN",
+                numero_serie=serie_longue,
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=_NOW,
+            )
+        )
+        s.commit()
+
+        p = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+        code, bilan = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneAcceptationEdrIn(
+                        source_id=p.source_id, id_edr=p.id_edr, genre="nouvelle_machine", empreinte=p.empreinte
+                    )
+                ],
+                type_defaut="PC portable",
+                entite_id_defaut=env["e1_id"],
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert code == 409
+        assert bilan.nb_crees == 0
+        assert bilan.nb_conflits == 1
+        assert bilan.resultats[0].statut == "conflit"
+        assert s.exec(select(Asset)).all() == []
+
+
+def test_purge_suivi_par_lot_borne_sous_verrou_brique(env, monkeypatch):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s, derniere_lecture=_NOW)
+        vieux = _NOW - timedelta(days=120)
+        for i in range(3):
+            s.add(
+                EdrSuivi(
+                    source_id=src.id,
+                    id_edr=f"DEMO-LOT-{i}",
+                    nom_reference=f"ZZ-TEST-LOT-{i}",
+                    derniere_vue_edr_le=vieux,
+                    maj_le=vieux,
+                )
+            )
+        s.commit()
+
+        appels_verrou = []
+        original_verrou = getattr(edr_socle, "verrouiller_brique", None)
+        assert original_verrou is not None, "edr_socle.verrouiller_brique doit exister"
+        assert edr_socle.VERROU_BRIQUE == edr_import.VERROU
+
+        def _spy_verrou(sess):
+            appels_verrou.append(True)
+            return original_verrou(sess)
+
+        monkeypatch.setattr(edr_socle, "verrouiller_brique", _spy_verrou)
+        monkeypatch.setattr(edr_socle, "PURGE_LOT_MAX", 2)
+
+        assert edr_socle.purger_suivi_et_decisions(s, _NOW) == 2
+        assert len(appels_verrou) == 1
+        assert len(s.exec(select(EdrSuivi)).all()) == 1
+
+        assert edr_socle.purger_suivi_et_decisions(s, _NOW) == 1
+        assert len(appels_verrou) == 2
+        assert s.exec(select(EdrSuivi)).all() == []
+
+
+def test_journal_audit_decisions_contient_ids_techniques_sans_nom_hote_et_borne(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        a = Asset(type="PC portable", identifiant_interne="ZZ-TEST-AUD-1", numero_serie="DEMO-SN-AUD1", entite_id=env["e1_id"])
+        s.add(a)
+        s.flush()
+        asset_id = int(a.id)
+        s.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-AUD-RATT",
+                nom_hote="ZZ-TEST-HOTE-SECRET-RATT",
+                numero_serie="DEMO-SN-AUD1",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=_NOW,
+            )
+        )
+        s.add(
+            EdrSuivi(
+                source_id=src.id,
+                id_edr="DEMO-AUD-RATT",
+                asset_id=asset_id,
+                nom_reference="ZZ-TEST-AUD-ORIG",
+                serie_reference="DEMO-SN-AUD1",
+            )
+        )
+        s.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-AUD-NEW",
+                nom_hote="ZZ-TEST-HOTE-SECRET-NEW",
+                numero_serie="DEMO-SN-AUD2",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=_NOW,
+            )
+        )
+        s.commit()
+
+        props = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions
+        p_ratt = next(p for p in props if p.id_edr == "DEMO-AUD-RATT")
+        p_new = next(p for p in props if p.id_edr == "DEMO-AUD-NEW")
+
+        decs_ign = edr_changements.enregistrer_decisions(
+            s,
+            edr_changements.DecisionChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneDecisionEdrIn(
+                        source_id=p_ratt.source_id, id_edr=p_ratt.id_edr, genre=p_ratt.genre, empreinte=p_ratt.empreinte
+                    ),
+                    edr_changements.LigneDecisionEdrIn(
+                        source_id=p_new.source_id, id_edr=p_new.id_edr, genre=p_new.genre, empreinte=p_new.empreinte
+                    ),
+                ]
+            ),
+            "ignore",
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        log_ign = s.exec(
+            select(AuditLog).where(AuditLog.action == "edr_changement_ignore").order_by(AuditLog.id.desc())
+        ).first()
+        assert log_ign is not None and log_ign.detail
+        assert f"decision={decs_ign[0].id}(asset={asset_id})" in log_ign.detail
+        assert f"decision={decs_ign[1].id}" in log_ign.detail
+        assert "ZZ-TEST-HOTE-SECRET" not in log_ign.detail
+        assert len(log_ign.detail) <= 500
+
+        # Plus tard
+        decs_pt = edr_changements.enregistrer_decisions(
+            s,
+            edr_changements.DecisionChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneDecisionEdrIn(
+                        source_id=p_ratt.source_id, id_edr=p_ratt.id_edr, genre=p_ratt.genre, empreinte=p_ratt.empreinte
+                    )
+                ]
+            ),
+            "plus_tard",
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        log_pt = s.exec(
+            select(AuditLog).where(AuditLog.action == "edr_changement_plus_tard").order_by(AuditLog.id.desc())
+        ).first()
+        assert log_pt is not None and log_pt.detail
+        assert f"decision={decs_pt[0].id}(asset={asset_id})" in log_pt.detail
+        assert "ZZ-TEST-HOTE-SECRET" not in log_pt.detail
+
+        # Retablir
+        edr_changements.retablir_decisions(
+            s, [decs_ign[0].id, decs_ign[1].id], _SCOPE_TOUT, acteur="zz_test_it"
+        )
+        log_ret = s.exec(
+            select(AuditLog).where(AuditLog.action == "edr_changement_retabli").order_by(AuditLog.id.desc())
+        ).first()
+        assert log_ret is not None and log_ret.detail
+        assert f"decision={decs_ign[0].id}(asset={asset_id})" in log_ret.detail
+        assert f"decision={decs_ign[1].id}" in log_ret.detail
+        assert "ZZ-TEST-HOTE-SECRET" not in log_ret.detail
+
+        # Bornage sur un lot volumineux (50 decisions)
+        for i in range(50):
+            s.add(
+                EdrMachine(
+                    source_id=src.id,
+                    id_edr=f"DEMO-BULK-{i}",
+                    nom_hote=f"ZZ-TEST-BULK-SECRET-{i}",
+                    numero_serie=f"DEMO-SN-BULK-{i}",
+                    os_type="desktop",
+                    os_nom="Windows 11",
+                    derniere_vue_le=_NOW,
+                )
+            )
+        s.commit()
+        props_bulk = [
+            p for p in edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions
+            if p.id_edr.startswith("DEMO-BULK-")
+        ]
+        edr_changements.enregistrer_decisions(
+            s,
+            edr_changements.DecisionChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneDecisionEdrIn(
+                        source_id=p.source_id, id_edr=p.id_edr, genre=p.genre, empreinte=p.empreinte
+                    )
+                    for p in props_bulk
+                ]
+            ),
+            "ignore",
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        log_bulk = s.exec(
+            select(AuditLog).where(AuditLog.action == "edr_changement_ignore").order_by(AuditLog.id.desc())
+        ).first()
+        assert log_bulk is not None and log_bulk.detail
+        assert len(log_bulk.detail) <= 500
+        assert "ZZ-TEST-BULK-SECRET" not in log_bulk.detail
+
