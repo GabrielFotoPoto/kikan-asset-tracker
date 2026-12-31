@@ -280,8 +280,8 @@ function lireLienMarkdown(texte, depart) {
   }
   if (finUrl === -1) return null;
 
-  const libelle = texte.slice(depart + 1, finLibelle).replace(/\\([[\]])/g, "$1");
-  const url = texte.slice(finLibelle + 2, finUrl);
+  const libelle = texte.slice(depart + 1, finLibelle).replace(/\\([[\]])/g, "$1").replace(RE_SENTINELLES, "");
+  const url = texte.slice(finLibelle + 2, finUrl).replace(RE_SENTINELLES, "");
   if (!libelle || !url) return null;
   return { libelle, url, suivant: finUrl + 1 };
 }
@@ -480,7 +480,7 @@ function extrairePuce(ligne) {
   if ((ligne[i] !== "*" && ligne[i] !== "-") || !estEspaceHorizontal(ligne[i + 1])) return null;
   let j = i + 1;
   while (j < ligne.length && estEspaceHorizontal(ligne[j])) j += 1;
-  return j < ligne.length ? ligne.slice(j) : null;
+  return ligne.slice(j);
 }
 
 // Passe 2 (O(n)) : decoupe en paragraphes, titres en gras et listes a puces.
@@ -492,16 +492,18 @@ export function analyserResumeAvis(texte) {
   let paragraphe = [];
   let liste = [];
 
+  const aContenuVisible = (contenu) => contenu.some((n) => n.type !== "br");
+
   const viderParagraphe = () => {
     if (paragraphe.length === 0) return;
     const contenu = analyserInline(paragraphe.join("\n"));
-    if (contenu.length > 0) blocs.push({ type: "paragraphe", contenu });
+    if (aContenuVisible(contenu)) blocs.push({ type: "paragraphe", contenu });
     paragraphe = [];
   };
 
   const viderListe = () => {
     if (liste.length === 0) return;
-    const items = liste.map((l) => analyserInline(l)).filter((c) => c.length > 0);
+    const items = liste.map((l) => analyserInline(l)).filter(aContenuVisible);
     if (items.length > 0) blocs.push({ type: "liste", items });
     liste = [];
   };

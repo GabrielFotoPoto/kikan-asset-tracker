@@ -70,7 +70,7 @@ export default function AvisCertFr({ avis, reference }) {
     <div>
       <dl className="k-liste-def">
         <dt>{t("tickets.certfr.champ.titre")}</dt><dd>{avis.titre || absent()}</dd>
-        <dt>{t("tickets.certfr.champ.resume")}</dt><dd>{avis.resume ? <ResumeAvis texte={avis.resume} /> : absent()}</dd>
+        <dt>{t("tickets.certfr.champ.resume")}</dt><dd><ResumeAvis texte={avis.resume} siVide={absent()} /></dd>
         {["date_publication", "date_cloture"].filter((c) => avis[c]).map((champ) => (
           <Fragment key={champ}><dt>{t(`tickets.certfr.champ.${champ}`)}</dt><dd>{formaterDate(avis[champ].slice(0, 10))}</dd></Fragment>
         ))}

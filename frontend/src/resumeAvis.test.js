@@ -341,3 +341,90 @@ test("critere 5 et integration securite : ResumeAvis branche dans AvisCertFr, Ti
   const avisImporte = fs.readFileSync(path.join(RACINE_SRC, "components/AvisImporte.jsx"), "utf8");
   assert.match(avisImporte, /<ResumeAvis\b/, "AvisImporte.jsx doit afficher les differences de resume via ResumeAvis");
 });
+
+function verifierAucuneSentinelle(blocs, contexte = "") {
+  const re = /[\u0001-\u0006]/;
+  const parcourir = (noeuds) => {
+    for (const n of noeuds) {
+      if (typeof n.valeur === "string") assert.ok(!re.test(n.valeur), `Sentinelle dans valeur (${contexte}): ${JSON.stringify(n.valeur)}`);
+      if (typeof n.texte === "string") assert.ok(!re.test(n.texte), `Sentinelle dans texte (${contexte}): ${JSON.stringify(n.texte)}`);
+      if (typeof n.href === "string") assert.ok(!re.test(n.href), `Sentinelle dans href (${contexte}): ${JSON.stringify(n.href)}`);
+      if (n.contenu) parcourir(n.contenu);
+    }
+  };
+  for (const b of blocs) {
+    if (b.contenu) parcourir(b.contenu);
+    if (b.items) {
+      for (const item of b.items) parcourir(item);
+    }
+  }
+}
+
+test("finition 1 : aucune sentinelle (\\u0001 a \\u0006) dans le rendu, liens avec HTML inclus", () => {
+  const cas = [
+    ["lien libelle gras", "[<b>clic</b>](https://editeur.exemple.test/a)", (blocs) => {
+      assert.deepEqual(blocs, [{
+        type: "paragraphe",
+        contenu: [{ type: "lien", href: "https://editeur.exemple.test/a", texte: "clic" }],
+      }]);
+    }],
+    ["lien https avec balise dans adresse", "[<i>clic</i>](https://editeur.exemple.test/<b>a</b>)", (blocs) => {
+      assert.deepEqual(blocs, [{
+        type: "paragraphe",
+        contenu: [{ type: "lien", href: "https://editeur.exemple.test/a", texte: "clic" }],
+      }]);
+    }],
+    ["lien http avec balise dans adresse", "[clic](http://editeur.exemple.test/<b>a</b>)", (blocs) => {
+      assert.deepEqual(blocs, [{
+        type: "paragraphe",
+        contenu: [{ type: "texte", valeur: "clic (http://editeur.exemple.test/a)" }],
+      }]);
+    }],
+    ["lien javascript avec balises", "[<code>clic</code>](javascript:<b>alert(1)</b>)", (blocs) => {
+      assert.deepEqual(blocs, [{
+        type: "paragraphe",
+        contenu: [{ type: "texte", valeur: "clic" }],
+      }]);
+    }],
+    ["lien avec libelle ou adresse reduits a des balises vides", "[<b></b>](https://editeur.exemple.test/a) et [clic](<b></b>)", (blocs) => {
+      assert.equal(blocs.length, 1);
+    }],
+    ["melange complet de noeuds", "**<b>gras</b>** *<i>ital</i>* `<b>code</b>` <code><i>c</i></code>\n\n- [<em>puce</em>](https://editeur.exemple.test/<b>p</b>)", (blocs) => {
+      assert.equal(blocs.length, 2);
+    }],
+  ];
+
+  for (const [nom, entree, verifier] of cas) {
+    const blocs = analyserResumeAvis(entree);
+    verifierAucuneSentinelle(blocs, nom);
+    verifier(blocs);
+  }
+});
+
+test("finition 2 : resumes sans contenu (<p></p>, <br/>, <ul><li></li></ul>) rendus vides et fallback branche", () => {
+  const vides = [
+    "<p></p>",
+    "<br/>",
+    "<p><br/></p>",
+    "<ul><li></li></ul>",
+    "<ul><li>   </li><li><p></p></li><li><b></b></li></ul>",
+    "<b></b>\n<b></b>",
+  ];
+  for (const entree of vides) {
+    assert.deepEqual(analyserResumeAvis(entree), [], `Resume vide attendu pour : ${entree}`);
+  }
+
+  const listeAvecItemVide = analyserResumeAvis("<ul><li>un</li><li></li><li>deux</li></ul>");
+  assert.equal(listeAvecItemVide.length, 1);
+  assert.equal(listeAvecItemVide[0].type, "liste");
+  assert.deepEqual(listeAvecItemVide[0].items.map(texteBrut), ["un", "deux"]);
+
+  const resumeComp = fs.readFileSync(path.join(RACINE_SRC, "components/ResumeAvis.jsx"), "utf8");
+  assert.match(resumeComp, /siVide/, "ResumeAvis.jsx doit supporter le repli siVide quand aucun bloc n'est produit");
+
+  const avisCertFr = fs.readFileSync(path.join(RACINE_SRC, "components/AvisCertFr.jsx"), "utf8");
+  assert.match(avisCertFr, /<ResumeAvis[^>]*siVide=\{absent\(\)\}/, "AvisCertFr.jsx doit afficher absent() si le resume est vide apres analyse");
+
+  const avisImporte = fs.readFileSync(path.join(RACINE_SRC, "components/AvisImporte.jsx"), "utf8");
+  assert.match(avisImporte, /analyserResumeAvis\(/, "AvisImporte.jsx doit verifier le contenu analyse du resume avant d'afficher ResumeAvis");
+});
