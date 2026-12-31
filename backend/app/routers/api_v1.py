@@ -5143,6 +5143,7 @@ def _droit_creation_correctif_assistant(auth: ApiAuth) -> None:
             openapi_extra=_droit("correctifs_ecriture", "correctifs_creation"))
 def put_correctif_certfr_v1(request: Request, id_externe: str, data: CorrectifImportIn, dry_run: bool = False,
                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need_un("correctifs_ecriture", "correctifs_creation")
     if auth.assistant:
         _droit_creation_correctif_assistant(auth)
     else:
