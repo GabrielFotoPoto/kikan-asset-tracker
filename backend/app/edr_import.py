@@ -245,6 +245,7 @@ class ReglagesEdrOut(BaseModel):
     seuil_obsolescence_jours: int
     seuil_alerte_heures: int
     conservation_jours: int
+    conservation_sans_lecture_jours: int
     max_cves_par_machine: int = edr_socle.MAX_CVES_PAR_MACHINE_DEFAUT
     max_logiciels_par_machine: int = edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT
     types_materiel_suivis_ids: list[int] = Field(default_factory=list)
@@ -294,6 +295,11 @@ class ReglagesEdrIn(BaseModel):
         default=None,
         ge=_bornes_reglage("conservation_jours")[0],
         le=_bornes_reglage("conservation_jours")[1],
+    )
+    conservation_sans_lecture_jours: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("conservation_sans_lecture_jours")[0],
+        le=_bornes_reglage("conservation_sans_lecture_jours")[1],
     )
     max_cves_par_machine: Optional[StrictInt] = Field(
         default=None,
@@ -1187,12 +1193,10 @@ def supprimer_source(
     logiciels = 0
     effacees = 0
     for i in range(0, len(ids), LOT_SUPPRESSION):
-        lot = ids[i : i + LOT_SUPPRESSION]
-        cves += int(session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(lot))).rowcount or 0)
-        logiciels += int(
-            session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(lot))).rowcount or 0
-        )
-        effacees += int(session.exec(delete(EdrMachine).where(col(EdrMachine.id).in_(lot))).rowcount or 0)
+        lot_effacees, lot_cves, lot_logiciels = edr_socle.effacer_machines(session, ids[i : i + LOT_SUPPRESSION])
+        effacees += lot_effacees
+        cves += lot_cves
+        logiciels += lot_logiciels
     session.delete(source)
     try:
         audit_scelle(
@@ -1207,6 +1211,44 @@ def supprimer_source(
     except Exception:
         session.rollback()
         raise
+    return effacees
+
+
+def purger_sources_non_lues(session: Session, maintenant: datetime) -> int:
+    """Efface les machines des sources coupees (EDR desactive ou autre mode), le delai regle apres la plus recente des
+    deux dates : derniere lecture reussie, coupure.
+
+    Une source active dont les lectures echouent garde ses machines : son etat en erreur le signale. Une source jamais
+    lue n'est pas visee. Le verrou de brique exclut un import ou une synchronisation concurrente ; au-dela de
+    PURGE_LOT_MAX, le passage suivant prend la suite. Ferme sa transaction meme quand rien n'est efface.
+    """
+    _verrouiller_brique(session)
+    limite = maintenant - timedelta(days=edr_socle.conservation_sans_lecture_jours(session))
+    non_lues = select(EdrSource.id).where(col(EdrSource.derniere_lecture_le) < limite)
+    if edr_socle.source_active(session):
+        non_lues = non_lues.where(EdrSource.mode != edr_socle.mode_source(session))
+    # Lue apres actif et mode : une coupure validee entre-temps arrive avec sa date.
+    coupure = edr_socle.coupure_le(session)
+    if coupure is not None and coupure >= limite:
+        session.rollback()
+        return 0
+    ids = verrouiller_edr_machines(
+        session,
+        col(EdrMachine.source_id).in_(non_lues),
+        limite=edr_socle.PURGE_LOT_MAX,
+        sans_attente=True,
+    )
+    if not ids:
+        session.rollback()
+        return 0
+    effacees, cves, logiciels = edr_socle.effacer_machines(session, ids)
+    audit_scelle(
+        session,
+        "systeme",
+        "edr_purge",
+        detail=f"source non lue ; machines supprimees : {effacees} ; cves : {cves} ; logiciels : {logiciels}",
+    )
+    session.commit()
     return effacees
 
 
