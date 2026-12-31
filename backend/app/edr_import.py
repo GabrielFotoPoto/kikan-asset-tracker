@@ -1149,7 +1149,8 @@ def supprimer_source(
 
 
 def purger_sources_non_lues(session: Session, maintenant: datetime) -> int:
-    """Efface les machines des sources coupees (EDR desactive ou autre mode) sans lecture reussie depuis le delai regle.
+    """Efface les machines des sources coupees (EDR desactive ou autre mode), le delai regle apres la plus recente des
+    deux dates : derniere lecture reussie, coupure.
 
     Une source active dont les lectures echouent garde ses machines : son etat en erreur le signale. Une source jamais
     lue n'est pas visee. Le verrou de brique exclut un import ou une synchronisation concurrente ; au-dela de
@@ -1160,6 +1161,11 @@ def purger_sources_non_lues(session: Session, maintenant: datetime) -> int:
     non_lues = select(EdrSource.id).where(col(EdrSource.derniere_lecture_le) < limite)
     if edr_socle.source_active(session):
         non_lues = non_lues.where(EdrSource.mode != edr_socle.mode_source(session))
+    # Lue apres actif et mode : une coupure validee entre-temps arrive avec sa date.
+    coupure = edr_socle.coupure_le(session)
+    if coupure is not None and coupure >= limite:
+        session.rollback()
+        return 0
     ids = verrouiller_edr_machines(
         session,
         col(EdrMachine.source_id).in_(non_lues),

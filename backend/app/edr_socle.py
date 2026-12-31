@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 import json
 import os
 import urllib.parse
+from typing import Optional
 
 from fastapi import HTTPException
 from sqlalchemy import and_, delete
@@ -29,7 +30,7 @@ from sqlmodel import Session, col, select
 
 from . import appsettings, netguard
 from .audit import audit_scelle
-from .models import AssetType, EdrMachine, EdrMachineCve, EdrMachineLogiciel
+from .models import AssetType, EdrMachine, EdrMachineCve, EdrMachineLogiciel, utcnow
 from .ordre_verrous import verrouiller_edr_machines
 
 CLE_ACTIF = "edr_actif"
@@ -45,6 +46,8 @@ CLE_SEUIL_ALERTE_HEURES = "edr_seuil_alerte_heures"
 CLE_CONSERVATION_JOURS = "edr_conservation_jours"
 CLE_CONSERVATION_SANS_LECTURE_JOURS = "edr_conservation_sans_lecture_jours"
 CLE_TYPES_SUIVIS = "edr_types_materiel_suivis"
+# Date (UTC) de la derniere coupure de l'EDR ou d'un mode ; ecrite par le serveur, hors CHAMPS_AUTORISES.
+CLE_COUPURE_LE = "edr_coupure_le"
 
 MODES_AUTORISES = frozenset({"csv", "api"})
 MODE_DEFAUT = "csv"
@@ -80,6 +83,7 @@ CLES_REGLAGES: tuple[str, ...] = tuple(
             CLE_LIRE_CVES,
             CLE_LIRE_LOGICIELS,
             CLE_TYPES_SUIVIS,
+            CLE_COUPURE_LE,
             *(spec[0] for spec in REGLAGES_ENTIERS.values()),
         )
     )
@@ -201,8 +205,17 @@ def conservation_jours(session: Session) -> int:
 
 
 def conservation_sans_lecture_jours(session: Session) -> int:
-    """Delai apres la derniere lecture reussie avant purge d'une source coupee ; illisible = delai maximal."""
+    """Delai avant purge d'une source coupee (depuis sa derniere lecture reussie ou la coupure) ; illisible = delai maximal."""
     return _lire_entier_reglage(session, "conservation_sans_lecture_jours")
+
+
+def coupure_le(session: Session) -> Optional[datetime]:
+    """Date de la derniere coupure ; None si absente (coupure anterieure a la mise a jour) ou illisible."""
+    try:
+        date = datetime.fromisoformat(appsettings.get(session, CLE_COUPURE_LE) or "")
+    except ValueError:
+        return None
+    return date if date.tzinfo is None else None
 
 
 def _lire_ids_types_bruts(session: Session) -> list[int]:
@@ -351,6 +364,11 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
             if len(existants) != len(ids_tries):
                 raise HTTPException(422, "Un ou plusieurs types de matériel choisis sont introuvables")
         ecritures.append((CLE_TYPES_SUIVIS, json.dumps(ids_tries, separators=(",", ":"))))
+
+    coupe_l_edr = valeurs.get("actif") is False and source_active(session)
+    change_de_mode = "mode" in valeurs and valeurs["mode"] != mode_source(session)
+    if coupe_l_edr or change_de_mode:
+        ecritures.append((CLE_COUPURE_LE, utcnow().isoformat()))
 
     for cle, texte in ecritures:
         appsettings.put(session, cle, texte)

@@ -535,12 +535,13 @@ try:
         restantes_actives = s.exec(select(func.count()).select_from(EdrMachine).where(EdrMachine.source_id == src_id)).one()
         edr_socle.enregistrer_reglages(s, {"actif": False})
         s.commit()
-        effacees = edr_import.purger_sources_non_lues(s, utcnow())
+        juste_coupee = edr_import.purger_sources_non_lues(s, utcnow())
+        effacees = edr_import.purger_sources_non_lues(s, utcnow() + timedelta(days=31))
         restantes = s.exec(select(func.count()).select_from(EdrMachine).where(EdrMachine.source_id == src_id)).one()
     show(
-        "source coupee non lue : machines effacees, source active conservee",
-        restantes_actives == 1 and effacees >= 1 and restantes == 0,
-        (restantes_actives, effacees, restantes),
+        "source coupee non lue : delai depuis la coupure, puis machines effacees ; source active conservee",
+        restantes_actives == 1 and juste_coupee == 0 and effacees >= 1 and restantes == 0,
+        (restantes_actives, juste_coupee, effacees, restantes),
     )
 
 finally:

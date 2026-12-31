@@ -39,6 +39,7 @@ from app.models import (
     EdrMachineLogiciel,
     EdrSource,
     Ticket,
+    utcnow,
 )
 from test_edr_import import _creer_jeton, env_test  # noqa: F401
 
@@ -203,3 +204,79 @@ def test_api_droits_identiques_aux_autres_reglages(env_test):
     tok = _creer_jeton(env_test["engine"], ["edr_lecture"])
     refus = client.put("/v1/edr/reglages", headers={"Authorization": f"Bearer {tok}"}, json={CHAMP: 45})
     assert refus.status_code == 403
+
+
+def _source_lue(engine, jours=40, mode="csv"):
+    with Session(engine) as s:
+        src = _source(s, mode=mode)
+        src.derniere_lecture_le = utcnow() - timedelta(days=jours)
+        _machine(s, src)
+
+
+def _purger(engine, dans_jours):
+    with Session(engine) as s:
+        return edr_import.purger_sources_non_lues(s, utcnow() + timedelta(days=dans_jours))
+
+
+def _coupure_brute(engine):
+    with Session(engine) as s:
+        return appsettings.get(s, edr_socle.CLE_COUPURE_LE)
+
+
+@pytest.mark.parametrize("coupure", [{"actif": False}, {"mode": "api"}], ids=["desactivation", "changement_de_mode"])
+@pytest.mark.parametrize("chemin", ["/edr/reglages", "/v1/edr/reglages"])
+def test_delai_compte_depuis_la_coupure(env_test, chemin, coupure):
+    client, engine = env_test["client"], env_test["engine"]
+    tok = _creer_jeton(engine, ["edr_lecture", "edr_ecriture"])
+    h = {"Authorization": f"Bearer {tok}"}
+    assert client.put(chemin, headers=h, json={"actif": True, "mode": "csv"}).status_code == 200
+    _source_lue(engine)
+    reponse = client.put(chemin, headers=h, json=coupure)
+    assert reponse.status_code == 200, reponse.text
+    assert _purger(engine, 0) == 0
+    assert _purger(engine, 29) == 0
+    assert _purger(engine, 31) == 1
+
+
+@pytest.mark.parametrize("valeurs", [{"actif": False}, {"mode": "api"}, {"seuil_alerte_heures": 72}])
+def test_date_de_coupure_inchangee_sans_nouvelle_coupure(env_test, monkeypatch, valeurs):
+    with Session(env_test["engine"]) as s:
+        _regler(s, actif=True, mode="api")
+        monkeypatch.setattr(edr_socle, "utcnow", lambda: NOW - timedelta(days=10))
+        _regler(s, actif=False)
+        monkeypatch.setattr(edr_socle, "utcnow", lambda: NOW)
+        _regler(s, **valeurs)
+    assert _coupure_brute(env_test["engine"]) == (NOW - timedelta(days=10)).isoformat()
+
+
+def test_reactivation_ne_date_pas_de_coupure(env_test):
+    with Session(env_test["engine"]) as s:
+        _regler(s, actif=True, mode="csv")
+    assert _coupure_brute(env_test["engine"]) is None
+
+
+def test_dry_run_n_ecrit_aucune_date(env_test):
+    client, engine = env_test["client"], env_test["engine"]
+    tok = _creer_jeton(engine, ["edr_lecture", "edr_ecriture"])
+    h = {"Authorization": f"Bearer {tok}"}
+    assert client.put("/edr/reglages", json={"actif": True}).status_code == 200
+    for valeurs in ({"actif": False}, {"mode": "api"}):
+        assert client.put("/v1/edr/reglages?dry_run=true", headers=h, json=valeurs).status_code == 200
+    assert _coupure_brute(engine) is None
+
+
+@pytest.mark.parametrize("illisible", ["illisible", "", "2026-12-31T08:00:00+00:00"])
+def test_date_de_coupure_illisible_derniere_lecture_seule(session, illisible):
+    _regler(session, actif=False)
+    appsettings.put(session, edr_socle.CLE_COUPURE_LE, illisible)
+    _machine(session, _source(session, lue_il_y_a=31))
+    assert edr_import.purger_sources_non_lues(session, NOW) == 1
+
+
+def test_date_de_coupure_ni_modifiable_ni_exposee(env_test):
+    client = env_test["client"]
+    assert client.put("/edr/reglages", json={"actif": True}).status_code == 200
+    coupee = client.put("/edr/reglages", json={"actif": False})
+    assert "coupure" not in coupee.text
+    assert client.put("/edr/reglages", json={"coupure_le": "2020-01-01T00:00:00"}).status_code == 422
+    assert edr_socle.CLE_COUPURE_LE in edr_socle.CLES_REGLAGES
