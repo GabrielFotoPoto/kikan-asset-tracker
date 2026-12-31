@@ -659,11 +659,13 @@ def test_essai_d_adresse_absent_de_v1():
 
 
 def test_v1_ecritures_nouvelles_fermees_aux_assistants():
-    """Sans entree dans CONFIRMABLES, un jeton assistant est refuse par apitoken (refus par defaut)."""
-    for cle in (("PUT", "/v1/correctifs/{id_externe}"), ("POST", "/v1/tickets/{reference}/correctif/actualisation"),
-                ("POST", "/v1/correctifs/apercu")):
+    """Sans entree dans CONFIRMABLES, un jeton assistant est refuse par apitoken (refus par defaut). L'actualisation de l'avis
+    est ouverte sous carte depuis le contrat 1.91.0 (test_correctifs_avis_assistant.py) : jamais sans confirmation."""
+    for cle in (("PUT", "/v1/correctifs/{id_externe}"), ("POST", "/v1/correctifs/apercu")):
         assert cle not in confirmation_regles.CONFIRMABLES and cle not in confirmation_regles.SANS_CONFIRMATION
         assert cle not in confirmation_regles.LECTURES_PAR_POST
+    actualisation = ("POST", "/v1/tickets/{reference}/correctif/actualisation")
+    assert actualisation not in confirmation_regles.SANS_CONFIRMATION and actualisation not in confirmation_regles.LECTURES_PAR_POST
 
 
 # --- Revue : plafond, identifiant externe partage, simulation ---
