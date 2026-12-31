@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.89.0"
+API_V1_VERSION = "1.90.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -6890,7 +6890,8 @@ def get_reglages_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = De
 @router.put("/edr/reglages", response_model=edr_import.ReglagesEdrV1Out,
             summary="Modifier les reglages globaux de la source EDR",
             description="Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. "
-                        "conservation_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422).",
+                        "conservation_jours et conservation_sans_lecture_jours : allongement seulement par /v1 "
+                        "(une baisse se fait a l'ecran, 422).",
             responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Reglages invalides ou baisse de conservation", 503: LECTURE_503}),
             openapi_extra=_droit("edr_ecriture"))
 def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_run: bool = False,
@@ -6901,7 +6902,7 @@ def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_ru
     appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
     avant = edr_socle.lire_reglages(session)
     reglages = edr_socle.enregistrer_reglages(session, valeurs)
-    if "conservation_jours" in valeurs and reglages["conservation_jours"] < avant["conservation_jours"]:
+    if any(champ in valeurs and reglages[champ] < avant[champ] for champ in edr_socle.DUREES_CONSERVATION):
         session.rollback()
         raise HTTPException(422, edr_import.BAISSE_CONSERVATION_A_L_ECRAN)
     if dry_run:

@@ -64,13 +64,15 @@ const ici = dirname(fileURLToPath(import.meta.url));
 afterEach(() => definirLangue(LANGUE_DEFAUT));
 
 test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_jours, seuil_alerte_heures, conservation_jours, types_materiel_suivis_ids)", () => {
-  assert.deepEqual(CHAMPS_REGLAGES_CSV, ["seuil_obsolescence_jours", "seuil_alerte_heures", "conservation_jours"]);
+  assert.deepEqual(CHAMPS_REGLAGES_CSV, ["seuil_obsolescence_jours", "seuil_alerte_heures", "conservation_jours",
+    "conservation_sans_lecture_jours"]);
   const res = validerReglagesEdr({
     actif: true,
     source_active: true,
     seuil_obsolescence_jours: "7",
     seuil_alerte_heures: "48",
     conservation_jours: "30",
+    conservation_sans_lecture_jours: "30",
     types_materiel_suivis_ids: [3, 1, 3],
   });
   assert.equal(res.valide, true);
@@ -80,6 +82,7 @@ test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_j
     seuil_obsolescence_jours: 7,
     seuil_alerte_heures: 48,
     conservation_jours: 30,
+    conservation_sans_lecture_jours: 30,
     types_materiel_suivis_ids: [1, 3],
   });
   assert.equal("source_active" in res.valeurs, false);
@@ -112,7 +115,8 @@ test("validation des reglages EDR : hors bornes, vide ou non entier refuse avec 
 });
 
 test("bornes EDR alignees sur edr_socle.py pour les champs affiches", () => {
-  assert.deepEqual(Object.keys(BORNES_REGLAGES_EDR), ["seuil_obsolescence_jours", "seuil_alerte_heures", "conservation_jours"]);
+  assert.deepEqual(Object.keys(BORNES_REGLAGES_EDR), ["seuil_obsolescence_jours", "seuil_alerte_heures", "conservation_jours",
+    "conservation_sans_lecture_jours"]);
   assert.deepEqual(BORNES_REGLAGES_EDR.seuil_obsolescence_jours, { defaut: 7, min: 1, max: 90 });
   assert.deepEqual(BORNES_REGLAGES_EDR.seuil_alerte_heures, { defaut: 48, min: 6, max: 168 });
   assert.deepEqual(BORNES_REGLAGES_EDR.conservation_jours, { defaut: 30, min: 7, max: 365 });
@@ -548,6 +552,7 @@ test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire
     seuil_obsolescence_jours: "7",
     seuil_alerte_heures: "48",
     conservation_jours: "30",
+    conservation_sans_lecture_jours: "30",
     types_materiel_suivis_ids: [1],
   });
   assert.equal(ok.valide, true);
@@ -912,4 +917,38 @@ test("modele-source-edr.csv : BOM UTF-8, separateur point-virgule, donnees ficti
   assert.ok(lignes.length >= 2);
   assert.ok(lignes[0].includes("id_edr;nom_hote;"));
   assert.ok(lignes[1].includes("ZZ-TEST-"));
+});
+
+test("conservation sans lecture : memes bornes que le serveur, hors bornes refusee", () => {
+  assert.deepEqual(BORNES_REGLAGES_EDR.conservation_sans_lecture_jours, { defaut: 30, min: 7, max: 365 });
+  assert.ok(validerReglagesEdr({ conservation_sans_lecture_jours: "6" }).erreurs.conservation_sans_lecture_jours);
+  assert.equal(validerReglagesEdr({ conservation_sans_lecture_jours: "90" }).valeurs.conservation_sans_lecture_jours, 90);
+});
+
+test("enregistrerReglagesEdr : deux baisses confirmees ensemble et envoyees avec les valeurs actuelles", async () => {
+  const serveur = { conservation_jours: 30, conservation_sans_lecture_jours: 90 };
+  const confirmations = [];
+  let envoye;
+  const res = await enregistrerReglagesEdr({
+    enregistre: serveur,
+    saisie: { conservation_jours: 15, conservation_sans_lecture_jours: 45 },
+    lireServeur: async () => serveur,
+    confirmerBaisse: async (info) => {
+      confirmations.push(info.message);
+      return true;
+    },
+    envoyer: async (corps) => {
+      envoye = corps;
+      return corps;
+    },
+  });
+  assert.equal(res.enregistre, true);
+  assert.equal(confirmations.length, 1);
+  assert.ok(confirmations[0].includes("15") && confirmations[0].includes("45"));
+  assert.deepEqual(envoye, {
+    conservation_jours: 15,
+    conservation_jours_actuelle: 30,
+    conservation_sans_lecture_jours: 45,
+    conservation_sans_lecture_jours_actuelle: 90,
+  });
 });

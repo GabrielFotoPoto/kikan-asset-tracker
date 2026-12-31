@@ -43,6 +43,7 @@ CLE_DELAI_NOUVEL_ESSAI_MIN = "edr_delai_nouvel_essai_minutes"
 CLE_SEUIL_OBSOLESCENCE_JOURS = "edr_seuil_obsolescence_jours"
 CLE_SEUIL_ALERTE_HEURES = "edr_seuil_alerte_heures"
 CLE_CONSERVATION_JOURS = "edr_conservation_jours"
+CLE_CONSERVATION_SANS_LECTURE_JOURS = "edr_conservation_sans_lecture_jours"
 CLE_TYPES_SUIVIS = "edr_types_materiel_suivis"
 
 MODES_AUTORISES = frozenset({"csv", "api"})
@@ -51,6 +52,8 @@ MODE_DEFAUT = "csv"
 CONSERVATION_DEFAUT = 30
 CONSERVATION_MIN = 7
 CONSERVATION_MAX = 365
+# Durees dont une baisse accelere un effacement definitif : confirmee a l'ecran, refusee par /v1.
+DUREES_CONSERVATION = ("conservation_jours", "conservation_sans_lecture_jours")
 PURGE_LOT_MAX = 1000
 MAX_TYPES_SUIVIS = 500
 MAX_LONGUEUR_URL_API = 255
@@ -63,6 +66,7 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
     "seuil_obsolescence_jours": (CLE_SEUIL_OBSOLESCENCE_JOURS, 7, 1, 90, 7),
     "seuil_alerte_heures": (CLE_SEUIL_ALERTE_HEURES, 48, 6, 168, 48),
     "conservation_jours": (CLE_CONSERVATION_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
+    "conservation_sans_lecture_jours": (CLE_CONSERVATION_SANS_LECTURE_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
 }
 CHAMPS_AUTORISES = frozenset(
     {"actif", "mode", "url_api", "lire_cves", "lire_logiciels", "types_materiel_suivis_ids", *REGLAGES_ENTIERS.keys()}
@@ -194,6 +198,11 @@ def _lire_entier_reglage(session: Session, champ: str) -> int:
 def conservation_jours(session: Session) -> int:
     """Conservation d'une machine EDR absente avant purge ; valeur illisible = conservation maximale."""
     return _lire_entier_reglage(session, "conservation_jours")
+
+
+def conservation_sans_lecture_jours(session: Session) -> int:
+    """Delai apres la derniere lecture reussie avant purge d'une source coupee ; illisible = delai maximal."""
+    return _lire_entier_reglage(session, "conservation_sans_lecture_jours")
 
 
 def _lire_ids_types_bruts(session: Session) -> list[int]:
@@ -348,6 +357,14 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
     return lire_reglages(session)
 
 
+def effacer_machines(session: Session, ids: list[int]) -> tuple[int, int, int]:
+    """Efface des machines deja verrouillees et leurs tables filles ; renvoie (machines, cves, logiciels)."""
+    cves = int(session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(ids))).rowcount or 0)
+    logiciels = int(session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(ids))).rowcount or 0)
+    effacees = int(session.exec(delete(EdrMachine).where(col(EdrMachine.id).in_(ids))).rowcount or 0)
+    return effacees, cves, logiciels
+
+
 def purger_disparues(session: Session, maintenant: datetime) -> int:
     """Efface les machines EDR disparues au-dela de la conservation, par lot borne, et scelle la trace dans la meme transaction.
 
@@ -366,9 +383,7 @@ def purger_disparues(session: Session, maintenant: datetime) -> int:
     if not ids:
         session.rollback()
         return 0
-    cves = int(session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(ids))).rowcount or 0)
-    logiciels = int(session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(ids))).rowcount or 0)
-    effacees = int(session.exec(delete(EdrMachine).where(col(EdrMachine.id).in_(ids))).rowcount or 0)
+    effacees, cves, logiciels = effacer_machines(session, ids)
     audit_scelle(
         session,
         "systeme",
