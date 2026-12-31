@@ -2707,3 +2707,286 @@ def test_plafonds_par_machine_refus_sans_role_informatique(role_refuse):
     with pytest.raises(HTTPException) as exc:
         edr_router.INFORMATIQUE(account=compte)
     assert exc.value.status_code == 404
+
+
+# --- Lot T2 : abandon si reglages modifies ou source desactivee/supprimee pendant la lecture ---
+
+MOTIF_ABANDON_ATTENDU = (
+    "Lecture abandonn\u00e9e : les r\u00e9glages ont chang\u00e9 pendant la lecture. "
+    "Relancez la synchronisation."
+)
+
+
+def _verifier_audit_abandon(session: Session, *, raison_attendue: str, interdits: list[str]) -> AuditLog:
+    entrees = session.exec(
+        select(AuditLog).where(AuditLog.action == "edr_api_sync_abandon").order_by(AuditLog.id.desc())
+    ).all()
+    assert len(entrees) >= 1
+    trace = entrees[0]
+    assert trace.target == "edr/api"
+    assert trace.status == 409
+    detail = trace.detail or ""
+    assert "statut=abandon" in detail
+    assert f"raison={raison_attendue}" in detail
+    for texte_interdit in [SECRET_CLIENT_ID, SECRET_CLIENT_SECRET, SECRET_ACCOUNT_ID, SECRET_ACCESS_TOKEN, *interdits]:
+        assert texte_interdit not in detail
+    return trace
+
+
+def test_abandon_reglages_modifies_pendant_lecture_succes_jette_resultat_ecrit_etat_et_audit(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    monkeypatch.setattr(edr_sync, "engine", session_memoire.get_bind())
+    _peupler_cliche_api_complet(session_memoire, nb=2)
+    date_reussie_avant = "2026-12-29T08:00:00Z"
+    edr_sync._ecrire_etat_brut(
+        session_memoire,
+        {
+            "dernier_statut": "ok",
+            "dernier_motif": None,
+            "derniere_lecture_le": date_reussie_avant,
+            "dernier_essai_le": date_reussie_avant,
+            "prochain_essai_le": "2026-12-29T14:00:00Z",
+            "etat_cves": "lue",
+            "etat_logiciels": "lue",
+        },
+    )
+    session_memoire.commit()
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            # Les reglages changent pendant la lecture en cours
+            with Session(session_memoire.get_bind()) as s_modif:
+                edr_socle.enregistrer_reglages(s_modif, {"lire_logiciels": True})
+                s_modif.commit()
+            return _json_rep(
+                {
+                    "endpoints": [_machine_spec("ZZ-TEST-ABANDON-999", "ZZ-TEST-PC-ABANDON-999")],
+                    "total_count": 1,
+                }
+            )
+        return _json_rep({"results": [], "total_count": 0, "next_cursor": None})
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=False)
+        res = edr_sync._executer_cycle_sans_session_ouverte(
+            acteur="admin-test",
+            confirmer_disparitions=False,
+            action_audit="edr_api_sync",
+            ip=None,
+            ssl_context=ctx_cli,
+        )
+
+    assert res["statut"] == "abandon"
+    assert res["dernier_motif"] == MOTIF_ABANDON_ATTENDU
+
+    session_memoire.expire_all()
+    etat = edr_sync.lire_etat_api(session_memoire)
+    assert etat["dernier_statut"] == "erreur"
+    assert etat["dernier_motif"] == MOTIF_ABANDON_ATTENDU
+    assert etat["derniere_lecture_le"] == date_reussie_avant
+    assert etat["dernier_essai_le"] is not None
+    assert etat["dernier_essai_le"] != date_reussie_avant
+
+    # Les donnees enregistrees avant la lecture sont intactes et le resultat recu a ete jete
+    ids_machines = set(session_memoire.exec(select(EdrMachine.id_edr)).all())
+    assert ids_machines == {"ZZ-TEST-H1-001", "ZZ-TEST-H1-002"}
+    source = session_memoire.exec(select(EdrSource).where(EdrSource.mode == "api")).first()
+    assert source is not None
+    assert source.derniere_lecture_le == datetime(2026, 12, 29, 8, 0, 0)
+
+    _verifier_audit_abandon(
+        session_memoire,
+        raison_attendue="reglages_modifies",
+        interdits=["ZZ-TEST-ABANDON-999", "ZZ-TEST-PC-ABANDON-999", "ZZ-TEST-H1-001"],
+    )
+
+
+def test_abandon_reglages_modifies_pendant_lecture_en_erreur_ecrit_etat_et_audit(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    monkeypatch.setattr(edr_sync, "engine", session_memoire.get_bind())
+    date_reussie_avant = "2026-12-29T08:00:00Z"
+    edr_sync._ecrire_etat_brut(
+        session_memoire,
+        {
+            "dernier_statut": "ok",
+            "dernier_motif": None,
+            "derniere_lecture_le": date_reussie_avant,
+            "dernier_essai_le": date_reussie_avant,
+            "etat_cves": "lue",
+            "etat_logiciels": "non_lue",
+        },
+    )
+    session_memoire.commit()
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            with Session(session_memoire.get_bind()) as s_modif:
+                edr_socle.enregistrer_reglages(s_modif, {"lire_logiciels": True})
+                s_modif.commit()
+            return 500, {"Content-Type": "application/json"}, b'{"error":"boom"}'
+        return _json_rep({})
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=False)
+        res = edr_sync._executer_cycle_sans_session_ouverte(
+            acteur="admin-test",
+            confirmer_disparitions=False,
+            action_audit="edr_api_sync",
+            ip=None,
+            ssl_context=ctx_cli,
+        )
+
+    assert res["statut"] == "abandon"
+    assert res["dernier_motif"] == MOTIF_ABANDON_ATTENDU
+    session_memoire.expire_all()
+    etat = edr_sync.lire_etat_api(session_memoire)
+    assert etat["dernier_statut"] == "erreur"
+    assert etat["dernier_motif"] == MOTIF_ABANDON_ATTENDU
+    assert etat["derniere_lecture_le"] == date_reussie_avant
+    _verifier_audit_abandon(session_memoire, raison_attendue="reglages_modifies", interdits=["boom"])
+
+
+def test_abandon_source_desactivee_pendant_lecture_ne_recree_rien_et_ne_replanifie_pas(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    monkeypatch.setattr(edr_sync, "engine", session_memoire.get_bind())
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            with Session(session_memoire.get_bind()) as s_modif:
+                edr_socle.enregistrer_reglages(s_modif, {"actif": False})
+                s_modif.commit()
+            return _json_rep(
+                {
+                    "endpoints": [_machine_spec("ZZ-TEST-DESACT-001", "ZZ-TEST-PC-DESACT-001")],
+                    "total_count": 1,
+                }
+            )
+        return _json_rep({"results": [], "total_count": 0, "next_cursor": None})
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=False)
+        res = edr_sync._executer_cycle_sans_session_ouverte(
+            acteur="admin-test",
+            confirmer_disparitions=False,
+            action_audit="edr_api_sync",
+            ip=None,
+            ssl_context=ctx_cli,
+        )
+
+    assert res["statut"] == "abandon"
+    assert res["dernier_motif"] == MOTIF_ABANDON_ATTENDU
+    assert res["prochain_essai_le"] is None
+
+    session_memoire.expire_all()
+    assert session_memoire.exec(select(EdrSource)).all() == []
+    assert session_memoire.exec(select(EdrMachine)).all() == []
+    assert appsettings.get(session_memoire, edr_sync.CLE_API_ETAT) is None
+    etat = edr_sync.lire_etat_api(session_memoire)
+    assert etat["dernier_statut"] is None
+    assert etat["prochain_essai_le"] is None
+    assert etat["derniere_lecture_le"] is None
+    futur = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=2)
+    assert edr_sync.est_due(session_memoire, maintenant=futur) is False
+    _verifier_audit_abandon(
+        session_memoire,
+        raison_attendue="source_desactivee",
+        interdits=["ZZ-TEST-DESACT-001", "ZZ-TEST-PC-DESACT-001"],
+    )
+
+
+def test_abandon_source_supprimee_pendant_lecture_ne_recree_rien_et_ne_replanifie_pas(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    monkeypatch.setattr(edr_sync, "engine", session_memoire.get_bind())
+    src = _peupler_cliche_api_complet(session_memoire, nb=2)
+    src_id = src.id
+    date_reussie_avant = "2026-12-29T08:00:00Z"
+    edr_sync._ecrire_etat_brut(
+        session_memoire,
+        {
+            "dernier_statut": "ok",
+            "dernier_motif": None,
+            "derniere_lecture_le": date_reussie_avant,
+            "dernier_essai_le": date_reussie_avant,
+            "prochain_essai_le": "2026-12-29T14:00:00Z",
+            "etat_cves": "non_lue",
+            "etat_logiciels": "non_lue",
+        },
+    )
+    session_memoire.commit()
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            with Session(session_memoire.get_bind()) as s_suppr:
+                if s_suppr.get(EdrSource, src_id) is not None:
+                    edr_import.supprimer_source(s_suppr, src_id, "admin-test")
+            return _json_rep(
+                {
+                    "endpoints": [_machine_spec("ZZ-TEST-SUPPR-001", "ZZ-TEST-PC-SUPPR-001")],
+                    "total_count": 1,
+                }
+            )
+        return _json_rep({"results": [], "total_count": 0, "next_cursor": None})
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=False)
+        res = edr_sync._executer_cycle_sans_session_ouverte(
+            acteur="admin-test",
+            confirmer_disparitions=False,
+            action_audit="edr_api_sync",
+            ip=None,
+            ssl_context=ctx_cli,
+        )
+
+        assert res["statut"] == "abandon"
+        assert res["dernier_motif"] == MOTIF_ABANDON_ATTENDU
+        assert res["prochain_essai_le"] is None
+
+        session_memoire.expire_all()
+        assert session_memoire.exec(select(EdrSource).where(EdrSource.mode == "api")).all() == []
+        assert session_memoire.exec(select(EdrMachine)).all() == []
+        etat = edr_sync.lire_etat_api(session_memoire)
+        assert etat["dernier_statut"] == "erreur"
+        assert etat["dernier_motif"] == MOTIF_ABANDON_ATTENDU
+        assert etat["derniere_lecture_le"] == date_reussie_avant
+        assert etat["prochain_essai_le"] is None
+
+        # Aucune lecture n'est replanifiee meme loin dans le futur
+        futur = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=2)
+        assert edr_sync.est_due(session_memoire, maintenant=futur) is False
+        _verifier_audit_abandon(
+            session_memoire,
+            raison_attendue="source_supprimee",
+            interdits=["ZZ-TEST-SUPPR-001", "ZZ-TEST-PC-SUPPR-001"],
+        )
+
+        # Une relance manuelle ulterieure recree proprement la source et reactive la planification
+        res_relance = edr_sync._executer_cycle_sans_session_ouverte(
+            acteur="admin-test",
+            confirmer_disparitions=False,
+            action_audit="edr_api_sync",
+            ip=None,
+            ssl_context=ctx_cli,
+        )
+        assert res_relance["statut"] == "ok"
+        assert res_relance["prochain_essai_le"] is not None
+        session_memoire.expire_all()
+        assert len(session_memoire.exec(select(EdrSource).where(EdrSource.mode == "api")).all()) == 1
+        assert edr_sync.est_due(session_memoire, maintenant=futur) is True

@@ -1,0 +1,2 @@
+### Corrigé
+- Connecteur API EDR : si les réglages changent, si la source est désactivée ou supprimée pendant une synchronisation en cours, le résultat reçu reste jeté sans modifier les données ni la date de dernière lecture réussie, l'état affiche le motif d'abandon explicite, une trace d'audit scellée est enregistrée et aucune lecture n'est replanifiée ni aucune source recréée en cas de désactivation ou de suppression.
