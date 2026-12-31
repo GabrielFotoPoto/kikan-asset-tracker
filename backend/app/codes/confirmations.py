@@ -33,6 +33,7 @@ CODES: dict[str, str] = {
     "Élément hors de votre périmètre : rien n'a été écrit": "confirmation_hors_perimetre",
     "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau": "confirmation_situation_modifiee",
     "L'action a échoué (stockage ou serveur d'e-mails injoignable, par exemple) : vérifiez la configuration à l'écran": "confirmation_action_echouee",
+    "Service CERT-FR injoignable : rien n'a été écrit, réessayez": "confirmation_certfr_injoignable",
     "Action réservée à la session du navigateur": "session_navigateur_requise",
     "Session invalide ou expirée": "session_invalide",
     "Session trop ancienne : reconnectez-vous": "session_trop_ancienne",

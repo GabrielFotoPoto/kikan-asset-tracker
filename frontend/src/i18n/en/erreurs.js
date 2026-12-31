@@ -484,6 +484,7 @@ export default {
   "erreurs.code.confirmation_hors_perimetre": "Item outside your scope: nothing was written",
   "erreurs.code.confirmation_situation_modifiee": "The situation changed since preparation: nothing was written, ask the assistant to prepare it again",
   "erreurs.code.confirmation_action_echouee": "The action failed (for example, unreachable storage or email server): check the configuration on screen",
+  "erreurs.code.confirmation_certfr_injoignable": "CERT-FR service unreachable: nothing was written, try again",
   "erreurs.code.session_navigateur_requise": "Action restricted to browser sessions",
   "erreurs.code.session_trop_ancienne": "Session too old: sign in again",
 
