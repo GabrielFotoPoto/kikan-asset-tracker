@@ -551,6 +551,7 @@ export default {
   "erreurs.code.ticket_deploiement_nombre_change": "La liste a changé : rechargez-la puis confirmez",
   "erreurs.code.caractere_nul_refuse": "Un texte contient un caractère non autorisé",
   "erreurs.code.ticket_securite_reserve": "Ticket de sécurité : modification réservée à l'interface informatique",
+  "erreurs.code.nature_securite_reservee": "Nature sécurité réservée à l'interface informatique",
   "erreurs.code.ticket_delai_cible_hors_bornes": "Le délai cible d'une criticité est hors bornes",
   "erreurs.code.ticket_pj_taille_max_hors_bornes": "La taille maximale des pièces jointes est hors bornes",
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "Le plafond global des pièces jointes est hors bornes",

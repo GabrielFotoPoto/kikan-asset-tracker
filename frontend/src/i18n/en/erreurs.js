@@ -551,6 +551,7 @@ export default {
   "erreurs.code.ticket_deploiement_nombre_change": "The list has changed: reload it, then confirm",
   "erreurs.code.caractere_nul_refuse": "A text contains a forbidden character",
   "erreurs.code.ticket_securite_reserve": "Security ticket: changes are only possible in the IT interface",
+  "erreurs.code.nature_securite_reservee": "Security nature reserved for the IT interface",
   "erreurs.code.ticket_delai_cible_hors_bornes": "The target time for a severity level is out of range",
   "erreurs.code.ticket_pj_taille_max_hors_bornes": "The maximum attachment size is out of range",
   "erreurs.code.ticket_pj_plafond_global_hors_bornes": "The overall attachment storage limit is out of range",
