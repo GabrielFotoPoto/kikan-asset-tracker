@@ -1171,3 +1171,72 @@ def test_e2a_caracteres_controle_id_edr_et_nom_hote(env_test, id_edr_val, nom_ho
     assert codes_erreurs.code_pour_message(detail) == "edr_import_caractere_controle"
 
 
+def test_plafond_par_machine_cves_et_logiciels_codes_et_valeur(env_test, monkeypatch):
+    from starlette.exceptions import HTTPException as StarletteHTTPException
+    from app.main import http_exception_handler
+
+    client = env_test["client"]
+    env_test["app"].add_exception_handler(StarletteHTTPException, http_exception_handler)
+
+    # Abaisser les plafonds par machine dans la lecture des reglages pour tester vite les 4 chemins.
+    monkeypatch.setattr(edr_socle, "max_cves_par_machine", lambda _session: 50)
+    monkeypatch.setattr(edr_socle, "max_logiciels_par_machine", lambda _session: 50)
+
+    # 1) Depassement CVE en une cellule (> 50)
+    cves_51 = ",".join(f"CVE-2026-{40000 + i}" for i in range(51))
+    csv_cves_cell = f"id_edr;nom_hote;cves\nZZ-TEST-PLAF-1;ZZ-PC-PLAF-1;{cves_51}\n".encode("utf-8")
+    r_cve_1 = client.post("/edr/import/apercu", **_multipart_dict(csv_cves_cell, source_nom="ZZ-TEST-PLAF"))
+    assert r_cve_1.status_code == 422, r_cve_1.text
+    corps_cve_1 = r_cve_1.json()
+    assert corps_cve_1["code"] == "edr_import_plafond_cves_par_machine"
+    assert "(50)" in corps_cve_1["detail"]
+    assert "ZZ-TEST-PLAF-1" not in corps_cve_1["detail"]
+    assert "ZZ-PC-PLAF-1" not in corps_cve_1["detail"]
+
+    # 2) Depassement CVE sur plusieurs lignes pour la meme machine (> 50)
+    lignes_cve = "\n".join(f"ZZ-TEST-PLAF-2;ZZ-PC-PLAF-2;CVE-2026-{41000 + i}" for i in range(51))
+    csv_cves_multi = f"id_edr;nom_hote;cves\n{lignes_cve}\n".encode("utf-8")
+    r_cve_2 = client.post("/edr/import/apercu", **_multipart_dict(csv_cves_multi, source_nom="ZZ-TEST-PLAF"))
+    assert r_cve_2.status_code == 422, r_cve_2.text
+    corps_cve_2 = r_cve_2.json()
+    assert corps_cve_2["code"] == "edr_import_plafond_cves_par_machine"
+    assert "(50)" in corps_cve_2["detail"]
+    assert "ZZ-TEST-PLAF-2" not in corps_cve_2["detail"]
+
+    # 3) Depassement logiciels en une cellule (> 50)
+    logis_51 = ";".join(f"Outil{i}|1.0|Ed" for i in range(51))
+    csv_log_cell = f'id_edr;nom_hote;logiciels\nZZ-TEST-PLAF-3;ZZ-PC-PLAF-3;"{logis_51}"\n'.encode("utf-8")
+    r_log_1 = client.post("/edr/import/apercu", **_multipart_dict(csv_log_cell, source_nom="ZZ-TEST-PLAF"))
+    assert r_log_1.status_code == 422, r_log_1.text
+    corps_log_1 = r_log_1.json()
+    assert corps_log_1["code"] == "edr_import_plafond_logiciels_par_machine"
+    assert "(50)" in corps_log_1["detail"]
+    assert "ZZ-TEST-PLAF-3" not in corps_log_1["detail"]
+
+    # 4) Depassement logiciels sur plusieurs lignes pour la meme machine (> 50)
+    lignes_log = "\n".join(f"ZZ-TEST-PLAF-4;ZZ-PC-PLAF-4;Outil{i};1.0;Ed" for i in range(51))
+    csv_log_multi = f"id_edr;nom_hote;produit;version;editeur\n{lignes_log}\n".encode("utf-8")
+    r_log_2 = client.post("/edr/import/apercu", **_multipart_dict(csv_log_multi, source_nom="ZZ-TEST-PLAF"))
+    assert r_log_2.status_code == 422, r_log_2.text
+    corps_log_2 = r_log_2.json()
+    assert corps_log_2["code"] == "edr_import_plafond_logiciels_par_machine"
+    assert "(50)" in corps_log_2["detail"]
+    assert "ZZ-TEST-PLAF-4" not in corps_log_2["detail"]
+
+    # 5) Les anciens codes globaux restent intacts pour les plafonds totaux du fichier CSV
+    assert code_pour_message("Trop de CVE dans le fichier CSV EDR (ligne 11).") == "edr_import_trop_de_cves"
+    assert code_pour_message("Trop de logiciels dans le fichier CSV EDR (ligne 13).") == "edr_import_trop_de_logiciels"
+
+    # 6) Depassement du plafond global (MAX_CVES_TOTAL) conserve l'ancien code edr_import_trop_de_cves
+    monkeypatch.setattr(edr_import, "MAX_CVES_TOTAL", 3)
+    csv_global = (
+        "id_edr;nom_hote;cves\n"
+        "ZZ-TEST-G1;ZZ-PC-G1;CVE-2026-50001,CVE-2026-50002\n"
+        "ZZ-TEST-G2;ZZ-PC-G2;CVE-2026-50003,CVE-2026-50004\n"
+    ).encode("utf-8")
+    r_glob = client.post("/edr/import/apercu", **_multipart_dict(csv_global, source_nom="ZZ-TEST-PLAF"))
+    assert r_glob.status_code == 422, r_glob.text
+    assert r_glob.json()["code"] == "edr_import_trop_de_cves"
+
+
+
