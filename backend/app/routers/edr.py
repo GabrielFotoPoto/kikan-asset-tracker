@@ -210,10 +210,16 @@ def synchroniser_api_edr(
     if not anti_flood.consommer(f"edr_api_sync:{account.id}", edr_sync.SYNCHROS_PAR_HEURE):
         raise HTTPException(429, "Trop de synchronisations API EDR dans l'heure : réessayez plus tard.")
     confirmer = bool(data.confirmer_disparitions) if data is not None else False
+    alerte_confirmee = (
+        data.alerte_confirmee.model_dump()
+        if data is not None and data.alerte_confirmee is not None
+        else None
+    )
     return edr_sync.lancer_synchro_arriere_plan(
         session,
         acteur=account.username,
         confirmer_disparitions=confirmer,
+        alerte_confirmee=alerte_confirmee,
         action_audit="edr_api_sync",
         ip=client_ip(request),
     )

@@ -777,6 +777,8 @@ export default {
   "erreurs.code.edr_api_synchro_indisponible": "Service de synchronisation API EDR momentanément indisponible : réessayez plus tard.",
   "erreurs.code.edr_api_test_trop_d_appels": "Trop de tests de connexion API EDR dans l'heure : réessayez plus tard.",
   "erreurs.code.edr_api_synchro_trop_d_appels": "Trop de synchronisations API EDR dans l'heure : réessayez plus tard.",
+  "erreurs.code.edr_api_alerte_requise": "L'alerte confirmée (code, disparues et actives) est requise pour confirmer.",
+  "erreurs.code.edr_api_alerte_changee": "L'alerte a changé. Relisez-la avant de confirmer.",
   "erreurs.detail.edr_import_ligne": " (ligne {ligne})",
   "erreurs.code.fuites_fournisseur_nom_invalide": "Le nom du fournisseur est invalide.",
   "erreurs.code.fuites_fournisseur_nom_longueur": "La longueur du nom du fournisseur est hors bornes.",

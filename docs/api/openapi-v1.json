@@ -673,6 +673,51 @@
         "title": "AjoutAppareils",
         "type": "object"
       },
+      "AlerteConfirmationEdrIn": {
+        "additionalProperties": false,
+        "properties": {
+          "actives": {
+            "minimum": 0.0,
+            "title": "Actives",
+            "type": "integer"
+          },
+          "code": {
+            "enum": [
+              "fichier_vide",
+              "chute_importante",
+              "cves_vides",
+              "logiciels_vides",
+              "cves_et_logiciels_vides"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "disparues": {
+            "minimum": 0.0,
+            "title": "Disparues",
+            "type": "integer"
+          },
+          "parties_vides": {
+            "items": {
+              "enum": [
+                "cves",
+                "logiciels"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Parties Vides",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "disparues",
+          "actives"
+        ],
+        "title": "AlerteConfirmationEdrIn",
+        "type": "object"
+      },
       "AlerteReductionEdrOut": {
         "properties": {
           "actives": {
@@ -686,6 +731,17 @@
           "disparues": {
             "title": "Disparues",
             "type": "integer"
+          },
+          "parties_vides": {
+            "items": {
+              "enum": [
+                "cves",
+                "logiciels"
+              ],
+              "type": "string"
+            },
+            "title": "Parties Vides",
+            "type": "array"
           }
         },
         "required": [
@@ -7228,6 +7284,21 @@
             "title": "Etat Cves",
             "type": "string"
           },
+          "etat_cves_recue": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lue",
+                  "non_lue"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etat Cves Recue"
+          },
           "etat_logiciels": {
             "default": "non_lue",
             "enum": [
@@ -7236,6 +7307,21 @@
             ],
             "title": "Etat Logiciels",
             "type": "string"
+          },
+          "etat_logiciels_recue": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lue",
+                  "non_lue"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etat Logiciels Recue"
           },
           "hote_autorise_configure": {
             "title": "Hote Autorise Configure",
@@ -17166,6 +17252,16 @@
       "SynchroniserEdrIn": {
         "additionalProperties": false,
         "properties": {
+          "alerte_confirmee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AlerteConfirmationEdrIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confirmer_disparitions": {
             "default": false,
             "title": "Confirmer Disparitions",
@@ -19899,7 +19995,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.88.0"
+    "version": "1.89.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -24526,7 +24622,7 @@
     },
     "/v1/edr/api/synchroniser": {
       "post": {
-        "description": "Jeton outil a portee globale, droits edr_ecriture et edr_lecture. Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ; 422 si source desactivee, mode non API ou configuration incomplete ; 503 si le verrou est indisponible ; l'adresse API reste modifiable uniquement a l'ecran.",
+        "description": "Jeton outil a portee globale, droits edr_ecriture et edr_lecture. Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ou si l'alerte confirmee a change ; 422 si source desactivee, mode non API ou configuration incomplete ; 503 si le verrou est indisponible ; l'adresse API reste modifiable uniquement a l'ecran.",
         "operationId": "synchroniser_api_edr_v1_v1_edr_api_synchroniser_post",
         "parameters": [
           {
@@ -24604,7 +24700,7 @@
                 }
               }
             },
-            "description": "Synchronisation deja en cours"
+            "description": "Synchronisation deja en cours ou alerte confirmee modifiee"
           },
           "422": {
             "content": {

@@ -176,9 +176,20 @@ export function peutTesterOuSynchroniserApi(reglages, etatApi, { modifie = false
   return true;
 }
 
+export function estErreurAlerteChangeeApiEdr(err) {
+  if (Number(err?.status) !== 409) return false;
+  if (err?.code === "edr_api_alerte_changee") return true;
+  const texte = String(err?.message || err?.detail || "");
+  return /alerte/i.test(texte) || /alert has changed/i.test(texte);
+}
+
 export function messageErreurActionApiEdr(err, action = "synchroniser") {
   const status = Number(err?.status);
-  if (status === 409) return t("jetons.edr.api_erreur_409");
+  if (status === 409) {
+    return estErreurAlerteChangeeApiEdr(err)
+      ? t("jetons.edr.api_erreur_409_alerte_changee")
+      : t("jetons.edr.api_erreur_409");
+  }
   if (status === 422) return t("jetons.edr.api_erreur_422");
   if (status === 429) {
     return action === "tester" ? t("jetons.edr.api_erreur_429_test") : t("jetons.edr.api_erreur_429_sync");
@@ -187,12 +198,33 @@ export function messageErreurActionApiEdr(err, action = "synchroniser") {
   return errorText(err);
 }
 
+function normaliserPartiesVidesEdr(valeur) {
+  if (!Array.isArray(valeur)) return [];
+  const vues = new Set();
+  const res = [];
+  for (const partie of valeur) {
+    if ((partie === "cves" || partie === "logiciels") && !vues.has(partie)) {
+      vues.add(partie);
+      res.push(partie);
+    }
+  }
+  return res;
+}
+
 export function messageAlerteReductionApi(alerte) {
   if (!alerte) return "";
   const disparues = alerte.disparues ?? 0;
   const actives = alerte.actives ?? 0;
   if (alerte.code === "fichier_vide") return t("jetons.edr.api_chute_fichier_vide", { disparues, actives });
-  if (alerte.code === "chute_importante") return t("jetons.edr.api_chute_machines", { disparues, actives });
+  if (alerte.code === "chute_importante") {
+    const parties = normaliserPartiesVidesEdr(alerte.parties_vides);
+    const aCves = parties.includes("cves");
+    const aLogiciels = parties.includes("logiciels");
+    if (aCves && aLogiciels) return t("jetons.edr.api_chute_machines_et_cves_logiciels", { disparues, actives });
+    if (aCves) return t("jetons.edr.api_chute_machines_et_cves", { disparues, actives });
+    if (aLogiciels) return t("jetons.edr.api_chute_machines_et_logiciels", { disparues, actives });
+    return t("jetons.edr.api_chute_machines", { disparues, actives });
+  }
   if (alerte.code === "cves_vides") return t("jetons.edr.api_chute_cves", { actives });
   if (alerte.code === "logiciels_vides") return t("jetons.edr.api_chute_logiciels", { actives });
   if (alerte.code === "cves_et_logiciels_vides") return t("jetons.edr.api_chute_cves_et_logiciels", { actives });
@@ -201,6 +233,45 @@ export function messageAlerteReductionApi(alerte) {
 
 export function afficherBadgesCompteApi(etatApi) {
   return Boolean(etatApi?.compte && etatApi.dernier_statut !== "erreur");
+}
+
+export function corpsSynchroApiEdr(confirmerDisparitions = false, alerte = null) {
+  if (!confirmerDisparitions) {
+    return { confirmer_disparitions: false };
+  }
+  if (
+    !alerte
+    || typeof alerte.code !== "string"
+    || !alerte.code
+    || !Number.isSafeInteger(alerte.disparues)
+    || alerte.disparues < 0
+    || !Number.isSafeInteger(alerte.actives)
+    || alerte.actives < 0
+  ) {
+    return null;
+  }
+  const alerteConfirmee = {
+    code: alerte.code,
+    disparues: alerte.disparues,
+    actives: alerte.actives,
+  };
+  const parties = normaliserPartiesVidesEdr(alerte.parties_vides);
+  if (parties.length > 0) {
+    alerteConfirmee.parties_vides = parties;
+  }
+  return {
+    confirmer_disparitions: true,
+    alerte_confirmee: alerteConfirmee,
+  };
+}
+
+export function etatPartieCompteApi(etatApi, partie) {
+  const cleRecue = partie === "cves" ? "etat_cves_recue" : "etat_logiciels_recue";
+  const cleConservee = partie === "cves" ? "etat_cves" : "etat_logiciels";
+  if (etatApi?.dernier_statut === "a_confirmer" && (etatApi?.[cleRecue] === "lue" || etatApi?.[cleRecue] === "non_lue")) {
+    return etatApi[cleRecue];
+  }
+  return etatApi?.[cleConservee] === "lue" ? "lue" : "non_lue";
 }
 
 export function libelleBadgePartieEdr(partie, etatPartie, compte = 0) {
@@ -228,7 +299,7 @@ export function messageFinSynchroApi(etatApres, dernierEssaiAvant = null) {
 }
 
 export function doitDemarrerSondageApi({ etatApi = null, erreur = null } = {}) {
-  return Boolean(etatApi?.en_cours) || Number(erreur?.status) === 409;
+  return Boolean(etatApi?.en_cours) || (Number(erreur?.status) === 409 && !estErreurAlerteChangeeApiEdr(erreur));
 }
 
 function attendreMs(ms, signal) {

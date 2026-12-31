@@ -731,8 +731,28 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
       body: JSON.stringify(etatCourant),
     });
   });
+  let dernierCorpsSync = null;
+  let simuler409AlerteChangee = false;
   await page.route("**/api/edr/api/synchroniser", (route) => {
     appelsSync += 1;
+    dernierCorpsSync = route.request().postDataJSON();
+    if (simuler409AlerteChangee) {
+      simuler409AlerteChangee = false;
+      etatCourant = {
+        ...etatCourant,
+        en_cours: false,
+        dernier_statut: "a_confirmer",
+        alerte_reduction: { code: "chute_importante", disparues: 5, actives: 6, parties_vides: ["cves"] },
+      };
+      return route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          detail: "L'alerte a changé. Relisez-la avant de confirmer.",
+          code: "edr_api_alerte_changee",
+        }),
+      });
+    }
     etatCourant = { ...etatCourant, en_cours: true };
     return route.fulfill({
       status: 202,
@@ -815,6 +835,72 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     await dlg.getByRole("button", { name: "Annuler" }).click();
     await expect(dlg).toHaveCount(0);
     expect(appelsSync, "aucune requete de remplacement apres annulation").toBe(syncAvant);
+
+    // Lot A point 1 : confirmer envoie code et disparues de l'alerte vue
+    await carteApi.getByRole("button", { name: "Confirmer et remplacer la copie…" }).click();
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Confirmer et remplacer" }).click();
+    await expect.poll(() => appelsSync).toBe(syncAvant + 1);
+    expect(dernierCorpsSync).toEqual({
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "cves_et_logiciels_vides", disparues: 61, actives: 61 },
+    });
+
+    // Lot A point 1b : chute_importante avec parties_vides=["cves"] -> message nomme les CVE et confirmation renvoie actives + parties_vides
+    const syncAvantChute = appelsSync;
+    etatCourant = {
+      ...etatCourant,
+      en_cours: false,
+      dernier_statut: "a_confirmer",
+      alerte_reduction: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves"] },
+    };
+    await page.reload();
+    await expect(carteApi).toContainText("4 sur 6");
+    await expect(carteApi).toContainText("CVE tombent aussi à zéro");
+    await carteApi.getByRole("button", { name: "Confirmer et remplacer la copie…" }).click();
+    await expect(dlg).toBeVisible();
+    await expect(dlg).toContainText("CVE tombent aussi à zéro");
+    await dlg.getByRole("button", { name: "Confirmer et remplacer" }).click();
+    await expect.poll(() => appelsSync).toBe(syncAvantChute + 1);
+    expect(dernierCorpsSync).toEqual({
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves"] },
+    });
+
+    // Lot A point 3 : 409 alerte changee -> message dedie et rechargement de la nouvelle alerte (5 sur 6)
+    etatCourant = {
+      ...etatCourant,
+      en_cours: false,
+      dernier_statut: "a_confirmer",
+      alerte_reduction: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves"] },
+    };
+    await page.reload();
+    await expect(carteApi).toContainText("4 sur 6");
+    simuler409AlerteChangee = true;
+    await carteApi.getByRole("button", { name: "Confirmer et remplacer la copie…" }).click();
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Confirmer et remplacer" }).click();
+    await expect(carteApi).toContainText("L'alerte a changé. Relisez-la avant de confirmer.");
+    await expect(carteApi).toContainText("5 sur 6");
+
+    // Lot A point 2 : en a_confirmer, lecture refusee faite avec lire_cves desactive puis reactive
+    // -> badge sous "Lecture recue, non enregistree" dit "CVE : Non lue", tuile conserve 19.
+    etatCourant = {
+      ...etatCourant,
+      en_cours: false,
+      dernier_statut: "a_confirmer",
+      etat_cves: "lue",
+      etat_logiciels: "lue",
+      etat_cves_recue: "non_lue",
+      etat_logiciels_recue: "lue",
+      alerte_reduction: { code: "logiciels_vides", disparues: 42, actives: 42 },
+      compte: { ...etatCourant.compte, cves: 0, logiciels: 0 },
+    };
+    await page.reload();
+    await expect(carteApi).toContainText("Lecture reçue, non enregistrée");
+    await expect(carteApi).toContainText("CVE : Non lue");
+    await expect(carteApi).not.toContainText("0 CVE");
+    await expect(carteEtat(page).locator(".k-edr-tuile-valeur").nth(3)).toHaveText("19");
 
     // Critere 4 : Etat "non lue" -> "Non lue" affiche, jamais "0"
     reglagesApi.lire_cves = false;

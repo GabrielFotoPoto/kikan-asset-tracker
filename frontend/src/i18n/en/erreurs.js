@@ -777,6 +777,8 @@ export default {
   "erreurs.code.edr_api_synchro_indisponible": "EDR API synchronization service is temporarily unavailable: try again later.",
   "erreurs.code.edr_api_test_trop_d_appels": "Too many EDR API connection tests this hour: try again later.",
   "erreurs.code.edr_api_synchro_trop_d_appels": "Too many EDR API synchronizations this hour: try again later.",
+  "erreurs.code.edr_api_alerte_requise": "The confirmed alert (code, missing and active counts) is required to confirm.",
+  "erreurs.code.edr_api_alerte_changee": "The alert has changed. Review it again before confirming.",
   "erreurs.detail.edr_import_ligne": " (line {ligne})",
   "erreurs.code.fuites_fournisseur_nom_invalide": "Vendor name is invalid.",
   "erreurs.code.fuites_fournisseur_nom_longueur": "Vendor name length is out of allowed range.",

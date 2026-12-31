@@ -184,10 +184,22 @@ class SourceEdrOut(BaseModel):
     nb_logiciels: int
 
 
+CodeAlerteReduction = Literal[
+    "fichier_vide",
+    "chute_importante",
+    "cves_vides",
+    "logiciels_vides",
+    "cves_et_logiciels_vides",
+]
+
+PartieVideEdr = Literal["cves", "logiciels"]
+
+
 class AlerteReductionEdrOut(BaseModel):
     code: str
     disparues: int
     actives: int
+    parties_vides: list[PartieVideEdr] = Field(default_factory=list)
 
 
 class CompteImportEdrOut(BaseModel):
@@ -775,6 +787,13 @@ def _comparer(
 
     nb_actives = len(actives)
     nb_disp = len(disparues)
+    cves_vides = verifier_cves_vide and lecture.cves_total == 0 and cves_actives > MIN_DISPARUES
+    logiciels_vides = verifier_logiciels_vide and lecture.logiciels_total == 0 and logiciels_actifs > MIN_DISPARUES
+    parties_vides = [
+        nom
+        for nom, vide in (("cves", cves_vides), ("logiciels", logiciels_vides))
+        if vide
+    ]
     alerte: Optional[dict] = None
     confirmation = False
     if nb_actives > 0:
@@ -784,9 +803,9 @@ def _comparer(
         elif nb_disp > max(MIN_DISPARUES, PART_DISPARUES * nb_actives) or (nb_actives >= 2 and nb_disp * 2 >= nb_actives):
             confirmation = True
             alerte = {"code": "chute_importante", "disparues": nb_disp, "actives": nb_actives}
+            if parties_vides:
+                alerte["parties_vides"] = parties_vides
     if not confirmation:
-        cves_vides = verifier_cves_vide and lecture.cves_total == 0 and cves_actives > MIN_DISPARUES
-        logiciels_vides = verifier_logiciels_vide and lecture.logiciels_total == 0 and logiciels_actifs > MIN_DISPARUES
         if cves_vides and logiciels_vides:
             confirmation = True
             alerte = {
@@ -1125,6 +1144,59 @@ def supprimer_source(
     return effacees
 
 
+def _parties_vides_valides(valeur: object) -> Optional[set[str]]:
+    if valeur is None:
+        return set()
+    if not isinstance(valeur, (list, tuple, set)):
+        return None
+    ensemble: set[str] = set()
+    for item in valeur:
+        if item not in ("cves", "logiciels"):
+            return None
+        ensemble.add(item)
+    return ensemble
+
+
+def _alerte_couverte_par_confirmation(
+    alerte: Optional[dict],
+    alerte_confirmee: Optional[dict],
+) -> bool:
+    """Vrai si aucune alerte n'est active ou si l'alerte confirmee couvre exactement celle-ci."""
+    if alerte is None:
+        return True
+    if not isinstance(alerte_confirmee, dict):
+        return False
+    code_actuel = alerte.get("code")
+    code_confirme = alerte_confirmee.get("code")
+    disp_actuel = alerte.get("disparues")
+    disp_confirme = alerte_confirmee.get("disparues")
+    actives_actuel = alerte.get("actives")
+    actives_confirme = alerte_confirmee.get("actives")
+    if (
+        not isinstance(code_actuel, str)
+        or code_actuel != code_confirme
+        or isinstance(disp_actuel, bool)
+        or isinstance(disp_confirme, bool)
+        or not isinstance(disp_actuel, int)
+        or not isinstance(disp_confirme, int)
+        or disp_confirme < 0
+        or isinstance(actives_actuel, bool)
+        or isinstance(actives_confirme, bool)
+        or not isinstance(actives_actuel, int)
+        or not isinstance(actives_confirme, int)
+        or actives_confirme < 0
+        or actives_actuel != actives_confirme
+    ):
+        return False
+    if disp_actuel > disp_confirme:
+        return False
+    parties_actuelles = _parties_vides_valides(alerte.get("parties_vides"))
+    parties_confirmees = _parties_vides_valides(alerte_confirmee.get("parties_vides"))
+    if parties_actuelles is None or parties_confirmees is None:
+        return False
+    return parties_actuelles.issubset(parties_confirmees)
+
+
 def enregistrer_cliche_api(
     session: Session,
     machines: list[MachineLue],
@@ -1142,6 +1214,7 @@ def enregistrer_cliche_api(
     logiciels_machine_inconnue: int = 0,
     lire_cves: bool = False,
     lire_logiciels: bool = False,
+    alerte_confirmee: Optional[dict] = None,
 ) -> tuple[str, dict, Optional[dict]]:
     """Ecrit atomiquement un cliche EDR issu de l'API dans la source unique en mode 'api'.
 
@@ -1210,7 +1283,10 @@ def enregistrer_cliche_api(
         "colonnes_ignorees": 0,
         "sans_date": lecture.sans_date,
     }
-    if plan.confirmation_requise and not confirmer_disparitions:
+    if plan.confirmation_requise and (
+        not confirmer_disparitions
+        or not _alerte_couverte_par_confirmation(plan.alerte_reduction, alerte_confirmee)
+    ):
         return "a_confirmer", compte, plan.alerte_reduction
 
     maintenant = utcnow()

@@ -35,10 +35,12 @@ import {
   avecVerrouSynchrone,
   champsImportEdr,
   conservationEdrReduite,
+  corpsSynchroApiEdr,
   derniereLectureSources,
   doitDemarrerSondageApi,
   enregistrerReglagesEdr,
   estImportAncien,
+  etatPartieCompteApi,
   executerAvecRechargementSources,
   libelleBadgePartieEdr,
   messageAlerteReductionApi,
@@ -774,6 +776,130 @@ test("E4b point 5 : doitDemarrerSondageApi demarre apres 409 ou si etatApi.en_co
   assert.equal(doitDemarrerSondageApi({ etatApi: { en_cours: true } }), true);
   assert.equal(doitDemarrerSondageApi({ etatApi: { en_cours: false } }), false);
   assert.equal(doitDemarrerSondageApi({}), false);
+});
+
+test("Lot A point 1 : corpsSynchroApiEdr joint code, disparues et actives de l'alerte vue lors d'une confirmation", () => {
+  assert.deepEqual(corpsSynchroApiEdr(false), { confirmer_disparitions: false });
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, { code: "cves_vides", disparues: 6, actives: 6 }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "cves_vides", disparues: 6, actives: 6 },
+    },
+  );
+  assert.equal(corpsSynchroApiEdr(true, null), null);
+  assert.equal(corpsSynchroApiEdr(true, { code: "cves_vides", disparues: -1, actives: 6 }), null);
+});
+
+test("Lot A point 1b : corpsSynchroApiEdr transmet parties_vides et messageAlerteReductionApi les nomme", () => {
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, {
+      code: "chute_importante",
+      disparues: 4,
+      actives: 6,
+      parties_vides: ["cves"],
+    }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves"] },
+    },
+  );
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, {
+      code: "chute_importante",
+      disparues: 4,
+      actives: 6,
+      parties_vides: ["cves", "logiciels"],
+    }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves", "logiciels"] },
+    },
+  );
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, {
+      code: "chute_importante",
+      disparues: 4,
+      actives: 6,
+      parties_vides: [],
+    }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6 },
+    },
+  );
+
+  const msgCves = messageAlerteReductionApi({
+    code: "chute_importante",
+    disparues: 4,
+    actives: 6,
+    parties_vides: ["cves"],
+  });
+  assert.match(msgCves, /4 sur 6/);
+  assert.match(msgCves, /CVE/);
+
+  const msgLogs = messageAlerteReductionApi({
+    code: "chute_importante",
+    disparues: 4,
+    actives: 6,
+    parties_vides: ["logiciels"],
+  });
+  assert.match(msgLogs, /4 sur 6/);
+  assert.match(msgLogs, /logiciels/);
+
+  const msgDeux = messageAlerteReductionApi({
+    code: "chute_importante",
+    disparues: 4,
+    actives: 6,
+    parties_vides: ["cves", "logiciels"],
+  });
+  assert.match(msgDeux, /4 sur 6/);
+  assert.match(msgDeux, /CVE/);
+  assert.match(msgDeux, /logiciels/);
+});
+
+test("Lot A point 3 : actives obligatoire dans corpsSynchroApiEdr et distinction des deux 409", () => {
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, { code: "chute_importante", disparues: 4, actives: 6 }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6 },
+    },
+  );
+  assert.equal(corpsSynchroApiEdr(true, { code: "chute_importante", disparues: 4 }), null);
+  assert.equal(corpsSynchroApiEdr(true, { code: "chute_importante", disparues: 4, actives: -1 }), null);
+
+  const errEnCours = { status: 409, code: "edr_api_synchro_en_cours", message: "Une synchronisation API EDR est déjà en cours" };
+  const errAlerte = { status: 409, code: "edr_api_alerte_changee", message: "L'alerte a changé. Relisez-la avant de confirmer." };
+  assert.notEqual(
+    messageErreurActionApiEdr(errEnCours, "synchroniser"),
+    messageErreurActionApiEdr(errAlerte, "synchroniser"),
+  );
+  assert.match(messageErreurActionApiEdr(errAlerte, "synchroniser"), /alerte a changé/i);
+  assert.equal(doitDemarrerSondageApi({ erreur: errEnCours }), true);
+  assert.equal(doitDemarrerSondageApi({ erreur: errAlerte }), false);
+});
+
+
+test("Lot A point 2 : etatPartieCompteApi utilise l'etat de la lecture refusee en a_confirmer (Non lue, pas 0 CVE)", () => {
+  const etatRefusee = {
+    dernier_statut: "a_confirmer",
+    etat_cves: "lue",
+    etat_logiciels: "lue",
+    etat_cves_recue: "non_lue",
+    etat_logiciels_recue: "lue",
+    compte: { lues: 6, nouvelles: 0, mises_a_jour: 6, disparues: 0, cves: 0, logiciels: 0 },
+  };
+  assert.equal(etatPartieCompteApi(etatRefusee, "cves"), "non_lue");
+  assert.equal(etatPartieCompteApi(etatRefusee, "logiciels"), "lue");
+  assert.equal(libelleBadgePartieEdr("cves", etatPartieCompteApi(etatRefusee, "cves"), etatRefusee.compte.cves), "CVE : Non lue");
+  assert.equal(libelleBadgePartieEdr("logiciels", etatPartieCompteApi(etatRefusee, "logiciels"), etatRefusee.compte.logiciels), "0 logiciel");
+
+  definirLangue("en");
+  assert.equal(libelleBadgePartieEdr("cves", etatPartieCompteApi(etatRefusee, "cves"), etatRefusee.compte.cves), "CVEs: Not read");
+
+  // Hors a_confirmer : etat de la copie conservee
+  assert.equal(etatPartieCompteApi({ dernier_statut: "ok", etat_cves: "lue", etat_cves_recue: "non_lue" }, "cves"), "lue");
 });
 
 test("modele-source-edr.csv : BOM UTF-8, separateur point-virgule, donnees fictives ZZ-TEST uniquement", () => {

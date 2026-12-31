@@ -57,6 +57,8 @@ CODES: dict[str, str] = {
     "Service de synchronisation API EDR momentanément indisponible : réessayez plus tard.": "edr_api_synchro_indisponible",
     "Trop de tests de connexion API EDR dans l'heure : réessayez plus tard.": "edr_api_test_trop_d_appels",
     "Trop de synchronisations API EDR dans l'heure : réessayez plus tard.": "edr_api_synchro_trop_d_appels",
+    "L'alerte confirmée (code, disparues et actives) est requise pour confirmer.": "edr_api_alerte_requise",
+    "L'alerte a changé. Relisez-la avant de confirmer.": "edr_api_alerte_changee",
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
