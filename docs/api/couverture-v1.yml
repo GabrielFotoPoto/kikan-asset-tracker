@@ -311,7 +311,7 @@ routes:
     note: "Droit correctifs_ecriture : jeton outil ou personne, jeton assistant refuse."
   "POST /tickets/{ticket_id}/correctif/deploiement":
     v1: "POST /v1/tickets/{reference}/correctif/deploiement"
-    note: "Droits correctifs_ecriture et correctifs_lecture : jeton outil ou personne, jeton assistant refuse (403, meme en simulation : route non confirmable)."
+    note: "Jeton outil : droits correctifs_ecriture et correctifs_lecture ; jeton assistant : droits correctifs_deploiement_ecriture et correctifs_lecture, sous confirmation prouvee (carte, ?dry_run=true, 409 si la liste ou le ticket change avant validation)."
   "DELETE /tickets/{ticket_id}/securite/suspicion":
     v1: "DELETE /v1/tickets/{reference}/securite/suspicion"
     note: "Droit tickets_securite_ecriture : informatique, jeton assistant sous confirmation prouvee (carte, ?dry_run=true) ; jeton outil refuse (403). Sans suspicion active : inchange, sans carte."

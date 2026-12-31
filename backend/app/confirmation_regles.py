@@ -54,7 +54,7 @@ ROLE_DROITS = {
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
         "tickets_securite_lecture", "tickets_securite_ecriture", "correctifs_lecture", "correctifs_ecriture",
-        "tickets_suivi_ecriture", "tickets_edition", "correctifs_appareils_ecriture", "correctifs_creation",
+        "tickets_suivi_ecriture", "tickets_edition", "correctifs_appareils_ecriture", "correctifs_deploiement_ecriture", "correctifs_creation",
         "vm_lecture", "edr_propositions_lecture",
     }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS
     | exploitation.DROITS | connecteurs.DROITS | revues_rgpd.DROITS | comptes_entites.DROITS | suppressions.DROITS,
@@ -137,6 +137,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("PATCH", "/v1/tickets/{reference}"): "ticket_edition",
                 ("POST", "/v1/tickets/{reference}/correctif/appareils"): "ticket_correctif_appareils_ajout",
                 ("PUT", "/v1/tickets/{reference}/correctif/appareils/{ligne_id}"): "ticket_correctif_appareil_maj",
+                ("POST", "/v1/tickets/{reference}/correctif/deploiement"): "ticket_correctif_deploiement",
                 ("POST", "/v1/stockage/test"): exploitation.STOCKAGE_TEST,
                 ("POST", "/v1/parametres/horodatage/essai"): exploitation.HORODATAGE_TEST,
                 ("POST", "/v1/stockage/pieces-jointes/test"): exploitation.STOCKAGE_PJ_TEST,
@@ -209,6 +210,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "ticket_edition": "tickets_edition",
                   "ticket_correctif_appareils_ajout": "correctifs_appareils_ecriture",
                   "ticket_correctif_appareil_maj": "correctifs_appareils_ecriture",
+                  "ticket_correctif_deploiement": "correctifs_deploiement_ecriture",
                   "materiel_duplication": "materiel_duplication",
                   **exploitation.DROIT_DU_GENRE, **connecteurs.DROIT_DU_GENRE, **revues_rgpd.DROIT_DU_GENRE,
                   **comptes_entites.DROIT_DU_GENRE, **suppressions.DROIT_DU_GENRE}
@@ -223,7 +225,8 @@ GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "langue_m
                             "pdf_logo_suppression", "charte_depot", "charte_archivage")
 GENRES_TICKETS_SECURITE = ("ticket_securite_niveau", "ticket_securite_dossier", "ticket_securite_suspicion")
 GENRES_TICKETS_SUIVI = ("ticket_statut", "ticket_commentaire")
-GENRES_CORRECTIF_APPAREILS = ("ticket_correctif_appareils_ajout", "ticket_correctif_appareil_maj")
+GENRES_CORRECTIF_APPAREILS = ("ticket_correctif_appareils_ajout", "ticket_correctif_appareil_maj",
+                             "ticket_correctif_deploiement")
 GENRES_EXPLOITATION = exploitation.GENRES
 GENRES_CONNECTEURS = connecteurs.GENRES
 GENRES_SUPPRESSIONS = suppressions.GENRES
@@ -255,6 +258,8 @@ CONTEXTE_DE = {"besoins": ("salarie",), "besoins_correction": ("salarie",),
                "ticket_correctif_appareil_maj": ("ticket", "statut_ticket", "appareil", "antecedent", "technicien",
                                                  "restants", "echeance", "dans_delais", "resolution", "liberation",
                                                  "etat_avant", "pilote_avant"),
+               "ticket_correctif_deploiement": ("ticket", "statut_ticket", "corriges", "en_echec", "laisses",
+                                                "restants", "echeance"),
                "materiel_duplication": ("modele_resume", "type", "marque", "modele", "date_achat", "fin_garantie",
                                         "entite_code"),
                **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",)
@@ -326,6 +331,7 @@ OPERATIONS = {
     "ticket_edition.modifier": "Modification d'un ticket (nature, criticité ou matériel)",
     "ticket_correctif_appareils_ajout.ajouter": "Ajout d'appareils à un ticket de correctif",
     "ticket_correctif_appareil_maj.modifier": "Mise à jour d'un appareil d'un ticket de correctif",
+    "ticket_correctif_deploiement.deployer": "Déploiement général d'un ticket de correctif",
     "materiel_duplication.creer": "Duplication d'un matériel",
     **exploitation.OPERATIONS,
     **connecteurs.OPERATIONS,
@@ -491,6 +497,8 @@ CHAMPS = {
                                       ("cause", "Cause constatée"), ("action", "Action faite"), ("motif", "Motif"),
                                       ("date_revue", "Date de revue"), ("date_resultat", "Date du résultat"),
                                       ("reference", "Référence du ticket"), ("ligne_id", "Numéro de ligne")),
+    "ticket_correctif_deploiement": (("outil", "Outil de déploiement"), ("date_deploiement", "Date du déploiement"),
+                                     ("corriges_attendus", "Corrigés annoncés"), ("reference", "Référence du ticket")),
     "materiel_duplication": (
         ("notes_copiees", "Notes copiées"),
         ("nb_exemplaires", "Exemplaires à créer"),
@@ -513,6 +521,8 @@ CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Maté
                    "restants": "Restants à traiter (avant -> après)", "echeance": "Échéance du correctif",
                    "dans_delais": "Dans les délais", "resolution": "Résolution du ticket",
                    "liberation": "Libération de l'appareil",
+                   "corriges": "Appareils notés corrigés", "en_echec": "Appareils en échec",
+                   "laisses": "Appareils laissés de côté",
                    "modele_resume": "Matériel modèle", "type": "Type", "marque": "Marque", "modele": "Modèle",
                    "date_achat": "Date d'achat", "fin_garantie": "Fin de garantie", "entite_code": "Entité"}
 # Lignes de la carte montrees seulement quand elles ont quelque chose a dire.
@@ -539,7 +549,7 @@ DROITS_RESERVES_ASSISTANT = frozenset({
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_ecriture",
     "tickets_securite_ecriture",
-    "tickets_suivi_ecriture", "tickets_edition", "correctifs_appareils_ecriture", "correctifs_creation",
+    "tickets_suivi_ecriture", "tickets_edition", "correctifs_appareils_ecriture", "correctifs_deploiement_ecriture", "correctifs_creation",
     "edr_propositions_lecture",
     "materiel_duplication",
 }) | frozenset(exploitation.DROIT_DU_GENRE.values()) \
@@ -651,6 +661,7 @@ _OPERATIONS_FIXES = {
     "ticket_edition": "ticket_edition.modifier",
     "ticket_correctif_appareils_ajout": "ticket_correctif_appareils_ajout.ajouter",
     "ticket_correctif_appareil_maj": "ticket_correctif_appareil_maj.modifier",
+    "ticket_correctif_deploiement": "ticket_correctif_deploiement.deployer",
     "materiel_duplication": "materiel_duplication.creer",
     **exploitation.OPERATION_DU_GENRE,
     **connecteurs.OPERATION_DU_GENRE,
@@ -759,6 +770,7 @@ ACTION_CLIC = {"materiel_correction": "api_materiel_correction", "besoins_correc
                "ticket_edition": "api_ticket_edition",
                "ticket_correctif_appareils_ajout": "api_ticket_correctif_appareils_ajout",
                "ticket_correctif_appareil_maj": "api_ticket_correctif_appareil_maj",
+               "ticket_correctif_deploiement": "api_ticket_correctif_deploiement",
                "materiel_duplication": "api_materiel_duplication",
                **exploitation.ACTION_CLIC, **connecteurs.ACTION_CLIC, **revues_rgpd.ACTION_CLIC,
                **comptes_entites.ACTION_CLIC, **suppressions.ACTION_CLIC}
@@ -863,6 +875,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"{prefixe_appareils(contenu['reference'])}ajout/{hashlib.sha256(lot.encode('utf-8')).hexdigest()[:12]}"
     if genre == "ticket_correctif_appareil_maj":
         return f"{prefixe_appareils(contenu['reference'])}{contenu['ligne_id']}"
+    if genre == "ticket_correctif_deploiement":
+        return f"{prefixe_appareils(contenu['reference'])}deploiement"
     if genre == revues_rgpd.REVUE_PERIODE_APPLICATION:
         return f"revues/periode/applications/{contenu['application_id']}"
     if genre == revues_rgpd.RETRAIT_ANOMALIES:

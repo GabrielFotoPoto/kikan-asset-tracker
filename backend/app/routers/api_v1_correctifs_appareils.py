@@ -65,7 +65,10 @@ _REFUS_CONFIRMABLE = {**SIMULE, **_erreurs({403: REFUS_ASSISTANT, 404: INTROUVAB
 def _proposer_appareils(request: Request, session: Session, auth: ApiAuth, genre: str, reference: str, saisie: dict,
                         dry_run: bool) -> JSONResponse:
     """Simulation et carte : la reponse ne rend ni titre, ni materiel, ni nombre ; la carte les relit pour la personne."""
-    auth.need("correctifs_appareils_ecriture")
+    if genre == correctifs_appareils_api.DEPLOIEMENT:
+        auth.need("correctifs_deploiement_ecriture")
+    else:
+        auth.need("correctifs_appareils_ecriture")
     _refuser_assistant_hors_simulation(auth, dry_run)
     ticket = _ticket_by_ref(session, auth, reference)
     _refuser_si_securite(ticket)
@@ -75,6 +78,8 @@ def _proposer_appareils(request: Request, session: Session, auth: ApiAuth, genre
     def simuler():
         if genre == correctifs_appareils_api.AJOUT:
             return correctifs_appareils_api.simuler_ajout(session, ticket.id, item, auth.scope)
+        if genre == correctifs_appareils_api.DEPLOIEMENT:
+            return correctifs_appareils_api.simuler_deploiement(session, ticket.id, item, auth.scope, auth.account)
         return correctifs_appareils_api.simuler_ligne(session, ticket.id, item, auth.scope, auth.account)
 
     contenu, etat, change = _appliquer(session, simuler, dry_run=True)
@@ -234,13 +239,18 @@ def delete_appareil_v1(request: Request, ligne_id: IdLigne, reference: str = Ref
 
 
 @router.post(_BASE + "/deploiement", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
-             summary="Valider le deploiement general : les echecs sont saisis, les autres appareils a faire sont corriges",
-             description="Exige aussi correctifs_lecture : le nombre annonce vient de la liste.", responses=_REFUS,
-             openapi_extra=_droits_cumules("correctifs_ecriture", "correctifs_lecture"))
+             summary=("Valider le deploiement general : les echecs sont saisis, les autres appareils a faire sont corriges "
+                      "(jeton assistant : sous confirmation, 202 AppareilsSimuleOut)"),
+             description="Exige aussi correctifs_lecture : le nombre annonce vient de la liste.", responses=_REFUS_CONFIRMABLE,
+             openapi_extra=_droit("correctifs_ecriture", "correctifs_deploiement_ecriture"))
 def post_deploiement_v1(request: Request, data: Deploiement, reference: str = ReferenceSansNul, dry_run: bool = False,
                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
-    auth.need("correctifs_ecriture")
+    auth.need_un("correctifs_ecriture", "correctifs_deploiement_ecriture")
     auth.need("correctifs_lecture")   # le nombre annonce vient de la liste
+    if auth.assistant:
+        return _proposer_appareils(request, session, auth, correctifs_appareils_api.DEPLOIEMENT, reference,
+                                   data.model_dump(mode="json"), dry_run)
+    auth.need("correctifs_ecriture")
     resultat, reponse = _ecrire_v1(request, session, auth, reference, dry_run, "api_ticket_correctif_deploiement",
                                    appareils.deployer, **data.model_dump())
     return {**reponse, "corriges": resultat["corriges"], "en_echec": resultat["en_echec"], "laisses": resultat["laisses"]}

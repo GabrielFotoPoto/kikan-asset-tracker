@@ -432,6 +432,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
                              "echeance_precedente": 20, "echeance": 20},
           "ticket_correctif_appareils_ajout": {"reference": 40, "libelle": 200},
           "ticket_correctif_appareil_maj": {"reference": 40},   # action et motif gardent leurs sauts de ligne
+          "ticket_correctif_deploiement": {"reference": 40, "outil": 100},
           "materiel_duplication": {},
           **{g: {} for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD + regles.GENRES_SUPPRESSIONS},
           **regles.comptes_entites.TEXTES_DU_GENRE}
@@ -1601,7 +1602,7 @@ def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirma
     # Commentaire, qualification ou decision signes : le compte se prend avant la confirmation et la ligne ecrite.
     if genre in ("ticket_correctif", "ticket_correctif_creation", "ticket_edition", "ticket_securite_niveau",
                  "poste_demande_acceptation", "poste_demande_refus", *regles.GENRES_TICKETS_SUIVI,
-                 "ticket_correctif_appareil_maj"):
+                 "ticket_correctif_appareil_maj", "ticket_correctif_deploiement"):
         tickets_svc.retenir_comptes(session, account.id)
         return
     salaries = _salaries_vises(session, genre, conf)
