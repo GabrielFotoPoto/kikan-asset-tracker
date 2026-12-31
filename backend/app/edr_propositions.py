@@ -35,7 +35,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, col, select
 
-from . import correctifs_appareils as appareils, edr_moteur, edr_socle, tickets as svc
+from . import correctifs_appareils as appareils, edr_moteur, edr_socle, edr_sync, tickets as svc
 from .audit import JournalOccupe, audit_scelle, sceller, trace
 from .models import (
     Account,
@@ -85,6 +85,8 @@ class PropositionsEdrOut(BaseModel):
     sources_anciennes: list[str]
     seuil_alerte_heures: int
     seuil_obsolescence_jours: int
+    etat_cves: Literal["lue", "non_lue"] | None = None
+    etat_logiciels: Literal["lue", "non_lue"] | None = None
     machines_kikan_total: int | None
     machines_kikan_couvertes: int | None
     nb_concerne_cve: int
@@ -210,8 +212,9 @@ def _charger_candidats_kikan_complet(
 def _charger_lignes_edr_actives(
     session: Session,
     limite_obs: datetime,
+    mode_actif: str,
 ) -> list[tuple[int, int, str, str, str | None, str | None, datetime]]:
-    """Charge toutes les machines EDR actives et fraiches (meme base pour lecture et ajout)."""
+    """Charge les machines EDR actives et fraiches des sources du mode actif uniquement."""
     return list(
         session.exec(
             select(
@@ -222,7 +225,10 @@ def _charger_lignes_edr_actives(
                 EdrMachine.numero_serie,
                 EdrMachine.uuid_materiel,
                 EdrMachine.derniere_vue_le,
-            ).where(
+            )
+            .join(EdrSource, EdrSource.id == EdrMachine.source_id)
+            .where(
+                EdrSource.mode == mode_actif,
                 col(EdrMachine.disparue_le).is_(None),
                 col(EdrMachine.derniere_vue_le) >= limite_obs,
             )
@@ -353,9 +359,14 @@ def _etat_sources(
     maintenant: datetime,
     seuil_alerte_heures: int,
     actif: bool,
+    mode_actif: str,
 ) -> tuple[datetime | None, list[str]]:
-    """Retourne (derniere_lecture_le_max, noms_sources_anciennes) pour toutes les sources EDR."""
-    sources = list(session.exec(select(EdrSource.nom, EdrSource.derniere_lecture_le)).all())
+    """Retourne (derniere_lecture_le_max, noms_sources_anciennes) pour les sources du mode actif."""
+    sources = list(
+        session.exec(
+            select(EdrSource.nom, EdrSource.derniere_lecture_le).where(EdrSource.mode == mode_actif)
+        ).all()
+    )
     if not sources:
         return None, []
     lectures = [lec for _nom, lec in sources if lec is not None]
@@ -413,10 +424,15 @@ def lister_propositions(
     maintenant = _maintenant()
     reglages = edr_socle.lire_reglages(session)
     actif = bool(reglages["actif"])
+    mode_actif = str(reglages["mode"])
     seuil_obsolescence = int(reglages["seuil_obsolescence_jours"])
     seuil_alerte = int(reglages["seuil_alerte_heures"])
-    derniere_lec, sources_anciennes = _etat_sources(session, maintenant, seuil_alerte, actif)
+    derniere_lec, sources_anciennes = _etat_sources(session, maintenant, seuil_alerte, actif, mode_actif)
     donnees_anciennes = bool(sources_anciennes)
+    if mode_actif == "api":
+        etat_cves, etat_logiciels = edr_sync.lire_etats_parties_api(session, reglages=reglages)
+    else:
+        etat_cves, etat_logiciels = None, None
 
     types_suivis_noms = edr_socle.types_materiel_suivis_noms(session)
     couverture_configuree = bool(types_suivis_noms)
@@ -442,6 +458,8 @@ def lister_propositions(
             sources_anciennes=[],
             seuil_alerte_heures=seuil_alerte,
             seuil_obsolescence_jours=seuil_obsolescence,
+            etat_cves=etat_cves,
+            etat_logiciels=etat_logiciels,
             machines_kikan_total=total_kikan,
             machines_kikan_couvertes=0 if couverture_configuree else None,
             nb_concerne_cve=0,
@@ -460,7 +478,7 @@ def lister_propositions(
         )
 
     limite_obs = maintenant - timedelta(days=seuil_obsolescence)
-    lignes_edr = _charger_lignes_edr_actives(session, limite_obs)
+    lignes_edr = _charger_lignes_edr_actives(session, limite_obs, mode_actif)
 
     rapprochements = _rapprocher_lignes_edr(lignes_edr, candidats)
 
@@ -598,6 +616,8 @@ def lister_propositions(
         sources_anciennes=sources_anciennes,
         seuil_alerte_heures=seuil_alerte,
         seuil_obsolescence_jours=seuil_obsolescence,
+        etat_cves=etat_cves,
+        etat_logiciels=etat_logiciels,
         machines_kikan_total=machines_kikan_total,
         machines_kikan_couvertes=machines_kikan_couvertes,
         nb_concerne_cve=nb_cve,
@@ -641,11 +661,13 @@ def ajouter_propositions(
 
     ids_demandes = list(dict.fromkeys(int(i) for i in machine_edr_ids))
     maintenant = _maintenant()
-    seuil_obsolescence = int(edr_socle.lire_reglages(session)["seuil_obsolescence_jours"])
+    reglages = edr_socle.lire_reglages(session)
+    mode_actif = str(reglages["mode"])
+    seuil_obsolescence = int(reglages["seuil_obsolescence_jours"])
     limite_obs = maintenant - timedelta(days=seuil_obsolescence)
 
-    # Meme calcul de rapprochement que la liste : inventaire complet + toutes machines EDR actives.
-    toutes_lignes_edr = _charger_lignes_edr_actives(session, limite_obs)
+    # Meme calcul de rapprochement que la liste : inventaire complet + machines EDR actives du mode actif.
+    toutes_lignes_edr = _charger_lignes_edr_actives(session, limite_obs, mode_actif)
     lignes_actives_par_id = {int(row[0]): row for row in toutes_lignes_edr}
     candidats, entites_par_asset, _ = _charger_candidats_kikan_complet(session, scope)
     rapprochements = _rapprocher_lignes_edr(toutes_lignes_edr, candidats) if toutes_lignes_edr else {}

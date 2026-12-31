@@ -117,13 +117,16 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/parametres/postes/reglages", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/v1/edr/reglages", "/v1/edr/sources"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/parametres/postes/reglages", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/edr/api/etat", "/v1/edr/reglages", "/v1/edr/sources", "/v1/edr/api/etat"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
 show("POST /webhooks/test sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/assets/1/duplication", {"exemplaires": [{"numero_serie": "ZZTEST-DUP"}]})
 show("POST /assets/1/duplication sans jeton -> 401", s == 401, f"HTTP {s}")
+for p in ["/edr/api/tester", "/edr/api/synchroniser", "/v1/edr/api/synchroniser"]:
+    s, _, _ = call("POST", p, {})
+    show(f"POST {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 
 print("== 2. Jetons falsifies ==")
 now = datetime.datetime.now(datetime.timezone.utc)

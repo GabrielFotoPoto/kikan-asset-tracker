@@ -25,7 +25,7 @@ from pydantic import Field, StrictInt
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
-from .. import anti_flood, appsettings, edr_import, edr_socle
+from .. import anti_flood, appsettings, edr_import, edr_socle, edr_sync
 from ..audit import audit_scelle
 from ..auth import client_ip, require_roles_or_404
 from ..db import get_session
@@ -59,8 +59,9 @@ async def _lire_fichier(fichier: UploadFile) -> bytes:
 
 
 class ReglagesEdrInterneIn(edr_import.ReglagesEdrIn):
-    """Schema interne PUT /edr/reglages : ajoute conservation_jours_actuelle sans toucher au contrat /v1."""
+    """Schema interne PUT /edr/reglages : ajoute url_api et conservation_jours_actuelle sans toucher au contrat /v1."""
 
+    url_api: Optional[str] = Field(default=None, max_length=edr_socle.MAX_LONGUEUR_URL_API)
     conservation_jours_actuelle: Optional[StrictInt] = Field(
         default=None,
         ge=edr_socle.CONSERVATION_MIN,
@@ -166,5 +167,53 @@ def supprimer_source_edr(
         source_id,
         account.username,
         action_audit="edr_source_suppression",
+        ip=client_ip(request),
+    )
+
+
+@router.get("/api/etat", response_model=edr_sync.EtatApiEdrOut)
+def lire_etat_api_edr(account: Account = Depends(INFORMATIQUE), session: Session = Depends(get_session)):
+    return edr_sync.lire_etat_api(session)
+
+
+@router.post("/api/tester", response_model=edr_sync.TestConnexionEdrOut)
+async def tester_connexion_api_edr(
+    request: Request,
+    account: Account = Depends(INFORMATIQUE),
+    session: Session = Depends(get_session),
+):
+    if not await run_in_threadpool(anti_flood.consommer, f"edr_api_test:{account.id}", edr_sync.TESTS_PAR_HEURE):
+        raise HTTPException(429, "Trop de tests de connexion API EDR dans l'heure : réessayez plus tard.")
+    try:
+        return await run_in_threadpool(
+            edr_sync.tester_connexion,
+            session,
+            acteur=account.username,
+            ip=client_ip(request),
+        )
+    except edr_sync.HoteNonAutoriseEdrError as exc:
+        raise HTTPException(422, "Hôte API EDR absent ou différent de KIKAN_EDR_HOTE_AUTORISE.") from exc
+    except edr_sync.ErreurEdrApi as exc:
+        raise HTTPException(
+            422,
+            "Configuration API EDR incomplète (adresse ou identifiants d'environnement manquants).",
+        ) from exc
+
+
+@router.post("/api/synchroniser", status_code=202, response_model=edr_sync.LancementSynchroEdrOut)
+def synchroniser_api_edr(
+    request: Request,
+    data: edr_sync.SynchroniserEdrIn | None = None,
+    account: Account = Depends(INFORMATIQUE),
+    session: Session = Depends(get_session),
+):
+    if not anti_flood.consommer(f"edr_api_sync:{account.id}", edr_sync.SYNCHROS_PAR_HEURE):
+        raise HTTPException(429, "Trop de synchronisations API EDR dans l'heure : réessayez plus tard.")
+    confirmer = bool(data.confirmer_disparitions) if data is not None else False
+    return edr_sync.lancer_synchro_arriere_plan(
+        session,
+        acteur=account.username,
+        confirmer_disparitions=confirmer,
+        action_audit="edr_api_sync",
         ip=client_ip(request),
     )

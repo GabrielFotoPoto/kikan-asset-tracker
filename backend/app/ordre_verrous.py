@@ -154,6 +154,12 @@ de ces reglages, avant de recontroler la veille ; jamais pendant l'appel reseau.
 La veille fuites fournisseurs (`fuites_fournisseurs_service.py`) prend le verrou consultatif de session
 `pg_try_advisory_lock(4_100_901)` (`VERROU_VEILLE`, cle libre dediee car `4_100_881` est deja prise par `edr_import.py`)
 sur une connexion dediee hors pool (une seule instance lit le flux, aucune session ouverte pendant l'appel reseau) ;
+la synchronisation API EDR (`edr_sync.py`) prend le verrou consultatif de session `pg_try_advisory_lock(4_100_882)`
+(`VERROU_SYNC_API`) sur connexion dediee hors pool (aucune session SQL ouverte pendant le reseau ; "en cours" deduit
+par lecture de `pg_locks` sans prendre de verrou ; 409 si concurrence, 503 si panne/delai), puis sous verrous
+(`4_100_881`, `appsettings.verrouiller` `4_100_891` et lignes `Setting`) recontrole actif, mode, adresse et parties lues
+avant d'ecrire atomiquement via `edr_import.enregistrer_cliche_api`
+(rang 7 `verrouiller_edr_machines` -> rang 8 `audit_scelle` `4_100_841`) ;
 lors de l'enregistrement d'une lecture, elle prend ses reglages via `appsettings.verrouiller` (`4_100_891`, rang 7),
 puis verrouille les lignes `FuiteFournisseurSuivi` concernees par identifiant croissant (`FOR KEY SHARE`, rang 7) AVANT
 les lignes `FuiteProposition` par identifiant croissant (`FOR UPDATE`, rang 7 ; meme ordre que `supprimer_fournisseur`

@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.87.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.88.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -108,7 +108,7 @@ Entrees (* = requis, =valeur par defaut) :
 - PropositionIn : nature_code:str?, criticite:str?, titre:str?, modele:str?, indisponible:bool
 - RechercheLignesIn : q:str="", decision:a_traiter|maintenu|a_retirer?, anomalies:bool, limit:int=200, offset:int
 - RechercheV1In : q*:str, limit:int=5
-- ReglagesEdrIn : actif:bool?, mode:csv|api?, frequence_heures:int?, delai_nouvel_essai_minutes:int?, seuil_obsolescence_jours:int?, seuil_alerte_heures:int?, conservation_jours:int?, types_materiel_suivis_ids:[int]?
+- ReglagesEdrIn : actif:bool?, mode:csv|api?, lire_cves:bool?, lire_logiciels:bool?, frequence_heures:int?, delai_nouvel_essai_minutes:int?, duree_max_minutes:int?, seuil_obsolescence_jours:int?, seuil_alerte_heures:int?, conservation_jours:int?, types_materiel_suivis_ids:[int]?
 - ReglagesGlpiIn : actif:bool?, types_computer:[str]?, types_phone:[str]?, entites:{str:int}?, champs:{str:str}?, entite_kikan:int?, entite_glpi:int?, profil:str?
 - ReglagesRappelsIn : actif:bool?, heure:int?, renouv:bool?, renouv_jours:int?, relance_renouv_jours:int?, depart:bool?, depart_jours:int?, relance_jours:int?, securite_dpo_heures:int?, nonrestit:bool?, nonrestit_sem:int?, purge:bool?, purge_sem:int?, revue:bool?, besoins:bool?, besoins_jours:int?, rapport:bool?, rapport_jour:int?, rapport_pj:aucune|xlsx|pdf?
 - RemiseIn : id_externe*:str, salarie_id_externe*:str, materiel_ids*:[int], besoin_ids:[int]
@@ -117,6 +117,7 @@ Entrees (* = requis, =valeur par defaut) :
 - RevueCreationIn : echeance:date?, entite_ids:[int], application_ids:[int]
 - Selection : externe_id*:str, entite_id:int?, homonyme:str?
 - StatutBesoinIn : statut*:demande|en_preparation|satisfait|annule
+- SynchroniserEdrIn : confirmer_disparitions:bool
 - TicketCommentIn : contenu*:str, interne:bool, auteur_type:demandeur|it="demandeur"
 - TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, suspicion_securite:aucune|phishing|vol="aucune", demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
 - TicketSecuriteDossierIn : sous_categorie:str?, violation_donnees_potentielle:bool?, date_decouverte_violation:date-time?, notification_dpo_le:date-time?, notification_cnil_requise:str?, confine_le:date-time?, cause_racine:str?, actions_correctives:str?
@@ -229,6 +230,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EntreeJournalOut : id:int, ts:date-time, actor:str, action:str, target:str?, status:int?, confirme_par:str?, chaine_seq:int?, chaine_empreinte:str?
 - EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
+- EtatApiEdrOut : en_cours:bool, mode_actif:str, source_active:bool, url_configuree:bool, hote_autorise_configure:bool, secrets_configures:bool, dernier_statut:ok|erreur|a_confirmer?, dernier_motif:str?, derniere_lecture_le:str?, dernier_essai_le:str?, prochain_essai_le:str?, etat_cves:lue|non_lue, etat_logiciels:lue|non_lue, alerte_reduction:AlerteReductionEdrOut?, compte:CompteImportEdrOut?, cves_machine_inconnue:int?, logiciels_machine_inconnue:int?
 - EtatLdapOut : configure:bool, manque:[str], port:int, tls:str, mot_de_passe_present:bool, autorite_ca_definie:bool, delai_sec:int, reglages:ReglagesLdapOut, actif:bool
 - EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, horloge:HorlogeOut, horodatage:HorodatageOut, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
 - EtatPurgeAuditOut : planification_active:bool, retention_audit_mois:int, purge_audit_heure:int, derniere_execution:DerniereExecutionPurgeAuditOut?, prochaine_execution:str?
@@ -257,6 +259,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - JournalOut : total:int, entrees:[EntreeJournalOut], dernier_seq:int?, a_suite:bool?
 - JournalParcoursOut : quand:str, texte:str
 - LaissesDeCoteOut : pris_en_charge:int, relance:int, regression:int, deja_echoue:int
+- LancementSynchroEdrOut : lance:bool, en_cours:bool, statut:lancee
 - LangueParametreOut : simulation:bool, resultat:str, langue:fr|en, confirmation:ConfirmationProposeeOut?
 - LicenceOut : nom:str, spdx:str, texte:str
 - LienAvisOut : titre:str, url:str, cliquable:bool
@@ -326,8 +329,8 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - RefuseeOut : ligne:int, motif:str
 - ReglageApplicationOut : application_id:int, nom:str, periode_mois:int?, periode_globale:int, periodes:[int], reference_max:int, derniere_revue:RevueRefOut?, apercu:{str:ApercuPeriodeApplicationOut}
 - ReglageRevueOut : periodes:[int], reference_max:int, preavis_jours:int, preavis_applique_jours:int, retrait_delai_jours:int, delai_date_limite_jours:int, allongement_signale_jours:int, rapport_alerte_heures:int, situation:SituationPeriodiqueOut, apercu:{str:ApercuPeriodeOut}, historique:[HistoriquePeriodeOut]
-- ReglagesEdrOut : actif:bool, mode:str, frequence_heures:int, delai_nouvel_essai_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, types_materiel_suivis_ids:[int]
-- ReglagesEdrV1Out : actif:bool, mode:str, frequence_heures:int, delai_nouvel_essai_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, types_materiel_suivis_ids:[int], simulation:bool
+- ReglagesEdrOut : actif:bool, mode:str, url_api:str, lire_cves:bool, lire_logiciels:bool, frequence_heures:int, delai_nouvel_essai_minutes:int, duree_max_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, types_materiel_suivis_ids:[int]
+- ReglagesEdrV1Out : actif:bool, mode:str, url_api:str, lire_cves:bool, lire_logiciels:bool, frequence_heures:int, delai_nouvel_essai_minutes:int, duree_max_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, types_materiel_suivis_ids:[int], simulation:bool
 - ReglagesEmailsOut : actif:bool, port:int, securite:str, verifier_cert:bool, heure:int, renouv:bool, renouv_jours:int, relance_renouv_jours:int, depart:bool, depart_jours:int, relance_jours:int, securite_dpo_heures:int, nonrestit:bool, nonrestit_sem:int, purge:bool, purge_sem:int, revue:bool, besoins:bool, besoins_jours:int, rapport:bool, rapport_jour:int, rapport_pj:str
 - ReglagesGlpiOut : actif:bool, verifier_cert:bool, types_computer:[str], types_phone:[str], entites:{str:int}, champs:{str:str}, entite_kikan:int?, entite_glpi:int, profil:str
 - ReglagesLdapOut : actif:bool, attribut:str, groupe_defini:bool
@@ -431,6 +434,8 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/correctifs/apercu | correctifs_lecture | ApercuCorrectifIn | 200 ApercuAvisOut | 401 403 422 429 503 : Voir ce qu'un avis CERT-FR importerait, sans rien ecrire. Import desactive : aucun appel sortant, avis null. Jeton outil seulement.
 - GET /v1/correctifs/avis | correctifs_lecture | ?statut:a_valider|ecarte="a_valider" ?limit:int=50 (1-200) ?offset:int=0 (0-1000000) | 200 AvisProposesOut | 401 403 422 429 503 : Lister les avis CERT-FR proposes par la veille (a valider ou ecartes). Droit correctifs_lecture. Avis publics du CERT-FR (Licence ouverte 2.0) : aucune portee d'entite et aucun compte dans la reponse. Titre et resume sont du texte non fiable venu de l'exterieur.
 - PUT /v1/correctifs/{id_externe} | correctifs_ecriture | ?dry_run:bool=false CorrectifImportIn | 200 CorrectifImporteOut | 401 403 404 409 422 429 503 : Creer un ticket de correctif depuis un avis CERT-FR (idempotent par id_externe). Ticket de la premiere nature active avec suivi, sans entite : portee globale requise. Avis non lu : ticket cree avec le lien, avis_importe faux. dry_run : controles seuls, aucun appel sortant. Jeton outil seulement.
+- GET /v1/edr/api/etat | edr_lecture | - | 200 EtatApiEdrOut | 401 403 422 429 503 : Lire l'etat de la synchronisation API EDR. Jeton outil a portee globale, droit edr_lecture. Aucun secret ni liste de machines/CVE.
+- POST /v1/edr/api/synchroniser | edr_ecriture+edr_lecture | SynchroniserEdrIn? | 202 LancementSynchroEdrOut | 401 403 409 422 429 503 : Lancer une synchronisation API EDR en arriere-plan. Jeton outil a portee globale, droits edr_ecriture et edr_lecture. Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ; 422 si source desactivee, mode non API ou configuration incomplete ; 503 si le verrou est indisponible ; l'adresse API reste modifiable uniquement a l'ecran.
 - POST /v1/edr/import | edr_ecriture+edr_lecture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Importer un fichier CSV EDR apres apercu. Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1. attendu = empreinte rendue par l'apercu.
 - POST /v1/edr/import/apercu | edr_ecriture+edr_lecture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit). Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1.
 - GET /v1/edr/reglages | edr_lecture | - | 200 ReglagesEdrOut | 401 403 422 429 503 : Lire les reglages globaux de la source EDR

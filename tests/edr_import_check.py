@@ -499,6 +499,25 @@ try:
         f"machines={len(machines_ord)}, ecarts={ecarts_ord}",
     )
 
+    # 8. synchro_en_cours() sur PostgreSQL reel : lecture pg_locks sans prendre de verrou (lot E4a)
+    from app import edr_sync
+    from app.depot_verrou import verrou_unique
+
+    avant_verrou = edr_sync.synchro_en_cours()
+    pendant_verrou = None
+    second_pris = None
+    with verrou_unique(edr_sync.VERROU_SYNC_API) as pris:
+        if pris:
+            pendant_verrou = edr_sync.synchro_en_cours()
+            with verrou_unique(edr_sync.VERROU_SYNC_API) as pris2:
+                second_pris = pris2
+    apres_verrou = edr_sync.synchro_en_cours()
+    show(
+        "synchro_en_cours() PostgreSQL reel via pg_locks sans prise de verrou",
+        avant_verrou is False and pendant_verrou is True and second_pris is False and apres_verrou is False,
+        (avant_verrou, pendant_verrou, second_pris, apres_verrou),
+    )
+
 finally:
     # Nettoyage des donnees ZZ-TEST-* et restauration des reglages EDR sans toucher a audit_log
     with Session(engine) as s:

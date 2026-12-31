@@ -291,9 +291,10 @@ class _SocketEcheance:
     connexion pendant getresponse() quand la réponse l'annonce, puis lit quand même le corps.
     """
 
-    def __init__(self, sock: socket.socket, delai_restant):
+    def __init__(self, sock: socket.socket, delai_restant, max_octets: int = _LECTURE_TOTALE_MAX):
         self._sock = sock
         self._delai_restant = delai_restant
+        self._max_octets = max_octets
         self._io_refs = 0
         self._fermee = False
         self._recus = 0
@@ -304,7 +305,7 @@ class _SocketEcheance:
     def _compter(self, octets: int) -> None:
         if octets:
             self._recus += octets
-            if self._recus > _LECTURE_TOTALE_MAX:
+            if self._recus > self._max_octets:
                 raise ReponseTropGrandeError("reponse plus grande que le plafond de lecture")
 
     def sendall(self, donnees):

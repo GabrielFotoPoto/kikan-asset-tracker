@@ -20,18 +20,24 @@ Desactive par defaut. Aucune donnee nominative ni CVE dans les traces d'audit.
 """
 from datetime import datetime, timedelta
 import json
+import os
+import urllib.parse
 
 from fastapi import HTTPException
 from sqlalchemy import and_, delete
 from sqlmodel import Session, col, select
 
-from . import appsettings
+from . import appsettings, netguard
 from .audit import audit_scelle
 from .models import AssetType, EdrMachine, EdrMachineCve, EdrMachineLogiciel
 from .ordre_verrous import verrouiller_edr_machines
 
 CLE_ACTIF = "edr_actif"
 CLE_MODE = "edr_mode"
+CLE_URL_API = "edr_url_api"
+CLE_LIRE_CVES = "edr_lire_cves"
+CLE_LIRE_LOGICIELS = "edr_lire_logiciels"
+CLE_DUREE_MAX_MINUTES = "edr_duree_max_minutes"
 CLE_FREQUENCE_HEURES = "edr_frequence_heures"
 CLE_DELAI_NOUVEL_ESSAI_MIN = "edr_delai_nouvel_essai_minutes"
 CLE_SEUIL_OBSOLESCENCE_JOURS = "edr_seuil_obsolescence_jours"
@@ -47,18 +53,32 @@ CONSERVATION_MIN = 7
 CONSERVATION_MAX = 365
 PURGE_LOT_MAX = 1000
 MAX_TYPES_SUIVIS = 500
+MAX_LONGUEUR_URL_API = 255
 
 # champ -> (cle_setting, defaut, minimum, maximum, illisible)
 REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
     "frequence_heures": (CLE_FREQUENCE_HEURES, 6, 1, 24, 24),
     "delai_nouvel_essai_minutes": (CLE_DELAI_NOUVEL_ESSAI_MIN, 60, 15, 360, 360),
+    "duree_max_minutes": (CLE_DUREE_MAX_MINUTES, 5, 1, 15, 5),
     "seuil_obsolescence_jours": (CLE_SEUIL_OBSOLESCENCE_JOURS, 7, 1, 90, 7),
     "seuil_alerte_heures": (CLE_SEUIL_ALERTE_HEURES, 48, 6, 168, 48),
     "conservation_jours": (CLE_CONSERVATION_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
 }
-CHAMPS_AUTORISES = frozenset({"actif", "mode", "types_materiel_suivis_ids", *REGLAGES_ENTIERS.keys()})
+CHAMPS_AUTORISES = frozenset(
+    {"actif", "mode", "url_api", "lire_cves", "lire_logiciels", "types_materiel_suivis_ids", *REGLAGES_ENTIERS.keys()}
+)
 CLES_REGLAGES: tuple[str, ...] = tuple(
-    sorted((CLE_ACTIF, CLE_MODE, CLE_TYPES_SUIVIS, *(spec[0] for spec in REGLAGES_ENTIERS.values())))
+    sorted(
+        (
+            CLE_ACTIF,
+            CLE_MODE,
+            CLE_URL_API,
+            CLE_LIRE_CVES,
+            CLE_LIRE_LOGICIELS,
+            CLE_TYPES_SUIVIS,
+            *(spec[0] for spec in REGLAGES_ENTIERS.values()),
+        )
+    )
 )
 
 
@@ -70,6 +90,100 @@ def source_active(session: Session) -> bool:
 def mode_source(session: Session) -> str:
     brut = (appsettings.get(session, CLE_MODE) or MODE_DEFAUT).strip().lower()
     return brut if brut in MODES_AUTORISES else MODE_DEFAUT
+
+
+def reseau_prive_autorise() -> bool:
+    """Adresses privees refusees par defaut pour l'API EDR ; autorisees uniquement avec KIKAN_EDR_RESEAU_PRIVE=autoriser."""
+    return (os.environ.get("KIKAN_EDR_RESEAU_PRIVE") or "").strip().lower() == "autoriser"
+
+
+def _formater_hote_port(hote: str, port: int) -> str:
+    h = hote.lower()
+    return f"[{h}]:{port}" if ":" in h else f"{h}:{port}"
+
+
+def normaliser_hote_port_spec(brut: str | None) -> str | None:
+    """Normalise une specification d'hote autorise (hote ou hote:port, IPv6 entre crochets) en hote:port canonique."""
+    texte = (brut or "").strip()
+    if not texte or "://" in texte or "/" in texte or "?" in texte or "#" in texte or "@" in texte:
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(f"https://{texte}")
+        port = 443 if parsed.port is None else parsed.port
+    except ValueError:
+        return None
+    if (
+        not parsed.hostname
+        or "@" in parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+    ):
+        return None
+    if not (1 <= port <= 65535):
+        return None
+    return _formater_hote_port(parsed.hostname, port)
+
+
+def hote_autorise_normalise() -> str | None:
+    """Hote autorise par KIKAN_EDR_HOTE_AUTORISE sous forme canonique hote:port (port 443 par defaut), ou None."""
+    return normaliser_hote_port_spec(os.environ.get("KIKAN_EDR_HOTE_AUTORISE"))
+
+
+def normaliser_url_api(url: str) -> tuple[str, str, str, int]:
+    """Valide une adresse HTTPS stricte et renvoie (url_canonique, hote_port_canonique, hote, port).
+
+    Leve ValueError si le schema n'est pas https, si des identifiants/parametres/chemins sont presents
+    ou si l'hote ou le port est invalide.
+    """
+    brut = (url or "").strip()
+    if not brut or len(brut) > MAX_LONGUEUR_URL_API:
+        raise ValueError("Adresse API EDR invalide (https://serveur attendu)")
+    try:
+        parsed = urllib.parse.urlsplit(brut)
+        port = 443 if parsed.port is None else parsed.port
+    except ValueError as exc:
+        raise ValueError("Adresse API EDR invalide (port illisible)") from exc
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise ValueError("Adresse API EDR invalide : HTTPS obligatoire (https://serveur)")
+    if (
+        "@" in parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("L'adresse API EDR ne doit contenir ni identifiants ni paramètres")
+    if parsed.path not in ("", "/"):
+        raise ValueError("L'adresse API EDR doit désigner la racine du serveur (sans chemin)")
+    if not (1 <= port <= 65535):
+        raise ValueError("Port de l'adresse API EDR hors bornes")
+    hote = parsed.hostname.lower()
+    hote_port = _formater_hote_port(hote, port)
+    hote_url = f"[{hote}]" if ":" in hote else hote
+    url_canonique = f"https://{hote_url}" if port == 443 else f"https://{hote_url}:{port}"
+    return url_canonique, hote_port, hote, port
+
+
+def lire_url_api(session: Session) -> str:
+    return (appsettings.get(session, CLE_URL_API) or "").strip()
+
+
+def _lire_booleen_defaut_vrai(session: Session, cle: str) -> bool:
+    brut = appsettings.get(session, cle)
+    if brut is None or brut == "":
+        return True
+    return brut.strip().lower() in ("1", "true", "oui", "on")
+
+
+def lire_cves_actif(session: Session) -> bool:
+    return _lire_booleen_defaut_vrai(session, CLE_LIRE_CVES)
+
+
+def lire_logiciels_actif(session: Session) -> bool:
+    return _lire_booleen_defaut_vrai(session, CLE_LIRE_LOGICIELS)
 
 
 def _lire_entier_reglage(session: Session, champ: str) -> int:
@@ -123,6 +237,9 @@ def lire_reglages(session: Session) -> dict:
     resultat: dict = {
         "actif": source_active(session),
         "mode": mode_source(session),
+        "url_api": lire_url_api(session),
+        "lire_cves": lire_cves_actif(session),
+        "lire_logiciels": lire_logiciels_actif(session),
         "types_materiel_suivis_ids": types_materiel_suivis_ids(session),
     }
     for champ in REGLAGES_ENTIERS:
@@ -154,6 +271,49 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
         if not isinstance(mode, str) or mode not in MODES_AUTORISES:
             raise HTTPException(422, "mode doit valoir 'csv' ou 'api'")
         ecritures.append((CLE_MODE, mode))
+
+    if "url_api" in valeurs:
+        brut_url = valeurs["url_api"]
+        if not isinstance(brut_url, str):
+            raise HTTPException(422, "url_api doit être une chaîne de caractères")
+        brut_url = brut_url.strip()
+        if not brut_url:
+            ecritures.append((CLE_URL_API, ""))
+        else:
+            try:
+                url_canonique, hote_port, hote, _port = normaliser_url_api(brut_url)
+            except ValueError as exc:
+                raise HTTPException(422, "Adresse API EDR invalide : HTTPS obligatoire (https://serveur)") from exc
+            hote_autorise = hote_autorise_normalise()
+            if not hote_autorise:
+                raise HTTPException(
+                    422,
+                    "KIKAN_EDR_HOTE_AUTORISE doit être configuré pour enregistrer une adresse API EDR",
+                )
+            if hote_port != hote_autorise:
+                raise HTTPException(
+                    422,
+                    "L'adresse API EDR ne correspond pas à l'hôte autorisé (KIKAN_EDR_HOTE_AUTORISE)",
+                )
+            refus = netguard.probleme_hote(hote, reseau_prive=reseau_prive_autorise())
+            if refus:
+                raise HTTPException(422, "Adresse de serveur API EDR non autorisée")
+            ecritures.append((CLE_URL_API, url_canonique))
+
+    final_cves = lire_cves_actif(session)
+    final_logiciels = lire_logiciels_actif(session)
+    if "lire_cves" in valeurs:
+        if not isinstance(valeurs["lire_cves"], bool):
+            raise HTTPException(422, "lire_cves doit être un booléen")
+        final_cves = valeurs["lire_cves"]
+        ecritures.append((CLE_LIRE_CVES, "1" if final_cves else "0"))
+    if "lire_logiciels" in valeurs:
+        if not isinstance(valeurs["lire_logiciels"], bool):
+            raise HTTPException(422, "lire_logiciels doit être un booléen")
+        final_logiciels = valeurs["lire_logiciels"]
+        ecritures.append((CLE_LIRE_LOGICIELS, "1" if final_logiciels else "0"))
+    if not (final_cves or final_logiciels):
+        raise HTTPException(422, "Au moins une partie (CVE ou logiciels) doit rester active")
 
     for champ, (cle, _defaut, minimum, maximum, _illisible) in REGLAGES_ENTIERS.items():
         if champ not in valeurs:

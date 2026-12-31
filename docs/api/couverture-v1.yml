@@ -970,10 +970,20 @@ routes:
     note: "Droit edr_lecture, jeton outil a portee globale."
   "PUT /edr/reglages":
     v1: "PUT /v1/edr/reglages"
-    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; conservation_jours allongement seulement (baisse a l'ecran) ; audit scelle."
+    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; conservation_jours allongement seulement (baisse a l'ecran) ; exclusion documentee : url_api reste modifiable uniquement a l'ecran (refusee sur /v1) ; audit scelle."
   "GET /edr/sources":
     v1: "GET /v1/edr/sources"
     note: "Droit edr_lecture, jeton outil a portee globale ; compteurs uniquement."
+  "GET /edr/api/etat":
+    v1: "GET /v1/edr/api/etat"
+    note: "Droit edr_lecture, jeton outil a portee globale ; etat de synchronisation API EDR sans secret ni liste de machines."
+  "POST /edr/api/synchroniser":
+    v1: "POST /v1/edr/api/synchroniser"
+    note: "Droits edr_ecriture et edr_lecture, jeton outil a portee globale ; lance la synchronisation API EDR en arriere-plan (202, 409 si deja en cours)."
+  "POST /edr/api/tester":
+    exclusion:
+      categorie: technique
+      motif: "Test interactif de connexion API EDR reserve a l'ecran de parametrage (limite en debit) ; /v1 expose uniquement la lecture d'etat et le lancement de synchronisation."
   "POST /edr/import/apercu":
     v1: "POST /v1/edr/import/apercu"
     note: "Droits edr_ecriture et edr_lecture, jeton outil a portee globale ; rien n'est ecrit."
