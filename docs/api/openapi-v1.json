@@ -24607,7 +24607,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton"
+            "description": "Droit insuffisant pour ce jeton (jeton outil : correctifs_ecriture requis ; correctifs_creation refuse)"
           },
           "404": {
             "content": {
