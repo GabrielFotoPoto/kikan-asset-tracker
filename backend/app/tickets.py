@@ -1378,11 +1378,12 @@ def changer_niveau_securite(
 
 
 def effacer_suspicion_securite(
-    session: Session, actor_account: Account, ticket_id: int, *, ecrire_audit: bool = True,
+    session: Session, actor_account: Account, ticket_id: int, *, ecrire_audit: bool = True, commit: bool = True,
 ) -> tuple[Ticket, str]:
     """Ecarte la suspicion de securite d'un ticket (informatique seulement : l'appelant porte la garde de role) : elle passe a
     « ecartee », que les mails suivants de la meme campagne ne remplacent pas. Sans effet, sans erreur, s'il n'y a pas de suspicion
     active (aucune ou deja ecartee). Ne change ni le niveau de securite, ni le statut, ni la date de mise a jour publique.
+    commit=False : l'appelant (carte d'un assistant) valide lui-meme la transaction et ecrit la trace.
     Renvoie (ticket, suspicion effacee ; l'etat courant s'il n'y avait rien a effacer)."""
     ticket = session.exec(select(Ticket).where(Ticket.id == ticket_id).with_for_update()).first()
     if not ticket or ticket.anonymise_le is not None:
@@ -1395,8 +1396,11 @@ def effacer_suspicion_securite(
     session.add(ticket)
     if ecrire_audit:
         sceller(session, [trace_suspicion_effacee(_actor_label(actor_account, None), ticket.reference, ancienne, SUSPICION_ECARTEE)])
-    session.commit()
-    session.refresh(ticket)
+    if commit:
+        session.commit()
+        session.refresh(ticket)
+    else:
+        session.flush()
     return ticket, ancienne
 
 

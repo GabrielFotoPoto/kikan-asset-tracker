@@ -111,7 +111,7 @@ export default {
   "jetons.droit.correctifs_lecture.court": "Read patch details and advisories",
   "jetons.droit.correctifs_ecriture.libelle": "Edit the details of security patch tickets, including the importance that sets the due date",
   "jetons.droit.correctifs_ecriture.court": "Edit patch details",
-  "jetons.droit.tickets_securite_ecriture.libelle": "Qualify and investigate ticket security files (sensitive permission, IT; refused with 403 for tool tokens on /v1, not offered to tools in UI)",
+  "jetons.droit.tickets_securite_ecriture.libelle": "Qualify and investigate ticket security files, dismiss a suspicion (sensitive permission, IT; refused with 403 for tool tokens on /v1, not offered to tools in UI)",
   "jetons.droit.tickets_securite_ecriture.court": "Qualify ticket security",
   "jetons.droit.pieces_jointes_tickets_suppression.libelle": "Permanently delete ticket attachments (excluding security tickets): IT, assistant token only",
   "jetons.droit.pieces_jointes_tickets_suppression.court": "Delete attachments",

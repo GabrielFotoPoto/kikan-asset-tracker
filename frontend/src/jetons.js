@@ -197,7 +197,7 @@ export const CATALOGUE_DROITS = [
     "Ajouter des appareils aux tickets de correctif et mettre à jour leur état (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
     "Suivre les appareils"),
   actionAssistant("tickets_securite_ecriture", "tickets", INFO,
-    "Qualifier et instruire les dossiers sécurité des tickets (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
+    "Qualifier et instruire les dossiers sécurité des tickets, écarter une suspicion (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
     "Qualifier la sécurité des tickets"),
   actionAssistant("pieces_jointes_tickets_suppression", "tickets", INFO,
     "Supprimer définitivement des pièces jointes de tickets (hors tickets sensibles) : informatique, jeton assistant seulement",

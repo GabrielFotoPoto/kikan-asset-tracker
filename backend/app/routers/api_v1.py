@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.89.0"
+API_V1_VERSION = "1.90.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4685,6 +4685,44 @@ def post_ticket_securite_niveau_v1(request: Request, data: TicketSecuriteNiveauI
             "sous_categorie": item.get("sous_categorie"),
         }
         reponse["confirmation"] = _proposer(session, auth, "ticket_securite_niveau", contenu, resultats.MODIFIE,
+                                            resultat["id"], resultat["etat"])
+    return reponse
+
+
+class TicketSuspicionEcarteeOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie", "inchange"]
+    ticket_id: int
+    reference: str
+    suspicion_precedente: str
+    suspicion_securite: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.delete("/tickets/{reference}/securite/suspicion", response_model=TicketSuspicionEcarteeOut,
+               summary="Ecarter la suspicion de securite d'un ticket, sans le qualifier",
+               description=("Reserve au role informatique, avec un jeton assistant sous confirmation prouvee (0c, droit "
+                            "tickets_securite_ecriture) : la suspicion posee par l'analyse d'un mail passe a « ecartee » au "
+                            "clic de la personne. Sans suspicion active : resultat inchange, sans confirmation. Pour confirmer "
+                            "une alerte reelle, qualifier le ticket (POST .../securite/niveau). Un jeton outil recoit 403."),
+               responses=_erreurs({403: ECRITURE_TICKET_SECURITE, 404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("tickets_securite_ecriture"))
+def delete_ticket_suspicion_v1(request: Request, reference: str = Path(max_length=40), dry_run: bool = False,
+                               auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("tickets_securite_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: tickets_securite_api.ecarter_suspicion(
+        session, auth.scope, reference, profil=profil, account=auth.account), dry_run)
+    audit(auth.actor, "api_ticket_securite_suspicion_simulation" if dry_run else "api_ticket_securite_suspicion",
+          target=resultat["reference"], ip=client_ip(request),
+          detail=f"{resultat['suspicion_precedente']}->{resultat['suspicion_securite']}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "ticket_id": resultat["id"],
+               "reference": resultat["reference"], "suspicion_precedente": resultat["suspicion_precedente"],
+               "suspicion_securite": resultat["suspicion_securite"]}
+    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
+        contenu = {champ: resultat[champ] for champ in ("reference", "suspicion_precedente", "suspicion_securite")}
+        reponse["confirmation"] = _proposer(session, auth, "ticket_securite_suspicion", contenu, resultats.MODIFIE,
                                             resultat["id"], resultat["etat"])
     return reponse
 
