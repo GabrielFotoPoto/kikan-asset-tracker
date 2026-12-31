@@ -595,3 +595,34 @@ test("focus clavier conserve pendant et apres chargement des filtres et de la pa
 
   await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr*`);
 });
+
+test("E4b critere 4 : PropositionsEdr affiche non lue quand etat_cves vaut non_lue (pas 0)", async ({ page }) => {
+  const pfx = `ZZ-TEST-E4B-${PASSAGE}`;
+  await page.route(`**/tickets/${ticketId}/correctif/propositions-edr*`, (route) => {
+    const corps = construireReponsePropositions(pfx);
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...corps,
+        etat_cves: "non_lue",
+        etat_logiciels: "lue",
+        nb_concerne_cve: 0,
+        nb_a_verifier_produit: 0,
+        total_propositions: 0,
+        propositions: [],
+      }),
+    });
+  });
+
+  try {
+    await page.goto(`/tickets/${ticketId}`);
+    const encadre = page.locator(".k-edr-prop-carte");
+    await encadre.locator("summary").click();
+    await expect(encadre.getByRole("button", { name: "CVE trouvée (non lue)" })).toBeVisible();
+    await expect(encadre.getByText("CVE : non lues")).toBeVisible();
+    await expect(encadre.getByRole("button", { name: "CVE trouvée (0)" })).toHaveCount(0);
+  } finally {
+    await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr*`);
+  }
+});

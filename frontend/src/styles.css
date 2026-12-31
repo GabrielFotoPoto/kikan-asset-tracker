@@ -1334,6 +1334,12 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
 .k-edr-types { border: 1px solid var(--line); border-radius: var(--r-1); padding: var(--sp-3); margin: var(--sp-3) 0 0; min-width: 0; }
 .k-edr-types legend { font-weight: 600; padding: 0 var(--sp-1); }
 .k-edr-types-grille { display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); margin-top: var(--sp-2); }
+.k-edr-api-config { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-1); background: var(--surface-2); }
+.k-edr-api-config-ligne { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.k-edr-api-etat-entete { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+.k-edr-api-etat-entete h4 { margin: 0; font-size: var(--fs-2); }
+.k-edr-api-details { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); }
+.k-edr-api-confirmer { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
 .k-edr-prop-carte { min-width: 0; max-width: 100%; }
 .k-edr-prop-sommaire { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); cursor: pointer; list-style-position: outside; }
 .k-edr-prop-sommaire h2 { display: inline; margin: 0; font-size: var(--fs-3); }

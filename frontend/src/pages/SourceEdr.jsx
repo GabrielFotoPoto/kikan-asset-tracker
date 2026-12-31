@@ -30,20 +30,29 @@ import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { Donnee } from "../donnee.js";
 import {
+  BORNES_REGLAGES_API_EDR,
   BORNES_REGLAGES_EDR,
+  CHAMPS_REGLAGES_API,
   CHAMPS_REGLAGES_CSV,
+  MAX_LONGUEUR_URL_API_EDR,
   NOUVELLE_SOURCE,
   avecVerrouSynchrone,
   champsImportEdr,
   derniereLectureSources,
   enregistrerReglagesEdr,
   executerAvecRechargementSources,
+  libelleEtatPartieEdr,
+  messageAlerteReductionApi,
+  messageErreurActionApiEdr,
   peutLancerApercuEdr,
+  peutTesterOuSynchroniserApi,
   peutValiderImportEdr,
+  sonderEtatApiEdr,
   sourcesAnciennes,
   totauxSources,
   typesMaterielAffichablesEdr,
   validerReglagesEdr,
+  variablesEnvManquantesEdr,
 } from "../edrSource.js";
 import { formaterDateHeure } from "../format.js";
 import { t, tn } from "../i18n.js";
@@ -52,6 +61,13 @@ import { empreinte, estModifie } from "../parametrage.js";
 function formDepuisReglages(r) {
   return {
     actif: Boolean(r.actif),
+    mode: r.mode === "api" ? "api" : "csv",
+    url_api: String(r.url_api || ""),
+    frequence_heures: String(r.frequence_heures ?? BORNES_REGLAGES_API_EDR.frequence_heures.defaut),
+    delai_nouvel_essai_minutes: String(r.delai_nouvel_essai_minutes ?? BORNES_REGLAGES_API_EDR.delai_nouvel_essai_minutes.defaut),
+    duree_max_minutes: String(r.duree_max_minutes ?? BORNES_REGLAGES_API_EDR.duree_max_minutes.defaut),
+    lire_cves: r.lire_cves !== false,
+    lire_logiciels: r.lire_logiciels !== false,
     seuil_obsolescence_jours: String(r.seuil_obsolescence_jours),
     seuil_alerte_heures: String(r.seuil_alerte_heures),
     conservation_jours: String(r.conservation_jours),
@@ -73,10 +89,13 @@ export default function SourceEdr({ setErr, setMsg }) {
   const champsRefs = useRef({});
   const verrouReglagesRef = useRef(false);
   const verrouImportRef = useRef(false);
+  const verrouApiRef = useRef(false);
+  const sondageCtrlRef = useRef(null);
 
   const [etat, setEtat] = useState("chargement"); // "chargement" | "pret" | "erreur"
   const [errChargement, setErrChargement] = useState(null);
   const [reglagesServeur, setReglagesServeur] = useState(null);
+  const [etatApi, setEtatApi] = useState(null);
   const [typesMateriel, setTypesMateriel] = useState([]);
   const [form, setForm] = useState(null);
   const [refReglages, setRefReglages] = useState(null);
@@ -91,20 +110,70 @@ export default function SourceEdr({ setErr, setMsg }) {
   const [errImport, setErrImport] = useState(null);
   const [importOccupe, setImportOccupe] = useState(false);
 
+  const [actionApiOccupe, setActionApiOccupe] = useState(false);
+  const [testApiOccupe, setTestApiOccupe] = useState(false);
+  const [msgApi, setMsgApi] = useState(null);
+  const [errApi, setErrApi] = useState(null);
+
   const autorise = user?.role === "informatique";
   const charge = etat === "pret" && reglagesServeur !== null && form !== null;
 
+  const arreterSondage = () => {
+    if (sondageCtrlRef.current) {
+      sondageCtrlRef.current.abort();
+      sondageCtrlRef.current = null;
+    }
+  };
+
+  const demarrerSondageEtatApi = (avecMessageFin = false) => {
+    arreterSondage();
+    const ctrl = new AbortController();
+    sondageCtrlRef.current = ctrl;
+    sonderEtatApiEdr({
+      lireEtat: () => api.get("/edr/api/etat"),
+      onEtat: (maj) => setEtatApi(maj),
+      onTermine: async (maj) => {
+        if (sondageCtrlRef.current === ctrl) sondageCtrlRef.current = null;
+        try {
+          await rechargerSources();
+        } catch (ex) {
+          setErrRechargementSources(errorText(ex));
+        }
+        if (avecMessageFin && maj) {
+          if (maj.dernier_statut === "ok") {
+            setErrApi(null);
+            setMsgApi(t("jetons.edr.api_sync_ok"));
+          } else if (maj.dernier_statut === "a_confirmer") {
+            setErrApi(null);
+            setMsgApi(t("jetons.edr.api_sync_a_confirmer"));
+          } else if (maj.dernier_statut === "erreur") {
+            setMsgApi(null);
+            setErrApi(t("jetons.edr.api_sync_echec", { motif: maj.dernier_motif || "" }));
+          }
+        }
+      },
+      onErreur: (ex) => {
+        if (sondageCtrlRef.current === ctrl) sondageCtrlRef.current = null;
+        setErrApi(errorText(ex));
+      },
+      signal: ctrl.signal,
+    });
+  };
+
   const chargerTout = async () => {
+    arreterSondage();
     setEtat("chargement");
     setErrChargement(null);
     try {
-      const [reg, srcs, types] = await Promise.all([
+      const [reg, srcs, types, apiEtat] = await Promise.all([
         api.get("/edr/reglages"),
         api.get("/edr/sources"),
         api.get("/parametres/types"),
+        api.get("/edr/api/etat"),
       ]);
       const f = formDepuisReglages(reg);
       setReglagesServeur(reg);
+      setEtatApi(apiEtat);
       setTypesMateriel(Array.isArray(types) ? types : []);
       setForm(f);
       setRefReglages(empreinte(f));
@@ -113,6 +182,9 @@ export default function SourceEdr({ setErr, setMsg }) {
       setErrRechargementSources(null);
       setImportCfg((cur) => ({ ...cur, source: sourceParDefaut(srcs) }));
       setEtat("pret");
+      if (apiEtat?.en_cours) {
+        demarrerSondageEtatApi(false);
+      }
     } catch (ex) {
       setErrChargement(errorText(ex));
       setEtat("erreur");
@@ -147,6 +219,7 @@ export default function SourceEdr({ setErr, setMsg }) {
 
   useEffect(() => {
     if (autorise) chargerTout();
+    return () => arreterSondage();
   }, [autorise]);
 
   useEffect(() => {
@@ -199,7 +272,10 @@ export default function SourceEdr({ setErr, setMsg }) {
       const check = validerReglagesEdr(form);
       if (!check.valide) {
         setErreursChamps(check.erreurs);
-        const premier = CHAMPS_REGLAGES_CSV.find((c) => check.erreurs[c]);
+        const ordre = form.mode === "api"
+          ? ["url_api", ...CHAMPS_REGLAGES_API, ...CHAMPS_REGLAGES_CSV]
+          : CHAMPS_REGLAGES_CSV;
+        const premier = ordre.find((c) => check.erreurs[c]);
         if (premier) champsRefs.current[premier]?.focus();
         return;
       }
@@ -234,6 +310,12 @@ export default function SourceEdr({ setErr, setMsg }) {
         setRefReglages(empreinte(f));
         setErreursChamps({});
         setMsg(t("jetons.edr.msg_reglages_enregistres"));
+        try {
+          const apiEtat = await api.get("/edr/api/etat");
+          setEtatApi(apiEtat);
+        } catch {
+          // Etat API rafraichi au prochain chargement ou clic.
+        }
       } catch (ex) {
         setErr(errorText(ex));
       }
@@ -347,14 +429,85 @@ export default function SourceEdr({ setErr, setMsg }) {
     }
   };
 
+  const testerConnexionApi = async () => {
+    await avecVerrouSynchrone(verrouApiRef, async () => {
+      setErrApi(null);
+      setMsgApi(null);
+      setActionApiOccupe(true);
+      setTestApiOccupe(true);
+      try {
+        const res = await api.post("/edr/api/tester");
+        if (res.ok) {
+          setMsgApi(t("jetons.edr.api_test_ok", {
+            cves: res.etat_cves === "non_lue" ? t("jetons.edr.api_non_lue") : t("jetons.edr.api_lue"),
+            logiciels: res.etat_logiciels === "non_lue" ? t("jetons.edr.api_non_lue") : t("jetons.edr.api_lue"),
+          }));
+        } else {
+          setErrApi(t("jetons.edr.api_test_echec", { motif: res.motif || "" }));
+        }
+      } catch (ex) {
+        setErrApi(messageErreurActionApiEdr(ex, "tester"));
+      } finally {
+        setTestApiOccupe(false);
+        setActionApiOccupe(false);
+      }
+    });
+  };
+
+  const lancerSynchroApi = async (confirmerDisparitions = false) => {
+    await avecVerrouSynchrone(verrouApiRef, async () => {
+      setErrApi(null);
+      setMsgApi(null);
+      setActionApiOccupe(true);
+      try {
+        await api.post("/edr/api/synchroniser", { confirmer_disparitions: Boolean(confirmerDisparitions) });
+        setEtatApi((prev) => (prev ? { ...prev, en_cours: true } : prev));
+        demarrerSondageEtatApi(true);
+      } catch (ex) {
+        setErrApi(messageErreurActionApiEdr(ex, "synchroniser"));
+      } finally {
+        setActionApiOccupe(false);
+      }
+    });
+  };
+
+  const confirmerRemplacementApi = async () => {
+    if (!etatApi?.alerte_reduction) return;
+    const detail = messageAlerteReductionApi(etatApi.alerte_reduction);
+    const ok = await confirm({
+      title: t("jetons.edr.api_confirm_remplacement_titre"),
+      message: t("jetons.edr.api_confirm_remplacement_msg", { detail }),
+      confirmLabel: t("jetons.edr.api_confirm_remplacement_btn"),
+      danger: true,
+    });
+    if (!ok) return;
+    await lancerSynchroApi(true);
+  };
+
+  const modeApi = form.mode === "api";
+  const reglagesModifies = estModifie(refReglages, form);
+  const varsManquantes = variablesEnvManquantesEdr(etatApi);
+  const peutActionsApi = peutTesterOuSynchroniserApi(reglagesServeur, etatApi, {
+    modifie: reglagesModifies,
+    occupe: actionApiOccupe,
+  });
+
   const sourcesCsv = sources.filter((s) => s.mode === "csv");
-  const derniereLecture = derniereLectureSources(sources);
+  const derniereLecture = derniereLectureSources(sources) || etatApi?.derniere_lecture_le || null;
   const anciennes = sourcesAnciennes(sources, reglagesServeur.seuil_alerte_heures);
   const totaux = totauxSources(sources);
   const actives = Math.max(0, totaux.nb_machines - totaux.nb_disparues);
   const c = apercu?.compte;
   const peutApercu = peutLancerApercuEdr(fichier, { occupe: importOccupe, listeDesynchronisee });
   const validePourEnvoi = peutValiderImportEdr(apercu, importCfg, { listeDesynchronisee });
+
+  const statutApiBadge = () => {
+    if (etatApi?.en_cours) return { ton: "info", libelle: t("jetons.edr.api_statut_en_cours") };
+    if (etatApi?.dernier_statut === "ok") return { ton: "ok", libelle: t("jetons.edr.api_statut_ok") };
+    if (etatApi?.dernier_statut === "a_confirmer") return { ton: "attention", libelle: t("jetons.edr.api_statut_a_confirmer") };
+    if (etatApi?.dernier_statut === "erreur") return { ton: "danger", libelle: t("jetons.edr.api_statut_erreur") };
+    return { ton: "neutre", libelle: t("jetons.edr.api_statut_aucun") };
+  };
 
   const basculerTypeSuivi = (typeId) => {
     setForm((prev) => {
@@ -372,8 +525,18 @@ export default function SourceEdr({ setErr, setMsg }) {
     { cle: "nom", titre: t("jetons.edr.col_nom"), classe: "k-edr-col-nom", rendu: (s) => <Donnee>{s.nom}</Donnee> },
     { cle: "derniere_lecture_le", titre: t("jetons.edr.col_derniere_lecture"), rendu: (s) => formaterDateHeure(s.derniere_lecture_le, t("jetons.edr.aucun_import")) },
     { cle: "nb_machines", titre: t("jetons.edr.col_machines"), classe: "k-nombre", rendu: (s) => `${Math.max(0, s.nb_machines - s.nb_disparues)} / ${s.nb_machines}` },
-    { cle: "nb_cves", titre: t("jetons.edr.col_cves"), classe: "k-nombre" },
-    { cle: "nb_logiciels", titre: t("jetons.edr.col_logiciels"), classe: "k-nombre" },
+    {
+      cle: "nb_cves",
+      titre: t("jetons.edr.col_cves"),
+      classe: "k-nombre",
+      rendu: (s) => (s.mode === "api" && etatApi?.etat_cves === "non_lue" ? t("jetons.edr.api_non_lue") : s.nb_cves),
+    },
+    {
+      cle: "nb_logiciels",
+      titre: t("jetons.edr.col_logiciels"),
+      classe: "k-nombre",
+      rendu: (s) => (s.mode === "api" && etatApi?.etat_logiciels === "non_lue" ? t("jetons.edr.api_non_lue") : s.nb_logiciels),
+    },
     {
       cle: "actions",
       titre: t("jetons.edr.col_actions"),
@@ -385,6 +548,10 @@ export default function SourceEdr({ setErr, setMsg }) {
       ),
     },
   ];
+
+  const badgeApi = statutApiBadge();
+  const cvesTuile = modeApi && etatApi?.etat_cves === "non_lue" ? t("jetons.edr.api_non_lue") : totaux.nb_cves;
+  const logicielsTuile = modeApi && etatApi?.etat_logiciels === "non_lue" ? t("jetons.edr.api_non_lue") : totaux.nb_logiciels;
 
   return (
     <>
@@ -427,7 +594,7 @@ export default function SourceEdr({ setErr, setMsg }) {
       <CarteParametre
         titre={t("jetons.edr.carte_reglages_titre")}
         aide={t("jetons.edr.carte_reglages_aide")}
-        modifie={estModifie(refReglages, form)}
+        modifie={reglagesModifies}
         onEnregistrer={enregistrerReglages}
         onAnnuler={annulerReglages}
       >
@@ -444,6 +611,52 @@ export default function SourceEdr({ setErr, setMsg }) {
         </div>
 
         <div className="k-grille-form">
+          <Champ
+            libelle={t("jetons.edr.champ_mode")}
+            aide={t("jetons.edr.aide_mode")}
+            element="select"
+            value={form.mode}
+            onChange={(e) => {
+              setForm((prev) => ({ ...prev, mode: e.target.value }));
+              setErreursChamps({});
+            }}
+          >
+            <option value="csv">{t("jetons.edr.mode_csv")}</option>
+            <option value="api">{t("jetons.edr.mode_api")}</option>
+          </Champ>
+
+          {modeApi && (
+            <Champ
+              ref={(el) => { champsRefs.current.url_api = el; }}
+              libelle={t("jetons.edr.champ_url_api")}
+              aide={t("jetons.edr.aide_url_api")}
+              erreur={erreursChamps.url_api}
+              type="url"
+              maxLength={MAX_LONGUEUR_URL_API_EDR}
+              placeholder={t("jetons.edr.placeholder_url_api")}
+              value={form.url_api}
+              onChange={saisirChamp("url_api")}
+            />
+          )}
+        </div>
+
+        <div className="k-grille-form">
+          {modeApi && CHAMPS_REGLAGES_API.map((cle) => {
+            const { defaut, min, max } = BORNES_REGLAGES_API_EDR[cle];
+            return (
+              <Champ
+                key={cle}
+                ref={(el) => { champsRefs.current[cle] = el; }}
+                libelle={t(`jetons.edr.champ_${cle}`)}
+                aide={t(`jetons.edr.aide_${cle}`, { defaut, min, max })}
+                erreur={erreursChamps[cle]}
+                type="text"
+                inputMode="numeric"
+                value={form[cle]}
+                onChange={saisirChamp(cle)}
+              />
+            );
+          })}
           {CHAMPS_REGLAGES_CSV.map((cle) => {
             const { defaut, min, max } = BORNES_REGLAGES_EDR[cle];
             return (
@@ -461,6 +674,31 @@ export default function SourceEdr({ setErr, setMsg }) {
             );
           })}
         </div>
+
+        {modeApi && (
+          <fieldset className="k-edr-types">
+            <legend>{t("jetons.edr.champ_parties_lues")}</legend>
+            <p className="k-aide k-edr-prop-p">{t("jetons.edr.aide_parties_lues")}</p>
+            <div className="k-edr-types-grille">
+              <label className="k-case">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.lire_cves)}
+                  onChange={(e) => setForm((prev) => ({ ...prev, lire_cves: e.target.checked }))}
+                />
+                <span>{t("jetons.edr.champ_lire_cves")}</span>
+              </label>
+              <label className="k-case">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.lire_logiciels)}
+                  onChange={(e) => setForm((prev) => ({ ...prev, lire_logiciels: e.target.checked }))}
+                />
+                <span>{t("jetons.edr.champ_lire_logiciels")}</span>
+              </label>
+            </div>
+          </fieldset>
+        )}
 
         <fieldset className="k-edr-types">
           <legend>{t("jetons.edr.champ_types_suivis")}</legend>
@@ -487,10 +725,154 @@ export default function SourceEdr({ setErr, setMsg }) {
         </fieldset>
       </CarteParametre>
 
-      <CarteParametre
-        titre={t("jetons.edr.carte_import_titre")}
-        aide={t("jetons.edr.carte_import_aide")}
-      >
+      {modeApi ? (
+        <CarteParametre
+          titre={t("jetons.edr.carte_api_titre")}
+          aide={t("jetons.edr.carte_api_aide")}
+        >
+          <div className="k-edr-api-config" role="region" aria-label={t("jetons.edr.api_config_titre")}>
+            <div className="k-edr-api-config-ligne">
+              <span>{t("jetons.edr.api_config_hote")}</span>
+              <BadgeStatut ton={etatApi?.hote_autorise_configure ? "ok" : "danger"}>
+                {etatApi?.hote_autorise_configure ? t("jetons.edr.api_config_oui") : t("jetons.edr.api_config_non")}
+              </BadgeStatut>
+            </div>
+            <div className="k-edr-api-config-ligne">
+              <span>{t("jetons.edr.api_config_secrets")}</span>
+              <BadgeStatut ton={etatApi?.secrets_configures ? "ok" : "danger"}>
+                {etatApi?.secrets_configures ? t("jetons.edr.api_config_oui") : t("jetons.edr.api_config_non")}
+              </BadgeStatut>
+            </div>
+          </div>
+
+          {varsManquantes.length > 0 && (
+            <p className="k-encadre attention" role="alert">
+              {t("jetons.edr.api_config_manquante", { vars: varsManquantes.join(", ") })}
+            </p>
+          )}
+
+          {varsManquantes.length === 0 && reglagesModifies && (
+            <p className="k-aide" role="status">{t("jetons.edr.api_enregistrer_avant_action")}</p>
+          )}
+
+          {varsManquantes.length === 0 && !reglagesModifies && (!reglagesServeur.actif || !reglagesServeur.url_api) && (
+            <p className="k-aide" role="status">{t("jetons.edr.api_config_inactif_ou_url")}</p>
+          )}
+
+          <div className="k-rangee">
+            <Bouton onClick={testerConnexionApi} disabled={!peutActionsApi}>
+              {t("jetons.edr.btn_tester_connexion")}
+            </Bouton>
+            <Bouton variante="principal" onClick={() => lancerSynchroApi(false)} disabled={!peutActionsApi}>
+              {t("jetons.edr.btn_synchroniser")}
+            </Bouton>
+          </div>
+
+          {testApiOccupe && <p className="muted" role="status">{t("jetons.edr.api_test_en_cours")}</p>}
+          {etatApi?.en_cours && <p className="muted" role="status">{t("jetons.edr.api_sync_en_cours")}</p>}
+          {msgApi && <p className="k-encadre ok" role="status">{msgApi}</p>}
+          {errApi && <p className="k-encadre danger" role="alert">{errApi}</p>}
+
+          {etatApi && (
+            <div className="k-edr-apercu" role="region" aria-label={t("jetons.edr.api_etat_titre")}>
+              <div className="k-edr-api-etat-entete">
+                <h4>{t("jetons.edr.api_etat_titre")}</h4>
+                <BadgeStatut ton={badgeApi.ton}>{badgeApi.libelle}</BadgeStatut>
+              </div>
+
+              <div className="k-edr-tuiles">
+                <div className="k-edr-tuile">
+                  <span className="k-edr-tuile-valeur">
+                    {etatApi.derniere_lecture_le ? formaterDateHeure(etatApi.derniere_lecture_le) : t("jetons.edr.api_statut_aucun")}
+                  </span>
+                  <span className="k-edr-tuile-libelle">{t("jetons.edr.api_derniere_lecture")}</span>
+                </div>
+                <div className="k-edr-tuile">
+                  <span className="k-edr-tuile-valeur">{etatApi.compte ? etatApi.compte.lues : "-"}</span>
+                  <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_actives")}</span>
+                </div>
+                <div className="k-edr-tuile">
+                  <span className="k-edr-tuile-valeur">
+                    {libelleEtatPartieEdr(etatApi.etat_cves, etatApi.compte?.cves)}
+                  </span>
+                  <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_cves")}</span>
+                </div>
+                <div className="k-edr-tuile">
+                  <span className="k-edr-tuile-valeur">
+                    {libelleEtatPartieEdr(etatApi.etat_logiciels, etatApi.compte?.logiciels)}
+                  </span>
+                  <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_logiciels")}</span>
+                </div>
+              </div>
+
+              {etatApi.compte && (
+                <div className="k-badges k-espace-haut" role="status">
+                  <BadgeStatut ton="info">{tn("jetons.edr.nb_lues", etatApi.compte.lues)}</BadgeStatut>
+                  <BadgeStatut ton="ok">{tn("jetons.edr.nb_nouvelles", etatApi.compte.nouvelles)}</BadgeStatut>
+                  <BadgeStatut ton="neutre">{tn("jetons.edr.nb_maj", etatApi.compte.mises_a_jour)}</BadgeStatut>
+                  <BadgeStatut ton={etatApi.compte.disparues > 0 ? "attention" : "neutre"}>
+                    {tn("jetons.edr.nb_disparues", etatApi.compte.disparues)}
+                  </BadgeStatut>
+                  {etatApi.compte.reapparues > 0 && (
+                    <BadgeStatut ton="ok">{tn("jetons.edr.nb_reapparues", etatApi.compte.reapparues)}</BadgeStatut>
+                  )}
+                  {etatApi.compte.cves_ignorees > 0 && (
+                    <BadgeStatut ton="attention">{tn("jetons.edr.nb_cves_ignorees", etatApi.compte.cves_ignorees)}</BadgeStatut>
+                  )}
+                  {etatApi.compte.sans_date > 0 && (
+                    <BadgeStatut ton="attention">{tn("jetons.edr.nb_sans_date", etatApi.compte.sans_date)}</BadgeStatut>
+                  )}
+                </div>
+              )}
+
+              <div className="k-edr-api-details">
+                {etatApi.dernier_essai_le && (
+                  <p className="k-aide k-edr-prop-p">
+                    {t("jetons.edr.api_dernier_essai")} : {formaterDateHeure(etatApi.dernier_essai_le)}
+                  </p>
+                )}
+                {etatApi.prochain_essai_le && (
+                  <p className="k-aide k-edr-prop-p">
+                    {t("jetons.edr.api_prochain_essai")} : {formaterDateHeure(etatApi.prochain_essai_le)}
+                  </p>
+                )}
+                {etatApi.cves_machine_inconnue !== null && etatApi.cves_machine_inconnue !== undefined && etatApi.etat_cves !== "non_lue" && (
+                  <p className="k-aide k-edr-prop-p">
+                    {t("jetons.edr.api_cves_machine_inconnue")} : {etatApi.cves_machine_inconnue}
+                  </p>
+                )}
+                {etatApi.logiciels_machine_inconnue !== null && etatApi.logiciels_machine_inconnue !== undefined && etatApi.etat_logiciels !== "non_lue" && (
+                  <p className="k-aide k-edr-prop-p">
+                    {t("jetons.edr.api_logiciels_machine_inconnue")} : {etatApi.logiciels_machine_inconnue}
+                  </p>
+                )}
+                {etatApi.dernier_motif && etatApi.dernier_statut === "erreur" && (
+                  <p className="k-encadre danger k-edr-prop-p" role="alert">
+                    <strong>{t("jetons.edr.api_motif_echec")} :</strong> {etatApi.dernier_motif}
+                  </p>
+                )}
+              </div>
+
+              {etatApi.dernier_statut === "a_confirmer" && etatApi.alerte_reduction && (
+                <div className="k-encadre attention k-edr-api-confirmer" role="alert">
+                  <p className="k-edr-prop-p"><strong>{t("jetons.edr.api_a_confirmer_titre")}</strong></p>
+                  <p className="k-edr-prop-p">{messageAlerteReductionApi(etatApi.alerte_reduction)}</p>
+                  <p className="k-aide k-edr-prop-p">{t("jetons.edr.api_a_confirmer_aide")}</p>
+                  <div className="k-rangee">
+                    <Bouton variante="danger" onClick={confirmerRemplacementApi} disabled={!peutActionsApi}>
+                      {t("jetons.edr.api_btn_confirmer_remplacement")}
+                    </Bouton>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </CarteParametre>
+      ) : (
+        <CarteParametre
+          titre={t("jetons.edr.carte_import_titre")}
+          aide={t("jetons.edr.carte_import_aide")}
+        >
         <p className="k-aide">{t("jetons.edr.colonnes_aide")}</p>
         <p className="k-aide">{t("jetons.edr.colonnes_ignorees_note")}</p>
 
@@ -601,6 +983,7 @@ export default function SourceEdr({ setErr, setMsg }) {
           </div>
         )}
       </CarteParametre>
+      )}
 
       <CarteParametre titre={t("jetons.edr.carte_etat_titre")}>
         {errRechargementSources && (
@@ -627,11 +1010,11 @@ export default function SourceEdr({ setErr, setMsg }) {
             <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_disparues")}</span>
           </div>
           <div className="k-edr-tuile">
-            <span className="k-edr-tuile-valeur">{totaux.nb_cves}</span>
+            <span className="k-edr-tuile-valeur">{cvesTuile}</span>
             <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_cves")}</span>
           </div>
           <div className="k-edr-tuile">
-            <span className="k-edr-tuile-valeur">{totaux.nb_logiciels}</span>
+            <span className="k-edr-tuile-valeur">{logicielsTuile}</span>
             <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_logiciels")}</span>
           </div>
         </div>

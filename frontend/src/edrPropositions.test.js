@@ -233,3 +233,15 @@ test("focus clavier pendant chargement : aria-disabled sur filtres/pagination et
   const css = readFileSync(join(ici, "styles.css"), "utf-8");
   assert.match(css, /\.k-edr-prop-carte\s+\.k-btn\[aria-disabled="true"\]/);
 });
+
+test("E4b critere 4 : PropositionsEdr affiche non lue quand etat_cves ou etat_logiciels vaut non_lue, jamais 0", () => {
+  const source = readFileSync(join(ici, "components/PropositionsEdr.jsx"), "utf-8");
+  assert.match(source, /etat_cves === "non_lue"/);
+  assert.match(source, /etat_logiciels === "non_lue"/);
+  assert.ok(frTickets["tickets.edr.filtre_cve_non_lue"]);
+  assert.ok(enTickets["tickets.edr.filtre_cve_non_lue"]);
+  assert.ok(frTickets["tickets.edr.filtre_produit_non_lue"]);
+  assert.ok(enTickets["tickets.edr.filtre_produit_non_lue"]);
+  assert.doesNotMatch(frTickets["tickets.edr.filtre_cve_non_lue"], /\b0\b|aucune/i);
+  assert.doesNotMatch(frTickets["tickets.edr.filtre_produit_non_lue"], /\b0\b|aucune/i);
+});

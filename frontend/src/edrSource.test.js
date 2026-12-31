@@ -26,7 +26,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
+  BORNES_REGLAGES_API_EDR,
   BORNES_REGLAGES_EDR,
+  CHAMPS_REGLAGES_API,
   CHAMPS_REGLAGES_CSV,
   NOUVELLE_SOURCE,
   avecVerrouSynchrone,
@@ -36,14 +38,20 @@ import {
   enregistrerReglagesEdr,
   estImportAncien,
   executerAvecRechargementSources,
+  libelleEtatPartieEdr,
+  messageAlerteReductionApi,
+  messageErreurActionApiEdr,
   normaliserIdsTypesEdr,
   peutLancerApercuEdr,
+  peutTesterOuSynchroniserApi,
   peutValiderImportEdr,
   sansReglagesEdrInchanges,
+  sonderEtatApiEdr,
   sourcesAnciennes,
   totauxSources,
   typesMaterielAffichablesEdr,
   validerReglagesEdr,
+  variablesEnvManquantesEdr,
 } from "./edrSource.js";
 
 const ici = dirname(fileURLToPath(import.meta.url));
@@ -511,8 +519,145 @@ test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages san
   assert.match(source, /verrouReglagesRef/);
   assert.match(source, /verrouImportRef/);
   assert.match(source, /peutLancerApercuEdr/);
-  assert.doesNotMatch(source, /option value="api"/, "ne pas proposer le mode API tant qu'E4 n'existe pas");
+  assert.match(source, /option value="api"/);
+  assert.doesNotMatch(source, /type="password"/, "aucun champ de saisie de secret en mode API");
   assert.doesNotMatch(source, /mode_libelle|note_reglages_api/);
+});
+
+test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire_logiciels) et diff sans inchanges", () => {
+  assert.deepEqual(CHAMPS_REGLAGES_API, ["frequence_heures", "delai_nouvel_essai_minutes", "duree_max_minutes"]);
+  assert.deepEqual(BORNES_REGLAGES_API_EDR.frequence_heures, { defaut: 6, min: 1, max: 24 });
+  assert.deepEqual(BORNES_REGLAGES_API_EDR.delai_nouvel_essai_minutes, { defaut: 60, min: 15, max: 360 });
+  assert.deepEqual(BORNES_REGLAGES_API_EDR.duree_max_minutes, { defaut: 5, min: 1, max: 15 });
+
+  const ok = validerReglagesEdr({
+    actif: true,
+    mode: "api",
+    url_api: "https://api-edr.exemple.test",
+    frequence_heures: "6",
+    delai_nouvel_essai_minutes: "60",
+    duree_max_minutes: "5",
+    lire_cves: false,
+    lire_logiciels: true,
+    seuil_obsolescence_jours: "7",
+    seuil_alerte_heures: "48",
+    conservation_jours: "30",
+    types_materiel_suivis_ids: [1],
+  });
+  assert.equal(ok.valide, true);
+  assert.equal(ok.valeurs.mode, "api");
+  assert.equal(ok.valeurs.url_api, "https://api-edr.exemple.test");
+  assert.equal(ok.valeurs.frequence_heures, 6);
+  assert.equal(ok.valeurs.delai_nouvel_essai_minutes, 60);
+  assert.equal(ok.valeurs.duree_max_minutes, 5);
+  assert.equal(ok.valeurs.lire_cves, false);
+  assert.equal(ok.valeurs.lire_logiciels, true);
+
+  const ko = validerReglagesEdr({
+    actif: true,
+    mode: "api",
+    url_api: "http://api-edr.exemple.test",
+    frequence_heures: "0",
+    delai_nouvel_essai_minutes: "5",
+    duree_max_minutes: "20",
+    lire_cves: true,
+    lire_logiciels: true,
+    seuil_obsolescence_jours: "7",
+    seuil_alerte_heures: "48",
+    conservation_jours: "30",
+    types_materiel_suivis_ids: [],
+  });
+  assert.equal(ko.valide, false);
+  assert.ok(ko.erreurs.url_api);
+  assert.ok(ko.erreurs.frequence_heures);
+  assert.ok(ko.erreurs.delai_nouvel_essai_minutes);
+  assert.ok(ko.erreurs.duree_max_minutes);
+
+  assert.deepEqual(
+    sansReglagesEdrInchanges(ok.valeurs, { ...ok.valeurs, lire_cves: true, frequence_heures: 12 }),
+    { lire_cves: true, frequence_heures: 12 },
+  );
+});
+
+test("E4b critere 1 : sans identifiants ou hote autorise, les variables manquantes sont nommees et tester/synchroniser est impossible", () => {
+  const reglages = { actif: true, mode: "api", url_api: "https://api-edr.exemple.test" };
+  const sansSecrets = {
+    en_cours: false,
+    url_configuree: true,
+    hote_autorise_configure: true,
+    secrets_configures: false,
+  };
+  assert.deepEqual(variablesEnvManquantesEdr(sansSecrets), [
+    "KIKAN_EDR_CLIENT_ID",
+    "KIKAN_EDR_CLIENT_SECRET",
+    "KIKAN_EDR_ACCOUNT_ID",
+  ]);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, sansSecrets), false);
+
+  const sansHote = { ...sansSecrets, hote_autorise_configure: false, secrets_configures: true };
+  assert.deepEqual(variablesEnvManquantesEdr(sansHote), ["KIKAN_EDR_HOTE_AUTORISE"]);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, sansHote), false);
+
+  const complet = { ...sansSecrets, secrets_configures: true };
+  assert.deepEqual(variablesEnvManquantesEdr(complet), []);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, complet), true);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, complet, { modifie: true }), false);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, { ...complet, en_cours: true }), false);
+});
+
+test("E4b critere 2 : sondage /api/etat jusqu'a en_cours=false et arret propre sur AbortSignal", async () => {
+  const etats = [
+    { en_cours: true, dernier_statut: null },
+    { en_cours: true, dernier_statut: null },
+    { en_cours: false, dernier_statut: "ok", compte: { lues: 4 } },
+  ];
+  const recus = [];
+  let fini = null;
+  const ctrl = new AbortController();
+  await sonderEtatApiEdr({
+    lireEtat: async () => etats.shift(),
+    onEtat: (e) => recus.push(e),
+    onTermine: (e) => { fini = e; },
+    intervalleMs: 5,
+    signal: ctrl.signal,
+  });
+  assert.equal(recus.length, 3);
+  assert.equal(fini?.dernier_statut, "ok");
+
+  // Arret propre si on quitte la page
+  const ctrlStop = new AbortController();
+  let appels = 0;
+  let termineApresAbort = false;
+  await sonderEtatApiEdr({
+    lireEtat: async () => {
+      appels += 1;
+      if (appels === 1) ctrlStop.abort();
+      return { en_cours: true };
+    },
+    onEtat: () => {},
+    onTermine: () => { termineApresAbort = true; },
+    intervalleMs: 5,
+    signal: ctrlStop.signal,
+  });
+  assert.equal(appels, 1);
+  assert.equal(termineApresAbort, false);
+});
+
+test("E4b critere 3 et erreurs HTTP : messages clairs 409/422/429/503, alertes reduction (dont double chute) et non lue", () => {
+  for (const status of [409, 422, 429, 503]) {
+    const err = Object.assign(new Error(JSON.stringify({ detail: "detail" })), { status });
+    const msg = messageErreurActionApiEdr(err, "synchroniser");
+    assert.ok(msg && msg.length > 10, `status ${status}`);
+  }
+  const msgDouble = messageAlerteReductionApi({ code: "cves_et_logiciels_vides", disparues: 12, actives: 12 });
+  assert.match(msgDouble, /CVE/i);
+  assert.match(msgDouble, /logiciels/i);
+  assert.match(msgDouble, /12/);
+
+  assert.equal(libelleEtatPartieEdr("non_lue", 0), "Non lue");
+  assert.equal(libelleEtatPartieEdr("lue", 0), "0");
+  definirLangue("en");
+  assert.equal(libelleEtatPartieEdr("non_lue", 0), "Not read");
 });
 
 test("modele-source-edr.csv : BOM UTF-8, separateur point-virgule, donnees fictives ZZ-TEST uniquement", () => {

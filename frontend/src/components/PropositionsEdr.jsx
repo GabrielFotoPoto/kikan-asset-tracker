@@ -309,6 +309,16 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                 <p className="k-edr-prop-p">
                   <strong>{t("tickets.edr.mention_securite")}</strong>
                 </p>
+                {(donnees.etat_cves === "non_lue" || donnees.etat_logiciels === "non_lue") && (
+                  <div className="k-badges" role="status">
+                    {donnees.etat_cves === "non_lue" && (
+                      <BadgeStatut ton="neutre">{t("tickets.edr.etat_cves_non_lue")}</BadgeStatut>
+                    )}
+                    {donnees.etat_logiciels === "non_lue" && (
+                      <BadgeStatut ton="neutre">{t("tickets.edr.etat_logiciels_non_lue")}</BadgeStatut>
+                    )}
+                  </div>
+                )}
               </div>
 
               {donnees.donnees_anciennes && donnees.sources_anciennes?.length > 0 && (
@@ -374,7 +384,9 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                     aria-disabled={occupe ? "true" : undefined}
                     onClick={() => changerFiltre("concerne_cve")}
                   >
-                    {t("tickets.edr.filtre_cve", { n: donnees.nb_concerne_cve })}
+                    {donnees.etat_cves === "non_lue"
+                      ? t("tickets.edr.filtre_cve_non_lue")
+                      : t("tickets.edr.filtre_cve", { n: donnees.nb_concerne_cve })}
                   </Bouton>
                   <Bouton
                     petit
@@ -383,7 +395,9 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                     aria-disabled={occupe ? "true" : undefined}
                     onClick={() => changerFiltre("a_verifier_produit")}
                   >
-                    {t("tickets.edr.filtre_produit", { n: donnees.nb_a_verifier_produit })}
+                    {donnees.etat_logiciels === "non_lue"
+                      ? t("tickets.edr.filtre_produit_non_lue")
+                      : t("tickets.edr.filtre_produit", { n: donnees.nb_a_verifier_produit })}
                   </Bouton>
                   {enChargement && (
                     <span className="k-aide" role="status">{t("tickets.edr.rechargement")}</span>

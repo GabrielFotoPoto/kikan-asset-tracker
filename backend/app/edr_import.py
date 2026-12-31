@@ -785,10 +785,19 @@ def _comparer(
             confirmation = True
             alerte = {"code": "chute_importante", "disparues": nb_disp, "actives": nb_actives}
     if not confirmation:
-        if verifier_cves_vide and lecture.cves_total == 0 and cves_actives > MIN_DISPARUES:
+        cves_vides = verifier_cves_vide and lecture.cves_total == 0 and cves_actives > MIN_DISPARUES
+        logiciels_vides = verifier_logiciels_vide and lecture.logiciels_total == 0 and logiciels_actifs > MIN_DISPARUES
+        if cves_vides and logiciels_vides:
+            confirmation = True
+            alerte = {
+                "code": "cves_et_logiciels_vides",
+                "disparues": cves_actives + logiciels_actifs,
+                "actives": cves_actives + logiciels_actifs,
+            }
+        elif cves_vides:
             confirmation = True
             alerte = {"code": "cves_vides", "disparues": cves_actives, "actives": cves_actives}
-        elif verifier_logiciels_vide and lecture.logiciels_total == 0 and logiciels_actifs > MIN_DISPARUES:
+        elif logiciels_vides:
             confirmation = True
             alerte = {"code": "logiciels_vides", "disparues": logiciels_actifs, "actives": logiciels_actifs}
 

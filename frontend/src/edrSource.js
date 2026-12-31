@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { errorText } from "./api.js";
 import { avecVerrouSynchrone, enregistrerAvecBaisseConservation } from "./baisseConservation.js";
 import { t } from "./i18n.js";
 
@@ -29,8 +30,18 @@ export const BORNES_REGLAGES_EDR = {
   conservation_jours: { defaut: 30, min: 7, max: 365 },
 };
 
+// Bornes specifiques au mode API (alignees sur backend/app/edr_socle.py).
+export const BORNES_REGLAGES_API_EDR = {
+  frequence_heures: { defaut: 6, min: 1, max: 24 },
+  delai_nouvel_essai_minutes: { defaut: 60, min: 15, max: 360 },
+  duree_max_minutes: { defaut: 5, min: 1, max: 15 },
+};
+
 export const CHAMPS_REGLAGES_CSV = Object.keys(BORNES_REGLAGES_EDR);
+export const CHAMPS_REGLAGES_API = Object.keys(BORNES_REGLAGES_API_EDR);
+export const MODES_EDR = ["csv", "api"];
 export const NOUVELLE_SOURCE = "__nouvelle__";
+export const MAX_LONGUEUR_URL_API_EDR = 255;
 
 const ENTIER_STRICT = /^\d+$/;
 
@@ -50,6 +61,21 @@ export function typesMaterielAffichablesEdr(typesServeur, idsSelectionnes) {
   return typesServeur
     .filter((tp) => tp && (tp.actif || coches.has(Number(tp.id))))
     .sort((a, b) => String(a.nom || "").localeCompare(String(b.nom || ""), undefined, { sensitivity: "base" }));
+}
+
+export function validerUrlApiEdr(brut) {
+  const texte = String(brut ?? "").trim();
+  if (!texte) return { valide: true, valeur: "" };
+  if (texte.length > MAX_LONGUEUR_URL_API_EDR) return { valide: false, valeur: texte };
+  try {
+    const u = new URL(texte);
+    if (u.protocol !== "https:" || !u.hostname) return { valide: false, valeur: texte };
+    if (u.username || u.password || texte.includes("@")) return { valide: false, valeur: texte };
+    if (u.search || u.hash || (u.pathname && u.pathname !== "/")) return { valide: false, valeur: texte };
+    return { valide: true, valeur: texte };
+  } catch {
+    return { valide: false, valeur: texte };
+  }
 }
 
 export function validerReglagesEdr(form) {
@@ -72,6 +98,34 @@ export function validerReglagesEdr(form) {
     }
     valeurs[cle] = n;
   }
+  if (form?.mode !== undefined) {
+    const mode = MODES_EDR.includes(form.mode) ? form.mode : "csv";
+    valeurs.mode = mode;
+    if (mode === "api") {
+      const checkUrl = validerUrlApiEdr(form?.url_api);
+      if (!checkUrl.valide) {
+        erreurs.url_api = t("jetons.edr.erreur_url_api");
+      } else {
+        valeurs.url_api = checkUrl.valeur;
+      }
+      valeurs.lire_cves = Boolean(form?.lire_cves);
+      valeurs.lire_logiciels = Boolean(form?.lire_logiciels);
+      for (const cle of CHAMPS_REGLAGES_API) {
+        const { min, max } = BORNES_REGLAGES_API_EDR[cle];
+        const brut = String(form?.[cle] ?? "").trim();
+        if (!ENTIER_STRICT.test(brut)) {
+          erreurs[cle] = t("jetons.edr.erreur_bornes", { min, max });
+          continue;
+        }
+        const n = Number(brut);
+        if (!Number.isSafeInteger(n) || n < min || n > max) {
+          erreurs[cle] = t("jetons.edr.erreur_bornes", { min, max });
+          continue;
+        }
+        valeurs[cle] = n;
+      }
+    }
+  }
   return { valide: Object.keys(erreurs).length === 0, erreurs, valeurs };
 }
 
@@ -86,7 +140,11 @@ export function conservationEdrReduite(serveur, saisie) {
 export function sansReglagesEdrInchanges(enregistre, saisie) {
   return Object.fromEntries(
     Object.entries(saisie).filter(([cle, valeur]) => {
-      if (cle === "actif") return Boolean(valeur) !== Boolean(enregistre?.actif);
+      if (cle === "actif" || cle === "lire_cves" || cle === "lire_logiciels") {
+        return Boolean(valeur) !== Boolean(enregistre?.[cle]);
+      }
+      if (cle === "mode") return String(valeur) !== String(enregistre?.mode ?? "csv");
+      if (cle === "url_api") return String(valeur ?? "").trim() !== String(enregistre?.url_api ?? "").trim();
       if (cle === "types_materiel_suivis_ids") {
         const avant = normaliserIdsTypesEdr(enregistre?.types_materiel_suivis_ids);
         const apres = normaliserIdsTypesEdr(valeur);
@@ -95,6 +153,96 @@ export function sansReglagesEdrInchanges(enregistre, saisie) {
       return valeur !== Number(enregistre?.[cle]);
     }),
   );
+}
+
+export function variablesEnvManquantesEdr(etatApi) {
+  if (!etatApi) return [];
+  const manquantes = [];
+  if (!etatApi.hote_autorise_configure) {
+    manquantes.push("KIKAN_EDR_HOTE_AUTORISE");
+  }
+  if (!etatApi.secrets_configures) {
+    manquantes.push("KIKAN_EDR_CLIENT_ID", "KIKAN_EDR_CLIENT_SECRET", "KIKAN_EDR_ACCOUNT_ID");
+  }
+  return manquantes;
+}
+
+export function peutTesterOuSynchroniserApi(reglages, etatApi, { modifie = false, occupe = false } = {}) {
+  if (!reglages || !etatApi || modifie || occupe) return false;
+  if (reglages.mode !== "api" || !reglages.actif) return false;
+  if (!String(reglages.url_api || "").trim() || !etatApi.url_configuree) return false;
+  if (!etatApi.hote_autorise_configure || !etatApi.secrets_configures) return false;
+  if (etatApi.en_cours) return false;
+  return true;
+}
+
+export function messageErreurActionApiEdr(err, action = "synchroniser") {
+  const status = Number(err?.status);
+  if (status === 409) return t("jetons.edr.api_erreur_409");
+  if (status === 422) return t("jetons.edr.api_erreur_422");
+  if (status === 429) {
+    return action === "tester" ? t("jetons.edr.api_erreur_429_test") : t("jetons.edr.api_erreur_429_sync");
+  }
+  if (status === 503) return t("jetons.edr.api_erreur_503");
+  return errorText(err);
+}
+
+export function messageAlerteReductionApi(alerte) {
+  if (!alerte) return "";
+  const disparues = alerte.disparues ?? 0;
+  const actives = alerte.actives ?? 0;
+  if (alerte.code === "fichier_vide") return t("jetons.edr.api_chute_fichier_vide", { disparues, actives });
+  if (alerte.code === "chute_importante") return t("jetons.edr.api_chute_machines", { disparues, actives });
+  if (alerte.code === "cves_vides") return t("jetons.edr.api_chute_cves", { actives });
+  if (alerte.code === "logiciels_vides") return t("jetons.edr.api_chute_logiciels", { actives });
+  if (alerte.code === "cves_et_logiciels_vides") return t("jetons.edr.api_chute_cves_et_logiciels", { actives });
+  return t("jetons.edr.api_chute_generique", { disparues, actives });
+}
+
+export function libelleEtatPartieEdr(etatPartie, compte = null) {
+  if (etatPartie === "non_lue") return t("jetons.edr.api_non_lue");
+  if (compte !== null && compte !== undefined) return String(compte);
+  return t("jetons.edr.api_lue");
+}
+
+function attendreMs(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
+    }
+    const id = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(id);
+      resolve();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+// Relit /edr/api/etat jusqu'a la fin de la synchronisation (en_cours === false),
+// avec arret propre si l'utilisateur quitte la page (signal.aborted).
+export async function sonderEtatApiEdr({ lireEtat, onEtat, onTermine, onErreur, intervalleMs = 2000, signal } = {}) {
+  while (!signal?.aborted) {
+    let etat = null;
+    try {
+      etat = await lireEtat();
+    } catch (ex) {
+      if (!signal?.aborted && typeof onErreur === "function") onErreur(ex);
+      return null;
+    }
+    if (signal?.aborted) return null;
+    if (typeof onEtat === "function") onEtat(etat);
+    if (!etat?.en_cours) {
+      if (typeof onTermine === "function") onTermine(etat);
+      return etat;
+    }
+    await attendreMs(intervalleMs, signal);
+  }
+  return null;
 }
 
 // Enregistre les seuls reglages modifies. Si la conservation change (ou en cas de 409 concurrent),
