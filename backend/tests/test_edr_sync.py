@@ -2990,3 +2990,193 @@ def test_abandon_source_supprimee_pendant_lecture_ne_recree_rien_et_ne_replanifi
         session_memoire.expire_all()
         assert len(session_memoire.exec(select(EdrSource).where(EdrSource.mode == "api")).all()) == 1
         assert edr_sync.est_due(session_memoire, maintenant=futur) is True
+
+
+# --- Lot T2 : reduction memoire de la lecture API EDR (projection page par page + liberation CVE) ---
+
+
+def test_lecture_memoire_gros_champs_inutiles_non_gardes_et_cves_liberees_avant_logiciels():
+    """GIVEN des elements avec de gros champs inutiles WHEN la lecture tourne THEN resultat identique et champs non retenus."""
+    import gc
+    import tracemalloc
+
+    nb_machines = 10
+    nb_pages = 10
+    par_page = 300
+    bourrage = "Z" * 8_000  # ~8 Ko par element -> ~24 Mo pour les CVE + ~24 Mo pour les logiciels
+    courant_debut_logiciels: list[int] = []
+
+    class ClientGrosChamps:
+        def requete(self, methode, chemin, *, headers, body, partie):
+            if chemin == adaptateur.CHEMIN_TOKEN:
+                return 200, b'{"access_token":"tok-mem"}'
+            req = json.loads(body.decode("utf-8"))
+            curseur = req.get("next_cursor")
+            page = int(curseur.split("-")[1]) if curseur else 0
+
+            if chemin == adaptateur.CHEMIN_ENDPOINTS:
+                payload = {
+                    "endpoints": [
+                        {
+                            "agent": {
+                                "machine_id": f"ZZ-TEST-MEM-{i:02d}",
+                                "host_name": f"ZZ-TEST-PC-MEM-{i:02d}",
+                                "serial_number": f"SN-MEM-{i:02d}",
+                                "os_info": {"os_release_name": "Linux"},
+                            },
+                            "machine": {"last_day_seen": "2026-12-30T10:00:00Z"},
+                            "champ_inutile": f"m-{i}-{bourrage}",
+                        }
+                        for i in range(nb_machines)
+                    ],
+                    "next_cursor": None,
+                }
+                return 200, json.dumps(payload).encode("utf-8")
+
+            if chemin == adaptateur.CHEMIN_CVES:
+                base = page * par_page
+                suivant = f"c-{page + 1}" if page + 1 < nb_pages else None
+                payload = {
+                    "results": [
+                        {
+                            "machine_id": f"ZZ-TEST-MEM-{(base + j) % nb_machines:02d}",
+                            "cve_id": f"CVE-2026-{1000 + (base + j) // nb_machines:05d}",
+                            "description_inutile": f"cve-{base + j}-{bourrage}",
+                        }
+                        for j in range(par_page)
+                    ],
+                    "next_cursor": suivant,
+                }
+                return 200, json.dumps(payload).encode("utf-8")
+
+            if chemin == adaptateur.CHEMIN_LOGICIELS:
+                if page == 0:
+                    gc.collect()
+                    courant_debut_logiciels.append(tracemalloc.get_traced_memory()[0])
+                base = page * par_page
+                suivant = f"l-{page + 1}" if page + 1 < nb_pages else None
+                payload = {
+                    "assets": [
+                        {
+                            "machine_id": f"ZZ-TEST-MEM-{(base + j) % nb_machines:02d}",
+                            "normalized_product": f"Outil-{(base + j) // nb_machines:04d}",
+                            "normalized_installed_version": "2.0",
+                            "normalized_vendor": "EditeurTest",
+                            "description_inutile": f"log-{base + j}-{bourrage}",
+                        }
+                        for j in range(par_page)
+                    ],
+                    "next_cursor": suivant,
+                }
+                return 200, json.dumps(payload).encode("utf-8")
+
+            raise AssertionError(f"Chemin inattendu: {chemin}")
+
+    gc.collect()
+    tracemalloc.start()
+    try:
+        collecte = adaptateur.ConnecteurOAuthCurseur().collecter(
+            ClientGrosChamps(),
+            client_id="cid",
+            client_secret="csec",
+            account_id="acc",
+            lire_cves=True,
+            lire_logiciels=True,
+        )
+        _, pic_octets = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert len(collecte.machines) == nb_machines
+    assert collecte.cves_total == nb_pages * par_page
+    assert collecte.logiciels_total == nb_pages * par_page
+    assert collecte.etat_cves == "lue"
+    assert collecte.etat_logiciels == "lue"
+    for m in collecte.machines:
+        assert len(m.cves) == (nb_pages * par_page) // nb_machines
+        assert len(m.logiciels) == (nb_pages * par_page) // nb_machines
+        assert m.os_nom == "Linux"
+
+    # 3000 CVE * 8 Ko = ~24 Mo brut, + 3000 logiciels * 8 Ko = ~24 Mo brut (~48 Mo cumules).
+    # En ne gardant que les champs utiles page par page et en liberant les CVE brutes avant les logiciels,
+    # le pic et la memoire au debut des logiciels restent tres loin de 24 Mo.
+    assert len(courant_debut_logiciels) == 1
+    assert courant_debut_logiciels[0] < 6 * 1024 * 1024
+    assert pic_octets < 15 * 1024 * 1024
+
+
+def test_lecture_memoire_reponse_invalide_derniere_page_n_ecrit_rien(session_memoire, env_edr, monkeypatch):
+    """GIVEN une reponse invalide en derniere page WHEN la lecture tourne THEN rien n'est ecrit en base."""
+    phase = {"etat": "initial"}
+
+    class _ClientDernierePageInvalide:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def requete(self, methode, chemin, *, headers=None, body=None, partie="api"):
+            if chemin == adaptateur.CHEMIN_TOKEN:
+                return 200, json.dumps({"access_token": SECRET_ACCESS_TOKEN}).encode("utf-8")
+            req = json.loads((body or b"{}").decode("utf-8"))
+            curseur = req.get("next_cursor")
+            if chemin == adaptateur.CHEMIN_ENDPOINTS:
+                return 200, json.dumps({
+                    "endpoints": [{
+                        "agent": {"machine_id": "ZZ-TEST-T2M-1", "host_name": "ZZ-TEST-PC-T2M-1"},
+                        "machine": {"last_day_seen": "2026-12-30T10:00:00Z"},
+                    }],
+                    "next_cursor": None,
+                }).encode("utf-8")
+            if chemin == adaptateur.CHEMIN_CVES:
+                cve_id = "CVE-2026-11111" if phase["etat"] == "initial" else "CVE-2026-22222"
+                return 200, json.dumps({
+                    "results": [{"machine_id": "ZZ-TEST-T2M-1", "cve_id": cve_id}],
+                    "next_cursor": None,
+                }).encode("utf-8")
+            if chemin == adaptateur.CHEMIN_LOGICIELS:
+                if phase["etat"] == "initial":
+                    return 200, json.dumps({
+                        "assets": [{
+                            "machine_id": "ZZ-TEST-T2M-1",
+                            "normalized_product": "OutilInitial",
+                            "normalized_installed_version": "1.0",
+                            "normalized_vendor": "EditeurInitial",
+                        }],
+                        "next_cursor": None,
+                    }).encode("utf-8")
+                if curseur is None:
+                    return 200, json.dumps({
+                        "assets": [{
+                            "machine_id": "ZZ-TEST-T2M-1",
+                            "normalized_product": "OutilNouveau",
+                            "normalized_installed_version": "2.0",
+                            "normalized_vendor": "EditeurNouveau",
+                        }],
+                        "next_cursor": "page-finale",
+                    }).encode("utf-8")
+                # Derniere page invalide (element non-dict dans assets)
+                return 200, json.dumps({"assets": ["element-invalide"], "next_cursor": None}).encode("utf-8")
+            raise AssertionError(f"Chemin inattendu: {chemin}")
+
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "api.exemple.test:443")
+    monkeypatch.setattr(edr_socle.netguard, "probleme_hote", lambda h, reseau_prive=None: None)
+    _configurer_mode_api(
+        session_memoire,
+        "https://api.exemple.test",
+        lire_cves=True,
+        lire_logiciels=True,
+    )
+    monkeypatch.setattr(edr_sync, "ClientHttpEdr", _ClientDernierePageInvalide)
+
+    res_init = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test")
+    assert res_init["statut"] == "ok"
+
+    # Seconde lecture : CVE nouvelles valides, page 1 logiciels valide, derniere page logiciels invalide
+    phase["etat"] = "echec_derniere_page"
+    res_echec = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test")
+    assert res_echec["statut"] == "erreur"
+
+    session_memoire.expire_all()
+    cves = [c.cve_id for c in session_memoire.exec(select(EdrMachineCve)).all()]
+    logiciels = [l.produit for l in session_memoire.exec(select(EdrMachineLogiciel)).all()]
+    assert cves == ["CVE-2026-11111"]
+    assert logiciels == ["OutilInitial"]
