@@ -401,6 +401,11 @@ class ConnecteurOAuthCurseur:
                 os_info.get("os_release_name") or os_info.get("os_platform") or os_info.get("os_type"),
                 200,
             ) or None
+            os_type = _texte_borne(os_info.get("os_type"), 64) or None
+            os_version = _texte_borne(
+                os_info.get("os_version") or os_info.get("os_release_version"),
+                120,
+            ) or None
             serie_norm = edr_moteur.normaliser_numero_serie(
                 agent.get("serial_number") if isinstance(agent.get("serial_number"), str) else None
             )
@@ -417,6 +422,8 @@ class ConnecteurOAuthCurseur:
                     "numero_serie": serie,
                     "uuid_materiel": None,
                     "os_nom": os_nom,
+                    "os_type": os_type,
+                    "os_version": os_version,
                     "derniere_vue_le": vue_le,
                     "cves": [],
                     "cves_vues": set(),
@@ -430,6 +437,8 @@ class ConnecteurOAuthCurseur:
                     )
                 existant["numero_serie"] = _fusionner_champ_api(existant["numero_serie"], serie)
                 existant["os_nom"] = _fusionner_champ_api(existant["os_nom"], os_nom)
+                existant["os_type"] = _fusionner_champ_api(existant["os_type"], os_type)
+                existant["os_version"] = _fusionner_champ_api(existant["os_version"], os_version)
                 # Une machine peut communiquer entre deux pages : on conserve la date la plus recente.
                 if vue_le is not None and (
                     existant["derniere_vue_le"] is None or vue_le > existant["derniere_vue_le"]
@@ -531,6 +540,8 @@ class ConnecteurOAuthCurseur:
                 numero_serie=m["numero_serie"],
                 uuid_materiel=m["uuid_materiel"],
                 os_nom=m["os_nom"],
+                os_type=m["os_type"],
+                os_version=m["os_version"],
                 derniere_vue_le=m["derniere_vue_le"],
                 cves=tuple(m["cves"]),
                 logiciels=tuple(m["logiciels"]),

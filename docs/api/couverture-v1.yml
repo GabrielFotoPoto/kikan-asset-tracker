@@ -996,6 +996,14 @@ routes:
     note: "Apres apercu (empreinte), droits edr_ecriture et edr_lecture ; audit scelle."
   "DELETE /edr/sources/{source_id}":
     exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source EDR avec toutes ses machines, CVE et logiciels : ecran seulement (cadrage)."}
+  "GET /edr/changements":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Calcul en lecture seule des propositions de changements EDR (PR 1/10) pour validation humaine par l'informatique ; ouverture /v1 en lecture seule prevue en PR 8, acceptation exclue de /v1."
+  "GET /edr/materiel/{asset_id}/vu-par-edr":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Encart en lecture seule 'Vu par l'EDR' sur une fiche de materiel, reserve au role informatique (PR 1/10) ; ouverture /v1 en lecture seule prevue en PR 8."
   "GET /tickets/{ticket_id}/correctif/propositions-edr":
     exclusion:
       categorie: signature-humaine
