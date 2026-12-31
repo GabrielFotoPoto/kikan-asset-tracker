@@ -183,6 +183,9 @@ export function valeurRecap(operation, champ, valeur) {
   if (operation === "echeances.reporter" && champ === "echeance" && valeur === "Plus de suivi de renouvellement") {
     return t("exploitation.confirmations.echeance_retiree");
   }
+  if (operation === "ticket_edition.modifier" && champ === "materiel_precedent" && valeur === "materiel hors perimetre") {
+    return t("exploitation.confirmations.materiel_hors_perimetre");
+  }
   return valeur;
 }
 

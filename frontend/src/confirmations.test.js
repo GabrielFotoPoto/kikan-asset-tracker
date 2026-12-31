@@ -248,6 +248,10 @@ describe("recu", () => {
     assert.equal(libelleBouton("ticket_edition.modifier"), "Valider et modifier le ticket");
     assert.equal(texteRecu("ticket_edition.modifier", "modifie", "42"), "Ticket modifié : référence Kikan 42.");
     assert.deepEqual(lienReference("ticket_edition.modifier", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
+    assert.equal(valeurRecap("ticket_edition.modifier", "materiel_precedent", "materiel hors perimetre"), "matériel hors périmètre");
+    definirLangue("en");
+    assert.equal(valeurRecap("ticket_edition.modifier", "materiel_precedent", "materiel hors perimetre"), "asset out of scope");
+    definirLangue("fr");
   });
   it("actions d'exploitation (lot 1h) : boutons, recus, lien vers le parametrage et motif d'echec", () => {
     assert.equal(libelleBouton("emails_test.envoyer"), "Valider et m'envoyer un e-mail de test");

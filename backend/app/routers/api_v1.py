@@ -2643,6 +2643,10 @@ class TicketEditionOut(BaseModel):
 
 
 def _resolve_edition_asset(session: Session, auth: ApiAuth, data: TicketEditionIn) -> Asset | None:
+    if (data.asset_id_externe is not None and not data.asset_id_externe.strip()) or (
+        data.asset_identifiant is not None and not data.asset_identifiant.strip()
+    ):
+        raise HTTPException(422, "Identifiant de matériel vide (utilisez null pour détacher)")
     if data.asset_id_externe and data.asset_identifiant:
         raise HTTPException(422, "Indiquez un seul identifiant de matériel")
     if data.asset_id_externe:
@@ -2714,6 +2718,11 @@ def patch_ticket_v1(
     suivi_avant = bool(cor_avant and cor_avant.actif)
     ech_avant = cor_avant.echeance_le.isoformat() if (suivi_avant and cor_avant.echeance_le) else None
     ancien_asset = session.get(Asset, ticket.asset_id) if asset_changed and ticket.asset_id is not None else None
+    hors_aff_upd = False
+    if asset_changed and asset_upd is not None and ticket.user_id is not None:
+        from ..detentions import detenteur_actuel_actif
+        det = detenteur_actuel_actif(session, asset_upd.id)
+        hors_aff_upd = bool(det is not None and det != ticket.user_id and data.materiel_hors_affectation)
     contenu: dict = {"reference": ticket.reference}
     champs_modifies: list[str] = []
     if nature_changed:
@@ -2726,10 +2735,15 @@ def patch_ticket_v1(
         contenu["criticite"] = data.criticite
     if asset_changed:
         champs_modifies.append("materiel")
-        contenu["materiel_precedent"] = ancien_asset.identifiant_interne if ancien_asset else "aucun"
+        if ancien_asset is None:
+            contenu["materiel_precedent"] = "aucun"
+        elif not auth.scope.allows(ancien_asset.entite_id):
+            contenu["materiel_precedent"] = "materiel hors perimetre"
+        else:
+            contenu["materiel_precedent"] = ancien_asset.identifiant_interne
         contenu["asset_id"] = asset_upd.id if asset_upd else None
         contenu["materiel"] = asset_upd.identifiant_interne if asset_upd else "aucun"
-        if data.materiel_hors_affectation:
+        if hors_aff_upd:
             contenu["materiel_hors_affectation"] = True
     contenu["champs_modifies"] = champs_modifies
 

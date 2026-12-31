@@ -1249,6 +1249,11 @@ def _ecrire_ticket_edition(session: Session, contenu: dict, portee, account: Acc
         if nat is not None and nat.signale_securite:
             raise arrivees.RefusDeRole(403, "Nature sécurité réservée à l'interface informatique")
     etat = etat_ticket_edition(ticket, session.get(TicketCorrectif, ticket.id))
+    hors_aff_upd = False
+    if asset_fourni and asset_id is not None and ticket.user_id is not None and bool(contenu.get("materiel_hors_affectation")):
+        from .detentions import detenteur_actuel_actif
+        det = detenteur_actuel_actif(session, asset_id)
+        hors_aff_upd = bool(det is not None and det != ticket.user_id)
     audit_out: dict[str, str] = {}
     tickets_svc.modifier_ticket(
         session, account, ticket.id,
@@ -1263,7 +1268,7 @@ def _ecrire_ticket_edition(session: Session, contenu: dict, portee, account: Acc
     traces = []
     if audit_out.get("ticket_correctif_importance"):
         traces.append(("ticket_correctif_importance", ticket.reference, audit_out["ticket_correctif_importance"]))
-    if asset_fourni and bool(contenu.get("materiel_hors_affectation")) and ticket.asset_id is not None and ticket.user_id is not None:
+    if hors_aff_upd and ticket.asset_id is not None and ticket.user_id is not None:
         traces.append(("ticket_materiel_hors_affectation", ticket.reference,
                        f"asset_id={ticket.asset_id} user_id={ticket.user_id}"))
     return {"resultat": resultats.MODIFIE, "id": ticket.id, "reference": ticket.reference, "etat": etat,

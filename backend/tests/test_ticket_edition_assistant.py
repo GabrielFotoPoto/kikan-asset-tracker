@@ -395,3 +395,46 @@ def test_assistant_carte_et_empreinte_suivi_correctif_et_echeance(base, monkeypa
     s.refresh(t)
     assert t.criticite == "faible"
     assert ech_initiale != ech_faible
+
+
+def test_assistant_materiel_precedent_hors_portee_chaine_vide_et_hors_affectation(base, monkeypatch):
+    s = base["session"]
+    t = base["t_ouvert"]
+    a1, a2, a_hors = base["a1"], base["a2"], base["a_hors"]
+    monkeypatch.setattr(confirmations, "sceller", lambda _s, traces, **_kw: None)
+
+    # 5a. Ticket de e1 attache a a_hors (entite e2) : l'assistant limite a e1 ne doit pas voir l'identifiant DEMO-PC-9
+    t.asset_id = a_hors.id
+    s.add(t)
+    s.commit()
+    auth_e1, _, _, _ = _assistant(s, {"tickets_edition"}, entite_ids=[base["e1"].id])
+    sim_hors = api_v1.patch_ticket_v1(None, t.reference, api_v1.TicketEditionIn(asset_identifiant=a2.identifiant_interne),
+                                      BackgroundTasks(), dry_run=True, auth=auth_e1, session=s)
+    recap_hors = {l["champ"]: l["valeur"] for l in sim_hors["confirmation"]["recapitulatif"]}
+    assert recap_hors["materiel_precedent"] == "materiel hors perimetre"
+    assert "DEMO-PC-9" not in str(sim_hors)
+
+    # Remettre a1 sur t pour la suite
+    t.asset_id = a1.id
+    s.add(t)
+    s.commit()
+
+    # 5b. Chaine vide sur asset_identifiant ou asset_id_externe -> 422 (seul null detache)
+    auth, acc, _, deleg = _assistant(s, {"tickets_edition"})
+    for payload in ({"asset_identifiant": ""}, {"asset_identifiant": "   "}, {"asset_id_externe": ""}):
+        corps_vide = api_v1.TicketEditionIn.model_validate(payload)
+        assert _refus(api_v1.patch_ticket_v1, None, t.reference, corps_vide,
+                      BackgroundTasks(), dry_run=True, auth=auth, session=s)[0] == 422
+
+    # 5c. materiel_hors_affectation=True alors que a2 est en stock (non affecte a un autre salarie) :
+    # ne doit figurer ni dans la carte ni dans les traces d'audit
+    scellees = []
+    monkeypatch.setattr(confirmations, "sceller", lambda _s, traces, **_kw: scellees.extend(traces))
+    corps_stock = api_v1.TicketEditionIn(asset_identifiant=a2.identifiant_interne, materiel_hors_affectation=True)
+    sim_stock = api_v1.patch_ticket_v1(None, t.reference, corps_stock,
+                                       BackgroundTasks(), dry_run=True, auth=auth, session=s)
+    recap_stock = {l["champ"]: l["valeur"] for l in sim_stock["confirmation"]["recapitulatif"]}
+    assert recap_stock.get("materiel_hors_affectation") is None
+    clic_stock = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim_stock["confirmation"]["empreinte"], ip=None)
+    confirmations.valider(s, sim_stock["confirmation"]["id"], clic_stock)
+    assert not any(a["action"] == "ticket_materiel_hors_affectation" for a in scellees)
