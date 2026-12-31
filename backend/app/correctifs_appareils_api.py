@@ -285,25 +285,43 @@ def _contexte_ligne(session: Session, ticket: Ticket, contenu: dict, account: Ac
     return lignes
 
 
+_ETATS_LISIBLES = {"a_faire": "à faire", "corrige": "corrigé", "en_echec": "en échec", "regression": "régression"}
+
+
+def _apercu_echecs(echoues_visibles: list, etats_apres: dict) -> list[dict]:
+    lignes = []
+    for rang, (ligne, actif) in enumerate(echoues_visibles[:APERCU_MAX]):
+        nom = _materiel(actif) if actif is not None else ligne.libelle
+        avant = _ETATS_LISIBLES.get(ligne.etat, ligne.etat)
+        apres = _ETATS_LISIBLES.get(etats_apres[ligne.id], etats_apres[ligne.id])
+        lignes.append({"champ": f"echecs.{rang}", "libelle": f"Appareil en échec {rang + 1}",
+                       "valeur": f"{nom} ({avant} -> {apres})"})
+    if len(echoues_visibles) > APERCU_MAX:
+        lignes.append({"champ": "echecs.suite", "libelle": "Autres appareils en échec",
+                       "valeur": f"+ {len(echoues_visibles) - APERCU_MAX} autres"})
+    return lignes
+
+
 def _contexte_deploiement(session: Session, ticket: Ticket, contenu: dict, portee: Scope, visibles: list) -> dict:
     lignes = [ligne for ligne, _ in visibles]
     rates = set(contenu.get("echecs") or []) | appareils._echecs_colles(visibles, contenu.get("echecs_identifiants") or "")
     corriges = [l for l in lignes if l.etat == "a_faire" and l.antecedent is None and l.id not in rates]
-    echoues = [l for l in lignes if l.id in rates and l.etat in ("a_faire", "corrige", "en_echec")]
+    echoues_visibles = [(l, a) for l, a in visibles if l.id in rates and l.etat in ("a_faire", "corrige", "en_echec")]
+    echoues = [l for l, _ in echoues_visibles]
     etats_apres = {l.id: ("corrige" if l.id not in rates else "regression" if l.antecedent == "regression" else "en_echec")
                    for l in corriges + echoues}
-    en_echec_apres = sum((etats_apres.get(l.id, l.etat) == "en_echec") for l in lignes)
     laisses = appareils._laisses_de_cote(lignes, rates)
     total_laisses = sum(laisses.values())
     avant = _restants(visibles)
     apres = sum((etats_apres.get(l.id, l.etat) not in traitement.SOLDES) for l in lignes)
     return {
         "corriges": str(len(corriges)),
-        "en_echec": str(en_echec_apres),
+        "en_echec": str(len(echoues)),
         "laisses": (f"{total_laisses} (pris en charge : {laisses['pris_en_charge']}, relancés : {laisses['relance']}, "
                     f"régression : {laisses['regression']}, déjà échoué : {laisses['deja_echoue']})"
                     if total_laisses else "0"),
         "restants": f"{avant} -> {apres}",
+        "apercu": _apercu_echecs(echoues_visibles, etats_apres),
     }
 
 

@@ -297,3 +297,67 @@ def test_deploiement_general_refus_droits_et_tickets_interdits(base):
                   None, payload, reference=base["t_hors"].reference, dry_run=True, auth=auth_e1, session=s)[0] == 404
 
     assert len(s.exec(select(Confirmation)).all()) == nb_avant
+
+
+def test_carte_deploiement_apercu_echecs_et_compteur_strict(base):
+    s = base["session"]
+    l0, l1, l2 = base["lignes"][0], base["lignes"][1], base["lignes"][2]
+    # l0 : deja en echec (ancien), non coche -> ne doit pas etre compte
+    l0.etat = "en_echec"
+    # l1 : deja corrige, coche en echec -> doit apparaitre dans l'apercu avec "corrig\u00e9 -> en \u00e9chec"
+    l1.etat = "corrige"
+    # l2 : a_faire avec antecedent regression, coche en echec -> compte et montre "r\u00e9gression"
+    l2.etat = "a_faire"
+    l2.antecedent = "regression"
+    s.add_all([l0, l1, l2])
+    s.commit()
+
+    auth, _ = _assistant(s, {"correctifs_deploiement_ecriture", "correctifs_lecture"}, responsable=base["it"])
+    payload = Deploiement(echecs=[l1.id, l2.id], date_deploiement=date.today(), outil="WSUS", corriges_attendus=0)
+    rep = api_v1_correctifs_appareils.post_deploiement_v1(
+        None, payload, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
+    )
+    assert rep.status_code == 202
+    import json
+    conf_id = json.loads(rep.body)["confirmation"]["id"]
+    carte = confirmations.vue_carte(s, conf_id, base["it"])
+    recap = {ligne["champ"]: ligne["valeur"] for ligne in carte["recapitulatif"]}
+
+    assert recap["en_echec"] == "2"
+    assert "echecs.0" in recap and "echecs.1" in recap
+    assert "DEMO-PC-2" in recap["echecs.0"]
+    assert "corrig\u00e9 -> en \u00e9chec" in recap["echecs.0"]
+    assert "DEMO-PC-3" in recap["echecs.1"]
+    assert "r\u00e9gression" in recap["echecs.1"]
+    assert "DEMO-PC-1" not in recap.get("echecs.0", "") + recap.get("echecs.1", "")
+
+    # Ancien echec seul non coche -> en_echec = "0"
+    payload_sans_echec = Deploiement(echecs=[], date_deploiement=date.today(), outil="WSUS", corriges_attendus=0)
+    rep_zero = api_v1_correctifs_appareils.post_deploiement_v1(
+        None, payload_sans_echec, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
+    )
+    carte_zero = confirmations.vue_carte(s, json.loads(rep_zero.body)["confirmation"]["id"], base["it"])
+    recap_zero = {ligne["champ"]: ligne["valeur"] for ligne in carte_zero["recapitulatif"]}
+    assert recap_zero["en_echec"] == "0"
+    assert "echecs.0" not in recap_zero
+
+    # Plafond APERCU_MAX (25) avec "+ n autres"
+    t_grand = svc.creer_ticket(s, base["it"], nature_code="correctif_securite", titre="ZZ-TEST-6 Grand",
+                               criticite="haute", entite_id_override=base["e1"].id, canal="it")
+    s.commit()
+    for i in range(27):
+        appareils.ajouter(s, base["it"], t_grand.id, scope=GLOBAL, libelle=f"POSTE-{i:02d}", pilote=False)
+    s.commit()
+    lignes_grand = s.exec(select(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == t_grand.id)).all()
+    payload_grand = Deploiement(echecs=[l.id for l in lignes_grand], date_deploiement=date.today(),
+                                outil="WSUS", corriges_attendus=0)
+    rep_grand = api_v1_correctifs_appareils.post_deploiement_v1(
+        None, payload_grand, reference=t_grand.reference, dry_run=True, auth=auth, session=s,
+    )
+    carte_grand = confirmations.vue_carte(s, json.loads(rep_grand.body)["confirmation"]["id"], base["it"])
+    recap_grand = {ligne["champ"]: ligne["valeur"] for ligne in carte_grand["recapitulatif"]}
+    assert recap_grand["en_echec"] == "27"
+    assert "echecs.24" in recap_grand
+    assert "echecs.25" not in recap_grand
+    assert recap_grand["echecs.suite"] == "+ 2 autres"
+
