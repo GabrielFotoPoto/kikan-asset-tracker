@@ -678,7 +678,7 @@ def test_point3_reponse_vide_ou_chute_passe_a_confirmer_puis_confirmee(tmp_path,
             monkeypatch,
             acteur="admin-test",
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "fichier_vide", "disparues": 2},
+            alerte_confirmee={"code": "fichier_vide", "disparues": 2, "actives": 2},
             ssl_context=ctx_cli,
         )
         assert res_ok["statut"] == "ok"
@@ -1809,7 +1809,7 @@ def test_h1_p1_cves_ou_logiciels_a_zero_passe_a_confirmer_avec_code_distinct(
             session_memoire,
             monkeypatch,
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "cves_vides", "disparues": 6},
+            alerte_confirmee={"code": "cves_vides", "disparues": 6, "actives": 6},
             ssl_context=ctx_cli,
         )
         assert res_conf["statut"] == "ok"
@@ -2057,14 +2057,15 @@ def test_lot_a_p1_confirmation_sans_alerte_jointe_422(session_memoire, env_edr, 
         )
     assert exc.value.status_code == 422
 
-    # Cas valide : alerte jointe avec code et disparues >= 0
+    # Cas valide : alerte jointe avec code, disparues >= 0 et actives >= 0
     valide = edr_sync.SynchroniserEdrIn(
         confirmer_disparitions=True,
-        alerte_confirmee={"code": "cves_vides", "disparues": 6},
+        alerte_confirmee={"code": "cves_vides", "disparues": 6, "actives": 6},
     )
     assert valide.alerte_confirmee is not None
     assert valide.alerte_confirmee.code == "cves_vides"
     assert valide.alerte_confirmee.disparues == 6
+    assert valide.alerte_confirmee.actives == 6
 
 
 def test_lot_a_p1_confirmation_cves_vides_refuse_zero_machine(tmp_path, session_memoire, env_edr, monkeypatch):
@@ -2088,7 +2089,7 @@ def test_lot_a_p1_confirmation_cves_vides_refuse_zero_machine(tmp_path, session_
             session_memoire,
             monkeypatch,
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "cves_vides", "disparues": 6},
+            alerte_confirmee={"code": "cves_vides", "disparues": 6, "actives": 6},
             ssl_context=ctx_cli,
         )
         assert res["statut"] == "a_confirmer"
@@ -2132,7 +2133,7 @@ def test_lot_a_p1_meme_code_disparues_superieur_refuse_inferieur_ou_egal_accepte
             session_memoire,
             monkeypatch,
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "chute_importante", "disparues": 3},
+            alerte_confirmee={"code": "chute_importante", "disparues": 3, "actives": 6},
             ssl_context=ctx_cli,
         )
         assert res_refus["statut"] == "a_confirmer"
@@ -2145,7 +2146,7 @@ def test_lot_a_p1_meme_code_disparues_superieur_refuse_inferieur_ou_egal_accepte
             session_memoire,
             monkeypatch,
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "chute_importante", "disparues": 4},
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6},
             ssl_context=ctx_cli,
         )
         assert res_inf["statut"] == "ok"
@@ -2159,7 +2160,7 @@ def test_lot_a_p1_meme_code_disparues_superieur_refuse_inferieur_ou_egal_accepte
             session_memoire,
             monkeypatch,
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "chute_importante", "disparues": 4},
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6},
             ssl_context=ctx_cli,
         )
         assert res_egal["statut"] == "ok"
@@ -2245,7 +2246,7 @@ def test_lot_a_p1_chute_importante_sans_parties_vides_refuse_chute_avec_cves_vid
     with pytest.raises(ValidationError):
         edr_sync.SynchroniserEdrIn(
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "chute_importante", "disparues": 4, "parties_vides": ["autre"]},
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": ["autre"]},
         )
 
     with _FauxServeurEdr(handler, ctx_srv) as srv:
@@ -2259,7 +2260,7 @@ def test_lot_a_p1_chute_importante_sans_parties_vides_refuse_chute_avec_cves_vid
             session_memoire,
             monkeypatch,
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "chute_importante", "disparues": 4},
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6},
             ssl_context=ctx_cli,
         )
         assert res_refus["statut"] == "a_confirmer"
@@ -2278,7 +2279,7 @@ def test_lot_a_p1_chute_importante_sans_parties_vides_refuse_chute_avec_cves_vid
             session_memoire,
             monkeypatch,
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "chute_importante", "disparues": 4, "parties_vides": ["cves"]},
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": ["cves"]},
             ssl_context=ctx_cli,
         )
         assert res_refus_2["statut"] == "a_confirmer"
@@ -2296,7 +2297,7 @@ def test_lot_a_p1_chute_importante_sans_parties_vides_refuse_chute_avec_cves_vid
             session_memoire,
             monkeypatch,
             confirmer_disparitions=True,
-            alerte_confirmee={"code": "chute_importante", "disparues": 4, "parties_vides": ["cves"]},
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": ["cves"]},
             ssl_context=ctx_cli,
         )
         assert res_ok["statut"] == "ok"
@@ -2307,3 +2308,105 @@ def test_lot_a_p1_chute_importante_sans_parties_vides_refuse_chute_avec_cves_vid
             .where(EdrMachine.disparue_le.is_(None))
         ).all()
         assert len(cves_actives_apres) == 0
+
+
+def test_lot_a_p3_lancer_synchro_refuse_409_si_alerte_differente_ou_absente(
+    session_memoire, env_edr, monkeypatch
+):
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+
+    # actives obligatoire (>= 0) dans AlerteConfirmationEdrIn
+    with pytest.raises(ValidationError):
+        edr_sync.SynchroniserEdrIn(
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4},
+        )
+    with pytest.raises(ValidationError):
+        edr_sync.SynchroniserEdrIn(
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": -1},
+        )
+
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "edr.exemple.test:443")
+    _configurer_mode_api(session_memoire, "https://edr.exemple.test", lire_cves=True, lire_logiciels=True)
+
+    appels_tache = []
+    monkeypatch.setattr(edr_sync, "demarrer_tache_verrouillee", lambda fn: (appels_tache.append(fn), "pris")[1])
+
+    # 1. Aucune alerte enregistree -> 409 avant tout appel EDR
+    with pytest.raises(HTTPException) as exc_abs:
+        edr_sync.lancer_synchro_arriere_plan(
+            session_memoire,
+            acteur="admin-test",
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": []},
+        )
+    assert exc_abs.value.status_code == 409
+    assert exc_abs.value.detail == edr_sync.ALERTE_CHANGEE_MSG
+    assert appels_tache == []
+
+    # 2. Alerte enregistree (4 sur 6) ; confirmation 999999 sur 6 -> 409, aucun appel EDR
+    edr_sync._ecrire_etat_brut(
+        session_memoire,
+        {
+            "dernier_statut": "a_confirmer",
+            "alerte_reduction": {"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": []},
+        },
+    )
+    session_memoire.commit()
+
+    with pytest.raises(HTTPException) as exc_gonfle:
+        edr_sync.lancer_synchro_arriere_plan(
+            session_memoire,
+            acteur="admin-test",
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 999999, "actives": 6, "parties_vides": []},
+        )
+    assert exc_gonfle.value.status_code == 409
+    assert exc_gonfle.value.detail == edr_sync.ALERTE_CHANGEE_MSG
+    assert appels_tache == []
+
+    # 3. Alerte remplacee par une autre lecture (5 sur 6) ; confirmation ancienne (4 sur 6) -> 409
+    edr_sync._ecrire_etat_brut(
+        session_memoire,
+        {
+            "dernier_statut": "a_confirmer",
+            "alerte_reduction": {"code": "chute_importante", "disparues": 5, "actives": 6, "parties_vides": []},
+        },
+    )
+    session_memoire.commit()
+
+    with pytest.raises(HTTPException) as exc_remp:
+        edr_sync.lancer_synchro_arriere_plan(
+            session_memoire,
+            acteur="admin-test",
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": []},
+        )
+    assert exc_remp.value.status_code == 409
+    assert exc_remp.value.detail == edr_sync.ALERTE_CHANGEE_MSG
+    assert appels_tache == []
+
+    # 4. Alerte confirmee identique a l'alerte enregistree -> lance la tache (202)
+    res_ok = edr_sync.lancer_synchro_arriere_plan(
+        session_memoire,
+        acteur="admin-test",
+        confirmer_disparitions=True,
+        alerte_confirmee={"code": "chute_importante", "disparues": 5, "actives": 6, "parties_vides": []},
+    )
+    assert res_ok == {"lance": True, "en_cours": True, "statut": "lancee"}
+    assert len(appels_tache) == 1
+
+
+def test_lot_a_p3_alerte_couverte_exige_actives_egal():
+    alerte = {"code": "chute_importante", "disparues": 3, "actives": 6, "parties_vides": ["cves"]}
+    assert edr_import._alerte_couverte_par_confirmation(
+        alerte, {"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": ["cves", "logiciels"]}
+    ) is True
+    assert edr_import._alerte_couverte_par_confirmation(
+        alerte, {"code": "chute_importante", "disparues": 4, "actives": 7, "parties_vides": ["cves"]}
+    ) is False
+    assert edr_import._alerte_couverte_par_confirmation(
+        alerte, {"code": "chute_importante", "disparues": 4, "parties_vides": ["cves"]}
+    ) is False

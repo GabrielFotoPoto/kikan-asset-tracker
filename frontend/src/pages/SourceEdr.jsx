@@ -40,6 +40,7 @@ import {
   avecVerrouSynchrone,
   champsImportEdr,
   corpsSynchroApiEdr,
+  estErreurAlerteChangeeApiEdr,
   derniereLectureSources,
   doitDemarrerSondageApi,
   enregistrerReglagesEdr,
@@ -480,7 +481,14 @@ export default function SourceEdr({ setErr, setMsg }) {
         demarrerSondageEtatApi({ avecMessageFin: true, dernierEssaiAvant });
       } catch (ex) {
         setErrApi(messageErreurActionApiEdr(ex, "synchroniser"));
-        if (doitDemarrerSondageApi({ erreur: ex })) {
+        if (estErreurAlerteChangeeApiEdr(ex)) {
+          try {
+            const maj = await api.get("/edr/api/etat");
+            setEtatApi(maj);
+          } catch {
+            // L'erreur 409 reste affichee meme si le rechargement de l'etat echoue.
+          }
+        } else if (doitDemarrerSondageApi({ erreur: ex })) {
           setEtatApi((prev) => (prev ? { ...prev, en_cours: true } : prev));
           demarrerSondageEtatApi({ avecMessageFin: false });
         }

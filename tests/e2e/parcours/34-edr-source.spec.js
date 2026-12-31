@@ -732,9 +732,27 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     });
   });
   let dernierCorpsSync = null;
+  let simuler409AlerteChangee = false;
   await page.route("**/api/edr/api/synchroniser", (route) => {
     appelsSync += 1;
     dernierCorpsSync = route.request().postDataJSON();
+    if (simuler409AlerteChangee) {
+      simuler409AlerteChangee = false;
+      etatCourant = {
+        ...etatCourant,
+        en_cours: false,
+        dernier_statut: "a_confirmer",
+        alerte_reduction: { code: "chute_importante", disparues: 5, actives: 6, parties_vides: ["cves"] },
+      };
+      return route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          detail: "L'alerte a changé. Relisez-la avant de confirmer.",
+          code: "edr_api_alerte_changee",
+        }),
+      });
+    }
     etatCourant = { ...etatCourant, en_cours: true };
     return route.fulfill({
       status: 202,
@@ -825,10 +843,10 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     await expect.poll(() => appelsSync).toBe(syncAvant + 1);
     expect(dernierCorpsSync).toEqual({
       confirmer_disparitions: true,
-      alerte_confirmee: { code: "cves_et_logiciels_vides", disparues: 61 },
+      alerte_confirmee: { code: "cves_et_logiciels_vides", disparues: 61, actives: 61 },
     });
 
-    // Lot A point 1b : chute_importante avec parties_vides=["cves"] -> message nomme les CVE et confirmation renvoie parties_vides
+    // Lot A point 1b : chute_importante avec parties_vides=["cves"] -> message nomme les CVE et confirmation renvoie actives + parties_vides
     const syncAvantChute = appelsSync;
     etatCourant = {
       ...etatCourant,
@@ -846,8 +864,24 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     await expect.poll(() => appelsSync).toBe(syncAvantChute + 1);
     expect(dernierCorpsSync).toEqual({
       confirmer_disparitions: true,
-      alerte_confirmee: { code: "chute_importante", disparues: 4, parties_vides: ["cves"] },
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves"] },
     });
+
+    // Lot A point 3 : 409 alerte changee -> message dedie et rechargement de la nouvelle alerte (5 sur 6)
+    etatCourant = {
+      ...etatCourant,
+      en_cours: false,
+      dernier_statut: "a_confirmer",
+      alerte_reduction: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves"] },
+    };
+    await page.reload();
+    await expect(carteApi).toContainText("4 sur 6");
+    simuler409AlerteChangee = true;
+    await carteApi.getByRole("button", { name: "Confirmer et remplacer la copie…" }).click();
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Confirmer et remplacer" }).click();
+    await expect(carteApi).toContainText("L'alerte a changé. Relisez-la avant de confirmer.");
+    await expect(carteApi).toContainText("5 sur 6");
 
     // Lot A point 2 : en a_confirmer, lecture refusee faite avec lire_cves desactive puis reactive
     // -> badge sous "Lecture recue, non enregistree" dit "CVE : Non lue", tuile conserve 19.

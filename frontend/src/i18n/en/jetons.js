@@ -695,6 +695,7 @@ export default {
   "jetons.edr.api_badge_cves_non_lue": "CVEs: Not read",
   "jetons.edr.api_badge_logiciels_non_lue": "Software: Not read",
   "jetons.edr.api_erreur_409": "An EDR API sync is already running: wait for it to finish.",
+  "jetons.edr.api_erreur_409_alerte_changee": "The alert has changed. Review it again before confirming.",
   "jetons.edr.api_erreur_422": "Incomplete EDR API configuration or disallowed host: check the HTTPS address and server environment variables.",
   "jetons.edr.api_erreur_429_test": "Too many connection tests this hour: please try again later.",
   "jetons.edr.api_erreur_429_sync": "Too many syncs this hour: please try again later.",

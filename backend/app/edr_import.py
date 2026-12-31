@@ -1170,6 +1170,8 @@ def _alerte_couverte_par_confirmation(
     code_confirme = alerte_confirmee.get("code")
     disp_actuel = alerte.get("disparues")
     disp_confirme = alerte_confirmee.get("disparues")
+    actives_actuel = alerte.get("actives")
+    actives_confirme = alerte_confirmee.get("actives")
     if (
         not isinstance(code_actuel, str)
         or code_actuel != code_confirme
@@ -1178,6 +1180,12 @@ def _alerte_couverte_par_confirmation(
         or not isinstance(disp_actuel, int)
         or not isinstance(disp_confirme, int)
         or disp_confirme < 0
+        or isinstance(actives_actuel, bool)
+        or isinstance(actives_confirme, bool)
+        or not isinstance(actives_actuel, int)
+        or not isinstance(actives_confirme, int)
+        or actives_confirme < 0
+        or actives_actuel != actives_confirme
     ):
         return False
     if disp_actuel > disp_confirme:

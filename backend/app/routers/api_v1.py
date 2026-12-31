@@ -6971,10 +6971,10 @@ def get_etat_api_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = De
 @router.post("/edr/api/synchroniser", status_code=202, response_model=edr_sync.LancementSynchroEdrOut,
              summary="Lancer une synchronisation API EDR en arriere-plan",
              description="Jeton outil a portee globale, droits edr_ecriture et edr_lecture. "
-                         "Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ; "
+                         "Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ou si l'alerte confirmee a change ; "
                          "422 si source desactivee, mode non API ou configuration incomplete ; 503 si le verrou est indisponible ; "
                          "l'adresse API reste modifiable uniquement a l'ecran.",
-             responses=_erreurs({403: ECRITURE_REFUSEE, 409: "Synchronisation deja en cours",
+             responses=_erreurs({403: ECRITURE_REFUSEE, 409: "Synchronisation deja en cours ou alerte confirmee modifiee",
                                  422: "Source EDR desactivee, mode non API ou configuration incomplete",
                                  429: "Trop de synchronisations API EDR dans l'heure",
                                  503: "Service de synchronisation API EDR momentaneement indisponible"}),

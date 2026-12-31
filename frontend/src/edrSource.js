@@ -176,9 +176,20 @@ export function peutTesterOuSynchroniserApi(reglages, etatApi, { modifie = false
   return true;
 }
 
+export function estErreurAlerteChangeeApiEdr(err) {
+  if (Number(err?.status) !== 409) return false;
+  if (err?.code === "edr_api_alerte_changee") return true;
+  const texte = String(err?.message || err?.detail || "");
+  return /alerte/i.test(texte) || /alert has changed/i.test(texte);
+}
+
 export function messageErreurActionApiEdr(err, action = "synchroniser") {
   const status = Number(err?.status);
-  if (status === 409) return t("jetons.edr.api_erreur_409");
+  if (status === 409) {
+    return estErreurAlerteChangeeApiEdr(err)
+      ? t("jetons.edr.api_erreur_409_alerte_changee")
+      : t("jetons.edr.api_erreur_409");
+  }
   if (status === 422) return t("jetons.edr.api_erreur_422");
   if (status === 429) {
     return action === "tester" ? t("jetons.edr.api_erreur_429_test") : t("jetons.edr.api_erreur_429_sync");
@@ -234,12 +245,15 @@ export function corpsSynchroApiEdr(confirmerDisparitions = false, alerte = null)
     || !alerte.code
     || !Number.isSafeInteger(alerte.disparues)
     || alerte.disparues < 0
+    || !Number.isSafeInteger(alerte.actives)
+    || alerte.actives < 0
   ) {
     return null;
   }
   const alerteConfirmee = {
     code: alerte.code,
     disparues: alerte.disparues,
+    actives: alerte.actives,
   };
   const parties = normaliserPartiesVidesEdr(alerte.parties_vides);
   if (parties.length > 0) {
@@ -285,7 +299,7 @@ export function messageFinSynchroApi(etatApres, dernierEssaiAvant = null) {
 }
 
 export function doitDemarrerSondageApi({ etatApi = null, erreur = null } = {}) {
-  return Boolean(etatApi?.en_cours) || Number(erreur?.status) === 409;
+  return Boolean(etatApi?.en_cours) || (Number(erreur?.status) === 409 && !estErreurAlerteChangeeApiEdr(erreur));
 }
 
 function attendreMs(ms, signal) {

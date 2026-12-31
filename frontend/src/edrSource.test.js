@@ -778,17 +778,17 @@ test("E4b point 5 : doitDemarrerSondageApi demarre apres 409 ou si etatApi.en_co
   assert.equal(doitDemarrerSondageApi({}), false);
 });
 
-test("Lot A point 1 : corpsSynchroApiEdr joint code et disparues de l'alerte vue lors d'une confirmation", () => {
+test("Lot A point 1 : corpsSynchroApiEdr joint code, disparues et actives de l'alerte vue lors d'une confirmation", () => {
   assert.deepEqual(corpsSynchroApiEdr(false), { confirmer_disparitions: false });
   assert.deepEqual(
     corpsSynchroApiEdr(true, { code: "cves_vides", disparues: 6, actives: 6 }),
     {
       confirmer_disparitions: true,
-      alerte_confirmee: { code: "cves_vides", disparues: 6 },
+      alerte_confirmee: { code: "cves_vides", disparues: 6, actives: 6 },
     },
   );
   assert.equal(corpsSynchroApiEdr(true, null), null);
-  assert.equal(corpsSynchroApiEdr(true, { code: "cves_vides", disparues: -1 }), null);
+  assert.equal(corpsSynchroApiEdr(true, { code: "cves_vides", disparues: -1, actives: 6 }), null);
 });
 
 test("Lot A point 1b : corpsSynchroApiEdr transmet parties_vides et messageAlerteReductionApi les nomme", () => {
@@ -801,7 +801,7 @@ test("Lot A point 1b : corpsSynchroApiEdr transmet parties_vides et messageAlert
     }),
     {
       confirmer_disparitions: true,
-      alerte_confirmee: { code: "chute_importante", disparues: 4, parties_vides: ["cves"] },
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves"] },
     },
   );
   assert.deepEqual(
@@ -813,7 +813,7 @@ test("Lot A point 1b : corpsSynchroApiEdr transmet parties_vides et messageAlert
     }),
     {
       confirmer_disparitions: true,
-      alerte_confirmee: { code: "chute_importante", disparues: 4, parties_vides: ["cves", "logiciels"] },
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves", "logiciels"] },
     },
   );
   assert.deepEqual(
@@ -825,7 +825,7 @@ test("Lot A point 1b : corpsSynchroApiEdr transmet parties_vides et messageAlert
     }),
     {
       confirmer_disparitions: true,
-      alerte_confirmee: { code: "chute_importante", disparues: 4 },
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6 },
     },
   );
 
@@ -857,6 +857,29 @@ test("Lot A point 1b : corpsSynchroApiEdr transmet parties_vides et messageAlert
   assert.match(msgDeux, /CVE/);
   assert.match(msgDeux, /logiciels/);
 });
+
+test("Lot A point 3 : actives obligatoire dans corpsSynchroApiEdr et distinction des deux 409", () => {
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, { code: "chute_importante", disparues: 4, actives: 6 }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4, actives: 6 },
+    },
+  );
+  assert.equal(corpsSynchroApiEdr(true, { code: "chute_importante", disparues: 4 }), null);
+  assert.equal(corpsSynchroApiEdr(true, { code: "chute_importante", disparues: 4, actives: -1 }), null);
+
+  const errEnCours = { status: 409, code: "edr_api_synchro_en_cours", message: "Une synchronisation API EDR est déjà en cours" };
+  const errAlerte = { status: 409, code: "edr_api_alerte_changee", message: "L'alerte a changé. Relisez-la avant de confirmer." };
+  assert.notEqual(
+    messageErreurActionApiEdr(errEnCours, "synchroniser"),
+    messageErreurActionApiEdr(errAlerte, "synchroniser"),
+  );
+  assert.match(messageErreurActionApiEdr(errAlerte, "synchroniser"), /alerte a changé/i);
+  assert.equal(doitDemarrerSondageApi({ erreur: errEnCours }), true);
+  assert.equal(doitDemarrerSondageApi({ erreur: errAlerte }), false);
+});
+
 
 test("Lot A point 2 : etatPartieCompteApi utilise l'etat de la lecture refusee en a_confirmer (Non lue, pas 0 CVE)", () => {
   const etatRefusee = {

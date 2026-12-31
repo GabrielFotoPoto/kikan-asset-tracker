@@ -695,6 +695,7 @@ export default {
   "jetons.edr.api_badge_cves_non_lue": "CVE : Non lue",
   "jetons.edr.api_badge_logiciels_non_lue": "Logiciels : Non lue",
   "jetons.edr.api_erreur_409": "Une synchronisation API EDR est déjà en cours : patientez jusqu'à la fin.",
+  "jetons.edr.api_erreur_409_alerte_changee": "L'alerte a changé. Relisez-la avant de confirmer.",
   "jetons.edr.api_erreur_422": "Configuration API EDR incomplète ou hôte non autorisé : vérifiez l'adresse HTTPS et les variables d'environnement serveur.",
   "jetons.edr.api_erreur_429_test": "Trop de tests de connexion dans l'heure : réessayez plus tard.",
   "jetons.edr.api_erreur_429_sync": "Trop de synchronisations dans l'heure : réessayez plus tard.",

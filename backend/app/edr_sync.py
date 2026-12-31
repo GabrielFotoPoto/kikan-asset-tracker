@@ -74,6 +74,8 @@ USER_AGENT = "Kikan-EDR/1"
 SYNCHRO_EN_COURS_MSG = "Une synchronisation API EDR est déjà en cours : réessayez dans quelques instants."
 SYNCHRO_INDISPONIBLE_MSG = "Service de synchronisation API EDR momentanément indisponible : réessayez plus tard."
 TROP_DE_SYNCHROS_MSG = "Trop de synchronisations API EDR dans l'heure : réessayez plus tard."
+ALERTE_REQUISE_MSG = "L'alerte confirmée (code, disparues et actives) est requise pour confirmer."
+ALERTE_CHANGEE_MSG = "L'alerte a changé. Relisez-la avant de confirmer."
 
 
 # --- Exceptions (jamais de secret ni de corps d'erreur distant dans leurs messages) ---
@@ -184,6 +186,7 @@ class AlerteConfirmationEdrIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: edr_import.CodeAlerteReduction
     disparues: StrictInt = Field(ge=0)
+    actives: StrictInt = Field(ge=0)
     parties_vides: list[edr_import.PartieVideEdr] = Field(default_factory=list, max_length=2)
 
 
@@ -195,7 +198,7 @@ class SynchroniserEdrIn(BaseModel):
     @model_validator(mode="after")
     def _verifier_alerte_confirmee(self) -> "SynchroniserEdrIn":
         if self.confirmer_disparitions and self.alerte_confirmee is None:
-            raise ValueError("L'alerte confirmée (code et disparues) est requise pour confirmer.")
+            raise ValueError(ALERTE_REQUISE_MSG)
         if not self.confirmer_disparitions and self.alerte_confirmee is not None:
             raise ValueError("L'alerte confirmée ne peut être fournie que pour une confirmation.")
         return self
@@ -974,6 +977,39 @@ def demarrer_tache_verrouillee(cible, *, delai_attente_sec: float = 5.0) -> Lite
         return etat["statut"]
 
 
+def _alertes_reduction_identiques(
+    alerte_enregistree: Optional[dict],
+    alerte_confirmee: Optional[dict],
+) -> bool:
+    """Vrai si l'alerte confirmee correspond exactement a l'alerte enregistree en attente."""
+    if not isinstance(alerte_enregistree, dict) or not isinstance(alerte_confirmee, dict):
+        return False
+    code_enr = alerte_enregistree.get("code")
+    code_conf = alerte_confirmee.get("code")
+    disp_enr = alerte_enregistree.get("disparues")
+    disp_conf = alerte_confirmee.get("disparues")
+    act_enr = alerte_enregistree.get("actives")
+    act_conf = alerte_confirmee.get("actives")
+    if (
+        not isinstance(code_enr, str)
+        or code_enr != code_conf
+        or isinstance(disp_enr, bool)
+        or isinstance(disp_conf, bool)
+        or not isinstance(disp_enr, int)
+        or not isinstance(disp_conf, int)
+        or disp_enr != disp_conf
+        or isinstance(act_enr, bool)
+        or isinstance(act_conf, bool)
+        or not isinstance(act_enr, int)
+        or not isinstance(act_conf, int)
+        or act_enr != act_conf
+    ):
+        return False
+    parties_enr = edr_import._parties_vides_valides(alerte_enregistree.get("parties_vides"))
+    parties_conf = edr_import._parties_vides_valides(alerte_confirmee.get("parties_vides"))
+    return parties_enr is not None and parties_conf is not None and parties_enr == parties_conf
+
+
 def lancer_synchro_arriere_plan(
     session: Session,
     *,
@@ -985,7 +1021,7 @@ def lancer_synchro_arriere_plan(
 ) -> dict:
     """Valide les prerequis puis lance la synchronisation API EDR en arriere-plan (202, 409, 422 ou 503)."""
     if confirmer_disparitions and alerte_confirmee is None:
-        raise HTTPException(422, "L'alerte confirmée (code et disparues) est requise pour confirmer.")
+        raise HTTPException(422, ALERTE_REQUISE_MSG)
     reglages = edr_socle.lire_reglages(session)
     if not reglages["actif"]:
         raise HTTPException(422, "Source EDR désactivée")
@@ -1003,6 +1039,14 @@ def lancer_synchro_arriere_plan(
             422,
             "Configuration API EDR incomplète (adresse ou identifiants d'environnement manquants).",
         ) from exc
+
+    if confirmer_disparitions:
+        etat_enregistre = _lire_etat_brut(session)
+        if etat_enregistre.get("dernier_statut") != "a_confirmer" or not _alertes_reduction_identiques(
+            etat_enregistre.get("alerte_reduction"),
+            alerte_confirmee,
+        ):
+            raise HTTPException(409, ALERTE_CHANGEE_MSG)
 
     statut = demarrer_tache_verrouillee(
         lambda: _executer_cycle_sans_session_ouverte(
