@@ -518,6 +518,35 @@ try:
         (avant_verrou, pendant_verrou, second_pris, apres_verrou),
     )
 
+    # 9. Source coupee et non lue : purge reelle (SKIP LOCKED sur sous-requete, trace dans la meme transaction)
+    with Session(engine) as s:
+        dem = edr_import.DemandeImportEdr(source_nom="ZZ-TEST-PG-COUPEE")
+        contenu = _csv(["ZZ-TEST-PG-C1;ZZ-TEST-PC-C1;CVE-2026-90021;Outil C|1.0|Ed"])
+        ap = edr_import.apercu(s, contenu, dem)
+        dem = edr_import.DemandeImportEdr(source_nom="ZZ-TEST-PG-COUPEE", attendu=ap["empreinte"])
+        src_id = edr_import.importer(s, contenu, dem, "zz-test-pg")["source"]["id"]
+        sources_creees.append(src_id)
+        src = s.get(EdrSource, src_id)
+        src.derniere_lecture_le = utcnow() - timedelta(days=60)
+        s.add(src)
+        edr_socle.enregistrer_reglages(s, {"actif": True, "mode": "csv"})
+        s.commit()
+        edr_import.purger_sources_non_lues(s, utcnow())
+        restantes_actives = s.exec(select(func.count()).select_from(EdrMachine).where(EdrMachine.source_id == src_id)).one()
+        edr_socle.enregistrer_reglages(s, {"actif": False})
+        s.commit()
+        juste_coupee = edr_import.purger_sources_non_lues(s, utcnow())
+        # La coupure est vieillie, sans avancer l'horloge : les autres sources de la base ne deviennent pas purgeables.
+        appsettings.put(s, edr_socle.CLE_COUPURE_LE, (utcnow() - timedelta(days=31)).isoformat())
+        s.commit()
+        effacees = edr_import.purger_sources_non_lues(s, utcnow())
+        restantes = s.exec(select(func.count()).select_from(EdrMachine).where(EdrMachine.source_id == src_id)).one()
+    show(
+        "source coupee non lue : delai depuis la coupure, puis machines effacees ; source active conservee",
+        restantes_actives == 1 and juste_coupee == 0 and effacees >= 1 and restantes == 0,
+        (restantes_actives, juste_coupee, effacees, restantes),
+    )
+
 finally:
     # Nettoyage des donnees ZZ-TEST-* et restauration des reglages EDR sans toucher a audit_log
     with Session(engine) as s:

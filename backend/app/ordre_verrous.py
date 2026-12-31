@@ -31,6 +31,8 @@ le bas, jamais en sens inverse :
      puis verrouillent d'abord `edr_machines` par identifiant croissant via `verrouiller_edr_machines` (rang 7)
      avant la ligne `edr_sources` et les tables filles, puis `audit_scelle` (rang 8) ; une source EDR ne s'efface
      que par `edr_import.supprimer_source` (protegee par `4_100_881`, jamais par DELETE direct sur `edr_sources`) ;
+     la purge des sources non lues (`edr_import.purger_sources_non_lues`) suit le meme ordre : `4_100_881`,
+     `verrouiller_edr_machines` (SKIP LOCKED), tables filles, `audit_scelle` ;
      le clic d'un assistant sur une carte Revues ou RGPD (`revues_rgpd_actions.py`) prend `pg_advisory_xact_lock(4_100_821)` (`revues_rgpd_actions.VERROU`), puis (pour les durees de conservation) `pg_advisory_xact_lock(4_100_891)` (`appsettings.VERROU_REGLAGES`), puis les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;
      l'ecran et les autres ecritures de reglages (EDR, durees de connexion, durees jetons et assistant, accueil, previsions, renouvellements, RGPD, postes) et des reglages des tickets
      (apres leur verrou `pg_advisory_xact_lock(4_100_731)`) prennent le verrou consultatif `pg_advisory_xact_lock(4_100_891)` (`appsettings.VERROU_REGLAGES`) puis verrouillent les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;

@@ -28,6 +28,7 @@ export const BORNES_REGLAGES_EDR = {
   seuil_obsolescence_jours: { defaut: 7, min: 1, max: 90 },
   seuil_alerte_heures: { defaut: 48, min: 6, max: 168 },
   conservation_jours: { defaut: 30, min: 7, max: 365 },
+  conservation_sans_lecture_jours: { defaut: 30, min: 7, max: 365 },
   max_cves_par_machine: { defaut: 10000, min: 2000, max: 50000 },
   max_logiciels_par_machine: { defaut: 10000, min: 2000, max: 50000 },
 };
@@ -364,19 +365,23 @@ export async function sonderEtatApiEdr({
 // Enregistre les seuls reglages modifies. Si la conservation change (ou en cas de 409 concurrent),
 // relit la valeur serveur, fait confirmer la baisse avec la valeur actuelle et reprend si elle change encore.
 export async function enregistrerReglagesEdr({ enregistre, saisie, lireServeur, confirmerBaisse, envoyer }) {
-  const { min, max } = BORNES_REGLAGES_EDR.conservation_jours;
+  const messageBaisse = (cleMessage) => ({ avant, apres, changeEntreTemps }) => {
+    const base = t(cleMessage, { n: apres });
+    return changeEntreTemps ? `${base} ${t("jetons.edr.confirm_baisse_conservation_actuelle", { avant })}` : base;
+  };
   return enregistrerAvecBaisseConservation({
     corps: sansReglagesEdrInchanges(enregistre, saisie),
-    cle: "conservation_jours",
-    enregistreValeur: enregistre?.conservation_jours,
-    min,
-    max,
+    champs: [
+      ["conservation_jours", "jetons.edr.confirm_baisse_conservation_msg"],
+      ["conservation_sans_lecture_jours", "jetons.edr.confirm_baisse_sans_lecture_msg"],
+    ].map(([cle, cleMessage]) => ({
+      cle,
+      enregistreValeur: enregistre?.[cle],
+      ...BORNES_REGLAGES_EDR[cle],
+      messageBaisse: messageBaisse(cleMessage),
+    })),
     relireAvantEnvoi: true,
     lireServeur,
-    messageBaisse: ({ avant, apres, changeEntreTemps }) => {
-      const base = t("jetons.edr.confirm_baisse_conservation_msg", { n: apres });
-      return changeEntreTemps ? `${base} ${t("jetons.edr.confirm_baisse_conservation_actuelle", { avant })}` : base;
-    },
     confirmerBaisse,
     envoyer,
   });
