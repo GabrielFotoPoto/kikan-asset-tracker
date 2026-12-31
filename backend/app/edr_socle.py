@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 import json
 import os
 import urllib.parse
+from typing import Optional
 
 from fastapi import HTTPException
 from sqlalchemy import and_, delete
@@ -29,7 +30,7 @@ from sqlmodel import Session, col, select
 
 from . import appsettings, netguard
 from .audit import audit_scelle
-from .models import AssetType, EdrMachine, EdrMachineCve, EdrMachineLogiciel
+from .models import AssetType, EdrMachine, EdrMachineCve, EdrMachineLogiciel, utcnow
 from .ordre_verrous import verrouiller_edr_machines
 
 CLE_ACTIF = "edr_actif"
@@ -43,7 +44,12 @@ CLE_DELAI_NOUVEL_ESSAI_MIN = "edr_delai_nouvel_essai_minutes"
 CLE_SEUIL_OBSOLESCENCE_JOURS = "edr_seuil_obsolescence_jours"
 CLE_SEUIL_ALERTE_HEURES = "edr_seuil_alerte_heures"
 CLE_CONSERVATION_JOURS = "edr_conservation_jours"
+CLE_CONSERVATION_SANS_LECTURE_JOURS = "edr_conservation_sans_lecture_jours"
+CLE_MAX_CVES_PAR_MACHINE = "edr_max_cves_par_machine"
+CLE_MAX_LOGICIELS_PAR_MACHINE = "edr_max_logiciels_par_machine"
 CLE_TYPES_SUIVIS = "edr_types_materiel_suivis"
+# Date (UTC) de la derniere coupure de l'EDR ou d'un mode ; ecrite par le serveur, hors CHAMPS_AUTORISES.
+CLE_COUPURE_LE = "edr_coupure_le"
 
 MODES_AUTORISES = frozenset({"csv", "api"})
 MODE_DEFAUT = "csv"
@@ -51,6 +57,14 @@ MODE_DEFAUT = "csv"
 CONSERVATION_DEFAUT = 30
 CONSERVATION_MIN = 7
 CONSERVATION_MAX = 365
+# Durees dont une baisse accelere un effacement definitif : confirmee a l'ecran, refusee par /v1.
+DUREES_CONSERVATION = ("conservation_jours", "conservation_sans_lecture_jours")
+MAX_CVES_PAR_MACHINE_DEFAUT = 10_000
+MAX_CVES_PAR_MACHINE_MIN = 2_000
+MAX_CVES_PAR_MACHINE_MAX = 50_000
+MAX_LOGICIELS_PAR_MACHINE_DEFAUT = 10_000
+MAX_LOGICIELS_PAR_MACHINE_MIN = 2_000
+MAX_LOGICIELS_PAR_MACHINE_MAX = 50_000
 PURGE_LOT_MAX = 1000
 MAX_TYPES_SUIVIS = 500
 MAX_LONGUEUR_URL_API = 255
@@ -63,6 +77,21 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
     "seuil_obsolescence_jours": (CLE_SEUIL_OBSOLESCENCE_JOURS, 7, 1, 90, 7),
     "seuil_alerte_heures": (CLE_SEUIL_ALERTE_HEURES, 48, 6, 168, 48),
     "conservation_jours": (CLE_CONSERVATION_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
+    "conservation_sans_lecture_jours": (CLE_CONSERVATION_SANS_LECTURE_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
+    "max_cves_par_machine": (
+        CLE_MAX_CVES_PAR_MACHINE,
+        MAX_CVES_PAR_MACHINE_DEFAUT,
+        MAX_CVES_PAR_MACHINE_MIN,
+        MAX_CVES_PAR_MACHINE_MAX,
+        MAX_CVES_PAR_MACHINE_DEFAUT,
+    ),
+    "max_logiciels_par_machine": (
+        CLE_MAX_LOGICIELS_PAR_MACHINE,
+        MAX_LOGICIELS_PAR_MACHINE_DEFAUT,
+        MAX_LOGICIELS_PAR_MACHINE_MIN,
+        MAX_LOGICIELS_PAR_MACHINE_MAX,
+        MAX_LOGICIELS_PAR_MACHINE_DEFAUT,
+    ),
 }
 CHAMPS_AUTORISES = frozenset(
     {"actif", "mode", "url_api", "lire_cves", "lire_logiciels", "types_materiel_suivis_ids", *REGLAGES_ENTIERS.keys()}
@@ -76,6 +105,7 @@ CLES_REGLAGES: tuple[str, ...] = tuple(
             CLE_LIRE_CVES,
             CLE_LIRE_LOGICIELS,
             CLE_TYPES_SUIVIS,
+            CLE_COUPURE_LE,
             *(spec[0] for spec in REGLAGES_ENTIERS.values()),
         )
     )
@@ -194,6 +224,30 @@ def _lire_entier_reglage(session: Session, champ: str) -> int:
 def conservation_jours(session: Session) -> int:
     """Conservation d'une machine EDR absente avant purge ; valeur illisible = conservation maximale."""
     return _lire_entier_reglage(session, "conservation_jours")
+
+
+def conservation_sans_lecture_jours(session: Session) -> int:
+    """Delai avant purge d'une source coupee (depuis sa derniere lecture reussie ou la coupure) ; illisible = delai maximal."""
+    return _lire_entier_reglage(session, "conservation_sans_lecture_jours")
+
+
+def coupure_le(session: Session) -> Optional[datetime]:
+    """Date de la derniere coupure ; None si absente (coupure anterieure a la mise a jour) ou illisible."""
+    try:
+        date = datetime.fromisoformat(appsettings.get(session, CLE_COUPURE_LE) or "")
+    except ValueError:
+        return None
+    return date if date.tzinfo is None else None
+
+
+def max_cves_par_machine(session: Session) -> int:
+    """Plafond reglable de CVE distinctes retenues pour une meme machine."""
+    return _lire_entier_reglage(session, "max_cves_par_machine")
+
+
+def max_logiciels_par_machine(session: Session) -> int:
+    """Plafond reglable de logiciels distincts retenus pour une meme machine."""
+    return _lire_entier_reglage(session, "max_logiciels_par_machine")
 
 
 def _lire_ids_types_bruts(session: Session) -> list[int]:
@@ -343,9 +397,22 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
                 raise HTTPException(422, "Un ou plusieurs types de matériel choisis sont introuvables")
         ecritures.append((CLE_TYPES_SUIVIS, json.dumps(ids_tries, separators=(",", ":"))))
 
+    coupe_l_edr = valeurs.get("actif") is False and source_active(session)
+    change_de_mode = "mode" in valeurs and valeurs["mode"] != mode_source(session)
+    if coupe_l_edr or change_de_mode:
+        ecritures.append((CLE_COUPURE_LE, utcnow().isoformat()))
+
     for cle, texte in ecritures:
         appsettings.put(session, cle, texte)
     return lire_reglages(session)
+
+
+def effacer_machines(session: Session, ids: list[int]) -> tuple[int, int, int]:
+    """Efface des machines deja verrouillees et leurs tables filles ; renvoie (machines, cves, logiciels)."""
+    cves = int(session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(ids))).rowcount or 0)
+    logiciels = int(session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(ids))).rowcount or 0)
+    effacees = int(session.exec(delete(EdrMachine).where(col(EdrMachine.id).in_(ids))).rowcount or 0)
+    return effacees, cves, logiciels
 
 
 def purger_disparues(session: Session, maintenant: datetime) -> int:
@@ -366,9 +433,7 @@ def purger_disparues(session: Session, maintenant: datetime) -> int:
     if not ids:
         session.rollback()
         return 0
-    cves = int(session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(ids))).rowcount or 0)
-    logiciels = int(session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(ids))).rowcount or 0)
-    effacees = int(session.exec(delete(EdrMachine).where(col(EdrMachine.id).in_(ids))).rowcount or 0)
+    effacees, cves, logiciels = effacer_machines(session, ids)
     audit_scelle(
         session,
         "systeme",

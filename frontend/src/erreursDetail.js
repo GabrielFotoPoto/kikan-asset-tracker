@@ -42,6 +42,14 @@ const FORMATS_DETAIL = {
     motif: /^Journal d'audit occupé : (\d+) document\(s\) déjà restauré\(s\), relancez pour la suite$/,
     params: ["nombre"],
   },
+  edr_import_plafond_cves_par_machine: {
+    motif: /^Plafond de CVE par machine atteint \((\d+)\) : augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT \/v1\/edr\/reglages\)\.$/,
+    params: ["limite"],
+  },
+  edr_import_plafond_logiciels_par_machine: {
+    motif: /^Plafond de logiciels par machine atteint \((\d+)\) : augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT \/v1\/edr\/reglages\)\.$/,
+    params: ["limite"],
+  },
 };
 
 // Codes d'erreur d'import CSV EDR qui portent un numero de ligne en fin de detail serveur ("(ligne N).").
