@@ -108,6 +108,7 @@ def _generer_certificat_local(tmp_path):
         )
     )
     ctx_srv = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx_srv.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx_srv.load_cert_chain(certfile=str(cert_path), keyfile=str(key_path))
     ctx_cli = ssl.create_default_context(cafile=str(cert_path))
     return ctx_srv, ctx_cli
