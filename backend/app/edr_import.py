@@ -104,6 +104,9 @@ _COLONNES_ALIAS: dict[str, str] = {
     "os_nom": "os_nom",
     "os": "os_nom",
     "systeme": "os_nom",
+    "os_type": "os_type",
+    "os_version": "os_version",
+    "version_os": "os_version",
     "derniere_vue_le": "derniere_vue_le",
     "cves": "cves",
     "cve": "cves",
@@ -134,6 +137,8 @@ class MachineLue:
     derniere_vue_le: Optional[datetime]
     cves: tuple[str, ...]
     logiciels: tuple[LogicielLu, ...]
+    os_type: Optional[str] = None
+    os_version: Optional[str] = None
 
 
 @dataclass
@@ -422,6 +427,8 @@ class _MachineAccumulee:
     numero_serie: Optional[str]
     uuid_materiel: Optional[str]
     os_nom: Optional[str]
+    os_type: Optional[str]
+    os_version: Optional[str]
     derniere_vue_le: Optional[datetime]
     cves: list[str]
     cves_vues: set[str]
@@ -554,6 +561,8 @@ def lire(raw: bytes, *, max_octets: int = MAX_OCTETS_ECRAN) -> LectureCsv:
             if uuid_materiel:
                 uuid_materiel = uuid_materiel[:64]
             os_nom = _val("os_nom")[:200] or None
+            os_type = _val("os_type")[:64] or None
+            os_version = _val("os_version")[:120] or None
             derniere_vue = _parser_date(_val("derniere_vue_le"), num_ligne, limite_futur)
 
             cves_ligne, ign = _parser_cves(
@@ -581,6 +590,8 @@ def lire(raw: bytes, *, max_octets: int = MAX_OCTETS_ECRAN) -> LectureCsv:
                     numero_serie=numero_serie,
                     uuid_materiel=uuid_materiel,
                     os_nom=os_nom,
+                    os_type=os_type,
+                    os_version=os_version,
                     derniere_vue_le=derniere_vue,
                     cves=[],
                     cves_vues=set(),
@@ -597,6 +608,8 @@ def lire(raw: bytes, *, max_octets: int = MAX_OCTETS_ECRAN) -> LectureCsv:
                 acc.numero_serie = _fusionner_champ(acc.numero_serie, numero_serie, num_ligne)
                 acc.uuid_materiel = _fusionner_champ(acc.uuid_materiel, uuid_materiel, num_ligne)
                 acc.os_nom = _fusionner_champ(acc.os_nom, os_nom, num_ligne)
+                acc.os_type = _fusionner_champ(acc.os_type, os_type, num_ligne)
+                acc.os_version = _fusionner_champ(acc.os_version, os_version, num_ligne)
                 acc.derniere_vue_le = _fusionner_champ(acc.derniere_vue_le, derniere_vue, num_ligne)
 
             for cve in cves_ligne:
@@ -624,6 +637,8 @@ def lire(raw: bytes, *, max_octets: int = MAX_OCTETS_ECRAN) -> LectureCsv:
             numero_serie=acc.numero_serie,
             uuid_materiel=acc.uuid_materiel,
             os_nom=acc.os_nom,
+            os_type=acc.os_type,
+            os_version=acc.os_version,
             derniere_vue_le=acc.derniere_vue_le,
             cves=tuple(acc.cves),
             logiciels=tuple(acc.logiciels),
@@ -711,6 +726,8 @@ def _empreinte(
             m.numero_serie,
             m.uuid_materiel,
             m.os_nom,
+            m.os_type,
+            m.os_version,
             str(m.disparue_le),
             str(m.derniere_vue_le),
         ]
@@ -999,6 +1016,8 @@ def importer(
                     "numero_serie": lue.numero_serie,
                     "uuid_materiel": lue.uuid_materiel,
                     "os_nom": lue.os_nom,
+                    "os_type": lue.os_type,
+                    "os_version": lue.os_version,
                     "derniere_vue_le": lue.derniere_vue_le or maintenant,
                     "disparue_le": None,
                 }
@@ -1019,6 +1038,8 @@ def importer(
                     "numero_serie": lue.numero_serie,
                     "uuid_materiel": lue.uuid_materiel,
                     "os_nom": lue.os_nom,
+                    "os_type": lue.os_type,
+                    "os_version": lue.os_version,
                     "derniere_vue_le": lue.derniere_vue_le or maintenant,
                     "disparue_le": None,
                     "cree_le": maintenant,
@@ -1312,6 +1333,8 @@ def enregistrer_cliche_api(
                 "numero_serie": lue.numero_serie,
                 "uuid_materiel": lue.uuid_materiel,
                 "os_nom": lue.os_nom,
+                "os_type": lue.os_type,
+                "os_version": lue.os_version,
                 "derniere_vue_le": lue.derniere_vue_le or maintenant,
                 "disparue_le": None,
             }
@@ -1332,6 +1355,8 @@ def enregistrer_cliche_api(
                 "numero_serie": lue.numero_serie,
                 "uuid_materiel": lue.uuid_materiel,
                 "os_nom": lue.os_nom,
+                "os_type": lue.os_type,
+                "os_version": lue.os_version,
                 "derniere_vue_le": lue.derniere_vue_le or maintenant,
                 "disparue_le": None,
                 "cree_le": maintenant,

@@ -1,0 +1,702 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+"""Calcul en lecture seule des propositions de changements EDR (lot Changements EDR, PR 1/10).
+
+Principes :
+- Aucune ecriture dans les fiches de materiel ni dans edr_suivi / edr_decisions.
+- Rapprochement calcule sur l'inventaire Kikan complet, puis filtrage par portee d'entite
+  avant toute reponse (aucune fuite inter-entites).
+- Dernier utilisateur : hors perimetre de cette PR (aucune lecture, colonne ni proposition).
+- Mobiles sans numero de serie : proposes a part, etat 'sans_serie', jamais coches d'avance.
+- Source injoignable : propositions calculees sur la derniere copie, aucune 'plus_vue' creee
+  du seul fait de la panne.
+"""
+from datetime import datetime, timedelta
+import hashlib
+import json
+from typing import Literal, Optional
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+from sqlmodel import Session, col, select
+
+from . import edr_moteur, edr_socle, edr_sync
+from .models import (
+    Asset,
+    AssetStatus,
+    EdrDecision,
+    EdrMachine,
+    EdrSource,
+    EdrSuivi,
+    MachineVirtuelle,
+    utcnow,
+)
+from .scope import Scope
+
+GenreChangement = Literal[
+    "nouvelle_machine",
+    "nom_change",
+    "serie_changee",
+    "rattachement",
+    "serie_double",
+    "plus_vue",
+]
+CategorieMachine = Literal["poste", "serveur", "mobile", "a_classer"]
+EtatNouvelle = Literal["absente", "sans_serie", "serveur", "vm", "a_classer"]
+
+_MOTS_MOBILE = ("mobile", "android", "ios", "ipados", "iphone", "ipad", "phone", "tablet")
+_MOTS_SERVEUR = ("server", "serveur", "esxi", "proxmox", "hyper-v", "hypervisor")
+_MOTS_POSTE_TYPE = ("desktop", "workstation", "laptop", "poste", "client")
+_MOTS_POSTE_NOM = (
+    "windows 11",
+    "windows 10",
+    "windows 8",
+    "windows 7",
+    "macos",
+    "mac os",
+    "os x",
+    "ubuntu desktop",
+    "workstation",
+    "desktop",
+    "chromeos",
+)
+
+AVERTISSEMENT_INJOIGNABLE = (
+    "Source EDR injoignable : propositions calculées sur la dernière copie disponible."
+)
+
+
+class PropositionChangementEdrOut(BaseModel):
+    source_id: int
+    machine_edr_id: int
+    id_edr: str
+    genre: GenreChangement
+    empreinte: str
+    nom_hote: str
+    numero_serie: Optional[str] = None
+    os_nom: Optional[str] = None
+    os_type: Optional[str] = None
+    os_version: Optional[str] = None
+    categorie: CategorieMachine
+    etat: Optional[EtatNouvelle] = None
+    a_part: bool = False
+    groupable: bool = False
+    preselectionnable: bool = False
+    asset_id: Optional[int] = None
+    candidats_asset_ids: list[int] = Field(default_factory=list)
+    avant: Optional[str] = None
+    apres: Optional[str] = None
+    derniere_vue_le: Optional[str] = None
+    jours_absence: Optional[int] = None
+    masquee: bool = False
+    decision: Optional[Literal["ignore", "plus_tard"]] = None
+    jusqu_au: Optional[str] = None
+
+
+class MachineRattacheeEdrOut(BaseModel):
+    source_id: int
+    machine_edr_id: int
+    id_edr: str
+    asset_id: int
+    mode_rattachement: Literal["suivi", "serie_unique"]
+
+
+class ChangementsEdrOut(BaseModel):
+    source_active: bool
+    mode_actif: str
+    source_injoignable: bool = False
+    avertissement: Optional[str] = None
+    derniere_lecture_le: Optional[str] = None
+    seuil_obsolescence_jours: int
+    total_propositions: int = 0
+    nb_masquees: int = 0
+    compteurs_par_genre: dict[str, int] = Field(default_factory=dict)
+    propositions: list[PropositionChangementEdrOut] = Field(default_factory=list)
+    rattachees: list[MachineRattacheeEdrOut] = Field(default_factory=list)
+
+
+class VuParEdrOut(BaseModel):
+    source_active: bool
+    vu: bool = False
+    source_injoignable: bool = False
+    avertissement: Optional[str] = None
+    source_nom: Optional[str] = None
+    derniere_lecture_le: Optional[str] = None
+    nom_hote: Optional[str] = None
+    numero_serie: Optional[str] = None
+    os_nom: Optional[str] = None
+    os_type: Optional[str] = None
+    os_version: Optional[str] = None
+    derniere_vue_le: Optional[str] = None
+
+
+def _iso_utc(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=None).isoformat() + "Z"
+
+
+def determiner_categorie(os_type: str | None, os_nom: str | None) -> CategorieMachine:
+    """Classe une machine (poste, serveur, mobile, a_classer) a partir d'os_type puis os_nom."""
+    t = (os_type or "").strip().lower()
+    if t:
+        if any(m in t for m in _MOTS_MOBILE):
+            return "mobile"
+        if any(m in t for m in _MOTS_SERVEUR):
+            return "serveur"
+        if any(m in t for m in _MOTS_POSTE_TYPE):
+            return "poste"
+    n = (os_nom or "").strip().lower()
+    if n:
+        if any(m in n for m in _MOTS_MOBILE):
+            return "mobile"
+        if any(m in n for m in _MOTS_SERVEUR):
+            return "serveur"
+        if any(m in n for m in _MOTS_POSTE_NOM):
+            return "poste"
+    return "a_classer"
+
+
+def calculer_empreinte_proposition(
+    *,
+    genre: str,
+    id_edr: str,
+    asset_id: int | None,
+    avant: str | None,
+    apres: str | None,
+    etat: str | None,
+    candidats_asset_ids: list[int],
+) -> str:
+    """Empreinte SHA-256 deterministe de la valeur proposee (utilisee par Ignorer / Plus tard)."""
+    payload = [
+        genre,
+        id_edr.casefold(),
+        asset_id,
+        avant,
+        apres,
+        etat,
+        sorted(candidats_asset_ids),
+    ]
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _etat_sources_changements(
+    session: Session,
+    mode_actif: str,
+) -> tuple[list[EdrSource], bool, datetime | None]:
+    sources = list(
+        session.exec(
+            select(EdrSource).where(EdrSource.mode == mode_actif).order_by(EdrSource.id)
+        ).all()
+    )
+    injoignable = any(s.dernier_statut == "erreur" for s in sources)
+    lectures = [s.derniere_lecture_le for s in sources if s.derniere_lecture_le is not None]
+    derniere_lec = max(lectures) if lectures else None
+    if mode_actif == "api":
+        brut_api = edr_sync._lire_etat_brut(session)
+        if brut_api.get("dernier_statut") == "erreur":
+            injoignable = True
+        if derniere_lec is None:
+            derniere_lec = edr_sync._parser_iso_utc(brut_api.get("derniere_lecture_le"))
+    return sources, injoignable, derniere_lec
+
+
+def _verifier_decision(
+    decisions: dict[tuple[int, str, str], EdrDecision],
+    source_id: int,
+    id_edr: str,
+    genre: str,
+    empreinte: str,
+    maintenant: datetime,
+) -> tuple[bool, Literal["ignore", "plus_tard"] | None, str | None]:
+    dec = decisions.get((source_id, id_edr.casefold(), genre))
+    if dec is None or dec.empreinte != empreinte:
+        return False, None, None
+    if dec.decision == "ignore":
+        return True, "ignore", None
+    if dec.decision == "plus_tard" and dec.jusqu_au is not None and dec.jusqu_au > maintenant:
+        return True, "plus_tard", _iso_utc(dec.jusqu_au)
+    return False, None, None
+
+
+def calculer_changements(
+    session: Session,
+    scope: Scope,
+    *,
+    maintenant: datetime | None = None,
+    genre_filtre: GenreChangement | None = None,
+    categorie_filtre: CategorieMachine | None = None,
+    inclure_masquees: bool = False,
+) -> ChangementsEdrOut:
+    """Calcule en lecture seule les propositions de changements EDR sans modifier aucune table."""
+    ref_maintenant = maintenant or utcnow()
+    reglages = edr_socle.lire_reglages(session)
+    actif = bool(reglages["actif"])
+    mode_actif = str(reglages["mode"])
+    seuil_jours = int(reglages["seuil_obsolescence_jours"])
+
+    if not actif:
+        return ChangementsEdrOut(
+            source_active=False,
+            mode_actif=mode_actif,
+            seuil_obsolescence_jours=seuil_jours,
+        )
+
+    sources, source_injoignable, derniere_lecture = _etat_sources_changements(session, mode_actif)
+    sources_par_id = {int(s.id): s for s in sources if s.id is not None}
+    if not sources_par_id:
+        return ChangementsEdrOut(
+            source_active=True,
+            mode_actif=mode_actif,
+            source_injoignable=source_injoignable,
+            avertissement=AVERTISSEMENT_INJOIGNABLE if source_injoignable else None,
+            derniere_lecture_le=_iso_utc(derniere_lecture),
+            seuil_obsolescence_jours=seuil_jours,
+        )
+
+    # Inventaire Kikan complet (non reformes) pour eviter toute fuite ou faux rattachement
+    assets = list(
+        session.exec(select(Asset).where(col(Asset.statut) != AssetStatus.reforme)).all()
+    )
+    assets_par_id: dict[int, Asset] = {}
+    assets_par_serie: dict[str, list[Asset]] = {}
+    assets_par_nom: dict[str, list[tuple[Asset, str | None]]] = {}
+    for a in assets:
+        if a.id is None:
+            continue
+        aid = int(a.id)
+        assets_par_id[aid] = a
+        sn = edr_moteur.normaliser_numero_serie(a.numero_serie)
+        if sn:
+            assets_par_serie.setdefault(sn, []).append(a)
+        decomp = edr_moteur._decomposer_nom_hote(a.identifiant_interne)
+        if decomp is not None:
+            court, dom = decomp
+            assets_par_nom.setdefault(court, []).append((a, dom))
+
+    # Machines virtuelles actives pour distinguer les VM probables
+    vms = session.exec(
+        select(MachineVirtuelle.nom, MachineVirtuelle.uuid_materiel).where(
+            col(MachineVirtuelle.disparue_le).is_(None)
+        )
+    ).all()
+    vm_noms: set[str] = set()
+    vm_uuids: set[str] = set()
+    for vm_nom, vm_uuid in vms:
+        d = edr_moteur._decomposer_nom_hote(vm_nom)
+        if d is not None:
+            vm_noms.add(d[0])
+        uu = edr_moteur.normaliser_uuid(vm_uuid)
+        if uu:
+            vm_uuids.add(uu)
+
+    source_ids = sorted(sources_par_id.keys())
+    machines = list(
+        session.exec(
+            select(EdrMachine)
+            .where(
+                col(EdrMachine.source_id).in_(source_ids),
+                col(EdrMachine.disparue_le).is_(None),
+            )
+            .order_by(EdrMachine.source_id, EdrMachine.id)
+        ).all()
+    )
+    suivis_rows = session.exec(
+        select(EdrSuivi).where(col(EdrSuivi.source_id).in_(source_ids))
+    ).all()
+    suivis: dict[tuple[int, str], EdrSuivi] = {
+        (int(sv.source_id), sv.id_edr.casefold()): sv for sv in suivis_rows
+    }
+    decisions_rows = session.exec(
+        select(EdrDecision).where(col(EdrDecision.source_id).in_(source_ids))
+    ).all()
+    decisions: dict[tuple[int, str, str], EdrDecision] = {
+        (int(d.source_id), d.id_edr.casefold(), d.genre): d for d in decisions_rows
+    }
+
+    edr_par_serie: dict[str, list[EdrMachine]] = {}
+    for m in machines:
+        sn = edr_moteur.normaliser_numero_serie(m.numero_serie)
+        if sn:
+            edr_par_serie.setdefault(sn, []).append(m)
+
+    propositions_brutes: list[PropositionChangementEdrOut] = []
+    rattachees_brutes: list[MachineRattacheeEdrOut] = []
+    seuil_delta = timedelta(days=seuil_jours)
+
+    def _ajouter_proposition(
+        m: EdrMachine,
+        cat: CategorieMachine,
+        genre: GenreChangement,
+        *,
+        etat: EtatNouvelle | None = None,
+        a_part: bool = False,
+        groupable: bool = False,
+        preselectionnable: bool = False,
+        asset_id: int | None = None,
+        candidats_asset_ids: list[int] | None = None,
+        avant: str | None = None,
+        apres: str | None = None,
+        jours_absence: int | None = None,
+    ) -> None:
+        cands = sorted(set(candidats_asset_ids or []))
+        emp = calculer_empreinte_proposition(
+            genre=genre,
+            id_edr=m.id_edr,
+            asset_id=asset_id,
+            avant=avant,
+            apres=apres,
+            etat=etat,
+            candidats_asset_ids=cands,
+        )
+        masquee, dec_val, jusqu_au = _verifier_decision(
+            decisions, int(m.source_id), m.id_edr, genre, emp, ref_maintenant
+        )
+        propositions_brutes.append(
+            PropositionChangementEdrOut(
+                source_id=int(m.source_id),
+                machine_edr_id=int(m.id),
+                id_edr=m.id_edr,
+                genre=genre,
+                empreinte=emp,
+                nom_hote=m.nom_hote,
+                numero_serie=m.numero_serie,
+                os_nom=m.os_nom,
+                os_type=m.os_type,
+                os_version=m.os_version,
+                categorie=cat,
+                etat=etat,
+                a_part=a_part,
+                groupable=groupable,
+                preselectionnable=preselectionnable,
+                asset_id=asset_id,
+                candidats_asset_ids=cands,
+                avant=avant,
+                apres=apres,
+                derniere_vue_le=_iso_utc(m.derniere_vue_le),
+                jours_absence=jours_absence,
+                masquee=masquee,
+                decision=dec_val,
+                jusqu_au=jusqu_au,
+            )
+        )
+
+    def _verifier_plus_vue(m: EdrMachine, cat: CategorieMachine, asset_id: int) -> None:
+        src = sources_par_id[int(m.source_id)]
+        # Si la source est en panne, on mesure l'absence par rapport a la derniere lecture reussie
+        # afin qu'aucune "Plus vue" ne soit creee du seul fait de la panne (critere C3).
+        if source_injoignable or src.dernier_statut == "erreur":
+            date_ref = src.derniere_lecture_le
+        else:
+            date_ref = ref_maintenant
+        if date_ref is None or m.derniere_vue_le is None:
+            return
+        ecart = date_ref - m.derniere_vue_le
+        if ecart > seuil_delta:
+            _ajouter_proposition(
+                m,
+                cat,
+                "plus_vue",
+                groupable=False,
+                preselectionnable=False,
+                asset_id=asset_id,
+                avant=_iso_utc(m.derniere_vue_le),
+                jours_absence=ecart.days,
+            )
+
+    for m in machines:
+        if m.id is None:
+            continue
+        cat = determiner_categorie(m.os_type, m.os_nom)
+        serie_norm = edr_moteur.normaliser_numero_serie(m.numero_serie)
+        sv = suivis.get((int(m.source_id), m.id_edr.casefold()))
+
+        if sv is not None and sv.asset_id is not None and sv.asset_id in assets_par_id:
+            asset = assets_par_id[sv.asset_id]
+            aid = int(asset.id)
+            rattachees_brutes.append(
+                MachineRattacheeEdrOut(
+                    source_id=int(m.source_id),
+                    machine_edr_id=int(m.id),
+                    id_edr=m.id_edr,
+                    asset_id=aid,
+                    mode_rattachement="suivi",
+                )
+            )
+            # Nom change (jamais pour les mobiles : leur nom d'hote peut contenir un nom de personne)
+            if cat != "mobile" and sv.nom_reference:
+                nom_actuel = edr_moteur.normaliser_nom_hote(m.nom_hote) or m.nom_hote.strip().lower()
+                nom_ref = edr_moteur.normaliser_nom_hote(sv.nom_reference) or sv.nom_reference.strip().lower()
+                if nom_actuel != nom_ref:
+                    _ajouter_proposition(
+                        m,
+                        cat,
+                        "nom_change",
+                        groupable=True,
+                        preselectionnable=True,
+                        asset_id=aid,
+                        avant=sv.nom_reference,
+                        apres=m.nom_hote,
+                    )
+            # Serie apparue ou changee
+            asset_serie_norm = edr_moteur.normaliser_numero_serie(asset.numero_serie)
+            if serie_norm and serie_norm != asset_serie_norm:
+                _ajouter_proposition(
+                    m,
+                    cat,
+                    "serie_changee",
+                    groupable=False,
+                    preselectionnable=False,
+                    asset_id=aid,
+                    avant=asset.numero_serie,
+                    apres=m.numero_serie,
+                )
+            _verifier_plus_vue(m, cat, aid)
+            continue
+
+        # Conflit : deux machines EDR actives portent la meme serie
+        if serie_norm and len(edr_par_serie.get(serie_norm, ())) > 1:
+            cands = [int(a.id) for a in assets_par_serie.get(serie_norm, ()) if a.id is not None]
+            _ajouter_proposition(
+                m,
+                cat,
+                "serie_double",
+                groupable=False,
+                preselectionnable=False,
+                candidats_asset_ids=cands,
+                apres=m.numero_serie,
+            )
+            continue
+
+        # Rapprochement par serie
+        if serie_norm and serie_norm in assets_par_serie:
+            cands = assets_par_serie[serie_norm]
+            if len(cands) == 1 and cands[0].id is not None:
+                aid = int(cands[0].id)
+                rattachees_brutes.append(
+                    MachineRattacheeEdrOut(
+                        source_id=int(m.source_id),
+                        machine_edr_id=int(m.id),
+                        id_edr=m.id_edr,
+                        asset_id=aid,
+                        mode_rattachement="serie_unique",
+                    )
+                )
+                _verifier_plus_vue(m, cat, aid)
+                continue
+            _ajouter_proposition(
+                m,
+                cat,
+                "serie_double",
+                groupable=False,
+                preselectionnable=False,
+                candidats_asset_ids=[int(a.id) for a in cands if a.id is not None],
+                apres=m.numero_serie,
+            )
+            continue
+
+        # Rapprochement par nom d'hote seul -> rattachement a confirmer (jamais automatique)
+        decomp = edr_moteur._decomposer_nom_hote(m.nom_hote)
+        compatibles: list[Asset] = []
+        if decomp is not None:
+            court_m, domaine_m = decomp
+            compatibles = [
+                a
+                for a, dom_a in assets_par_nom.get(court_m, ())
+                if domaine_m is None or dom_a is None or dom_a == domaine_m
+            ]
+        if compatibles:
+            cands_ids = [int(a.id) for a in compatibles if a.id is not None]
+            _ajouter_proposition(
+                m,
+                cat,
+                "rattachement",
+                groupable=False,
+                preselectionnable=False,
+                asset_id=cands_ids[0] if len(cands_ids) == 1 else None,
+                candidats_asset_ids=cands_ids,
+                apres=m.nom_hote,
+            )
+            continue
+
+        # Absente de Kikan -> Nouvelle machine
+        est_vm = (decomp is not None and decomp[0] in vm_noms) or (
+            (uu := edr_moteur.normaliser_uuid(m.uuid_materiel)) is not None and uu in vm_uuids
+        )
+        if cat == "mobile" and serie_norm is None:
+            etat: EtatNouvelle = "sans_serie"
+            presel = False
+            a_part = True
+        elif serie_norm is None:
+            etat = "sans_serie"
+            presel = False
+            a_part = False
+        elif est_vm:
+            etat = "vm"
+            presel = False
+            a_part = False
+        elif cat == "serveur":
+            etat = "serveur"
+            presel = False
+            a_part = False
+        elif cat == "a_classer":
+            etat = "a_classer"
+            presel = False
+            a_part = False
+        else:
+            etat = "absente"
+            presel = True
+            a_part = False
+
+        _ajouter_proposition(
+            m,
+            cat,
+            "nouvelle_machine",
+            etat=etat,
+            a_part=a_part,
+            groupable=True,
+            preselectionnable=presel,
+            apres=m.nom_hote,
+        )
+
+    # Filtrage par portee d'entite AVANT tout total ou reponse
+    if scope.globale:
+        propositions_scope = propositions_brutes
+        rattachees_scope = rattachees_brutes
+    else:
+        propositions_scope = [
+            p
+            for p in propositions_brutes
+            if p.asset_id is not None
+            and p.asset_id in assets_par_id
+            and scope.allows(assets_par_id[p.asset_id].entite_id)
+        ]
+        rattachees_scope = [
+            r
+            for r in rattachees_brutes
+            if r.asset_id in assets_par_id and scope.allows(assets_par_id[r.asset_id].entite_id)
+        ]
+
+    nb_masquees = sum(1 for p in propositions_scope if p.masquee)
+    visibles = [p for p in propositions_scope if inclure_masquees or not p.masquee]
+
+    if genre_filtre is not None:
+        visibles = [p for p in visibles if p.genre == genre_filtre]
+    if categorie_filtre is not None:
+        visibles = [p for p in visibles if p.categorie == categorie_filtre]
+
+    compteurs: dict[str, int] = {}
+    for p in visibles:
+        compteurs[p.genre] = compteurs.get(p.genre, 0) + 1
+
+    return ChangementsEdrOut(
+        source_active=True,
+        mode_actif=mode_actif,
+        source_injoignable=source_injoignable,
+        avertissement=AVERTISSEMENT_INJOIGNABLE if source_injoignable else None,
+        derniere_lecture_le=_iso_utc(derniere_lecture),
+        seuil_obsolescence_jours=seuil_jours,
+        total_propositions=len(visibles),
+        nb_masquees=nb_masquees,
+        compteurs_par_genre=compteurs,
+        propositions=visibles,
+        rattachees=rattachees_scope,
+    )
+
+
+def vu_par_edr(session: Session, asset_id: int, scope: Scope) -> VuParEdrOut:
+    """Renvoie l'encart en lecture seule 'Vu par l'EDR' pour une fiche de materiel (404 hors portee)."""
+    asset = session.get(Asset, asset_id)
+    if asset is None or not scope.allows(asset.entite_id):
+        raise HTTPException(404, "Not Found")
+
+    reglages = edr_socle.lire_reglages(session)
+    if not bool(reglages["actif"]):
+        return VuParEdrOut(source_active=False, vu=False)
+
+    mode_actif = str(reglages["mode"])
+    sources, source_injoignable, derniere_lecture = _etat_sources_changements(session, mode_actif)
+    sources_par_id = {int(s.id): s for s in sources if s.id is not None}
+    if not sources_par_id:
+        return VuParEdrOut(
+            source_active=True,
+            vu=False,
+            source_injoignable=source_injoignable,
+            avertissement=AVERTISSEMENT_INJOIGNABLE if source_injoignable else None,
+            derniere_lecture_le=_iso_utc(derniere_lecture),
+        )
+
+    source_ids = sorted(sources_par_id.keys())
+    machine: EdrMachine | None = None
+
+    # 1. Recherche via edr_suivi
+    suivi = session.exec(
+        select(EdrSuivi)
+        .where(EdrSuivi.asset_id == asset.id, col(EdrSuivi.source_id).in_(source_ids))
+        .order_by(EdrSuivi.id)
+    ).first()
+    if suivi is not None:
+        machine = session.exec(
+            select(EdrMachine).where(
+                EdrMachine.source_id == suivi.source_id,
+                EdrMachine.id_edr == suivi.id_edr,
+                col(EdrMachine.disparue_le).is_(None),
+            )
+        ).first()
+
+    # 2. Repli : correspondance unique par numero de serie (casse ignoree)
+    if machine is None:
+        serie_norm = edr_moteur.normaliser_numero_serie(asset.numero_serie)
+        if serie_norm:
+            candidates = [
+                m
+                for m in session.exec(
+                    select(EdrMachine).where(
+                        col(EdrMachine.source_id).in_(source_ids),
+                        col(EdrMachine.disparue_le).is_(None),
+                        col(EdrMachine.numero_serie).is_not(None),
+                    )
+                ).all()
+                if edr_moteur.normaliser_numero_serie(m.numero_serie) == serie_norm
+            ]
+            if len(candidates) == 1:
+                machine = candidates[0]
+
+    if machine is None:
+        return VuParEdrOut(
+            source_active=True,
+            vu=False,
+            source_injoignable=source_injoignable,
+            avertissement=AVERTISSEMENT_INJOIGNABLE if source_injoignable else None,
+            derniere_lecture_le=_iso_utc(derniere_lecture),
+        )
+
+    src = sources_par_id[int(machine.source_id)]
+    return VuParEdrOut(
+        source_active=True,
+        vu=True,
+        source_injoignable=source_injoignable or src.dernier_statut == "erreur",
+        avertissement=AVERTISSEMENT_INJOIGNABLE if (source_injoignable or src.dernier_statut == "erreur") else None,
+        source_nom=src.nom,
+        derniere_lecture_le=_iso_utc(src.derniere_lecture_le or derniere_lecture),
+        nom_hote=machine.nom_hote,
+        numero_serie=machine.numero_serie,
+        os_nom=machine.os_nom,
+        os_type=machine.os_type,
+        os_version=machine.os_version,
+        derniere_vue_le=_iso_utc(machine.derniere_vue_le),
+    )
