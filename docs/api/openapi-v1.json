@@ -45338,7 +45338,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou ticket de securite ; jeton outil : sans correctifs_ecriture ; jeton assistant : sans correctifs_appareils_ecriture, sans simulation, ou technicien_id d'une autre personne"
+            "description": "Droit insuffisant pour ce jeton ; jeton assistant : confirmation_requise (ecriture sans simulation, par lot ou non confirmable) ; ou ticket de securite ; jeton outil : sans correctifs_ecriture ou correctifs_lecture ; jeton assistant : sans correctifs_deploiement_ecriture, sans correctifs_lecture, ou sans simulation"
           },
           "404": {
             "content": {

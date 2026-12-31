@@ -439,3 +439,12 @@ def test_deploiement_ancien_outil_sur_carte_et_conflit_409_si_modifie(base):
     assert code == 409
     assert s.get(TicketCorrectif, base["t_cor"].id).outil == "Ansible"
 
+
+def test_deploiement_texte_403_openapi():
+    from app import openapi_v1
+    doc = openapi_v1.document_v1()
+    desc_403 = doc["paths"]["/v1/tickets/{reference}/correctif/deploiement"]["post"]["responses"]["403"]["description"]
+    assert "correctifs_deploiement_ecriture" in desc_403
+    assert "correctifs_lecture" in desc_403
+    assert "correctifs_appareils_ecriture" not in desc_403
+

@@ -45,6 +45,9 @@ _REFUS = _erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite", 404: INTR
 REFUS_ASSISTANT = (ECRITURE_REFUSEE + " ; ou ticket de securite ; jeton outil : sans correctifs_ecriture ; jeton assistant : "
                    "sans correctifs_appareils_ecriture, sans "
                "simulation, ou technicien_id d'une autre personne")
+REFUS_DEPLOIEMENT = (ECRITURE_REFUSEE + " ; ou ticket de securite ; jeton outil : sans correctifs_ecriture ou "
+                     "correctifs_lecture ; jeton assistant : sans correctifs_deploiement_ecriture, sans "
+                     "correctifs_lecture, ou sans simulation")
 
 
 class AppareilsSimuleOut(BaseModel):
@@ -57,9 +60,16 @@ class AppareilsSimuleOut(BaseModel):
 # Code a part (202) : un second schema sous le 200 des jetons outil romprait le contrat /v1.
 SIMULE = {202: {"model": AppareilsSimuleOut,
                 "description": "Jeton assistant : carte proposee, rien n'est ecrit avant le clic de la personne"}}
-_REFUS_CONFIRMABLE = {**SIMULE, **_erreurs({403: REFUS_ASSISTANT, 404: INTROUVABLE,
-                      409: "Ticket ferme ou annule, resultat non modifiable ou nombre annonce depasse", 422: "Demande refusee",
-                      429: TROP_EN_ATTENTE})}
+
+
+def _refus_confirmable(refus_403: str) -> dict:
+    return {**SIMULE, **_erreurs({403: refus_403, 404: INTROUVABLE,
+            409: "Ticket ferme ou annule, resultat non modifiable ou nombre annonce depasse", 422: "Demande refusee",
+            429: TROP_EN_ATTENTE})}
+
+
+_REFUS_CONFIRMABLE = _refus_confirmable(REFUS_ASSISTANT)
+_REFUS_DEPLOIEMENT = _refus_confirmable(REFUS_DEPLOIEMENT)
 
 
 def _proposer_appareils(request: Request, session: Session, auth: ApiAuth, genre: str, reference: str, saisie: dict,
@@ -241,7 +251,7 @@ def delete_appareil_v1(request: Request, ligne_id: IdLigne, reference: str = Ref
 @router.post(_BASE + "/deploiement", response_model=AppareilsEcritsOut, response_model_exclude_unset=True,
              summary=("Valider le deploiement general : les echecs sont saisis, les autres appareils a faire sont corriges "
                       "(jeton assistant : sous confirmation, 202 AppareilsSimuleOut)"),
-             description="Exige aussi correctifs_lecture : le nombre annonce vient de la liste.", responses=_REFUS_CONFIRMABLE,
+             description="Exige aussi correctifs_lecture : le nombre annonce vient de la liste.", responses=_REFUS_DEPLOIEMENT,
              openapi_extra=_droit("correctifs_ecriture", "correctifs_deploiement_ecriture"))
 def post_deploiement_v1(request: Request, data: Deploiement, reference: str = ReferenceSansNul, dry_run: bool = False,
                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
