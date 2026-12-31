@@ -13279,6 +13279,124 @@
         "title": "ProchaineActionOut",
         "type": "object"
       },
+      "PropositionEdrOut": {
+        "properties": {
+          "cle_rapprochement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cle Rapprochement"
+          },
+          "cves_trouvees": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cves Trouvees",
+            "type": "array"
+          },
+          "deja_sur_ticket": {
+            "title": "Deja Sur Ticket",
+            "type": "boolean"
+          },
+          "derniere_vue_le": {
+            "title": "Derniere Vue Le",
+            "type": "string"
+          },
+          "id_edr": {
+            "title": "Id Edr",
+            "type": "string"
+          },
+          "logiciels_trouves": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Logiciels Trouves",
+            "type": "array"
+          },
+          "machine_edr_id": {
+            "title": "Machine Edr Id",
+            "type": "integer"
+          },
+          "niveau": {
+            "enum": [
+              "concerne_cve",
+              "a_verifier_produit"
+            ],
+            "title": "Niveau",
+            "type": "string"
+          },
+          "nom": {
+            "title": "Nom",
+            "type": "string"
+          },
+          "nom_hote": {
+            "title": "Nom Hote",
+            "type": "string"
+          },
+          "objet_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objet Id"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "integer"
+          },
+          "statut_kikan": {
+            "enum": [
+              "rapprochee",
+              "ambiguite",
+              "hors_inventaire"
+            ],
+            "title": "Statut Kikan",
+            "type": "string"
+          },
+          "type_objet": {
+            "anyOf": [
+              {
+                "enum": [
+                  "asset",
+                  "machine_virtuelle"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type Objet"
+          }
+        },
+        "required": [
+          "machine_edr_id",
+          "source_id",
+          "id_edr",
+          "nom",
+          "nom_hote",
+          "niveau",
+          "cves_trouvees",
+          "logiciels_trouves",
+          "statut_kikan",
+          "type_objet",
+          "objet_id",
+          "cle_rapprochement",
+          "derniere_vue_le",
+          "deja_sur_ticket"
+        ],
+        "title": "PropositionEdrOut",
+        "type": "object"
+      },
       "PropositionIn": {
         "additionalProperties": false,
         "description": "Bornes larges ici (format) ; une valeur hors liste ou un titre trop long est ignore par le service.",
@@ -13392,6 +13510,208 @@
           "champs_ignores"
         ],
         "title": "PropositionOut",
+        "type": "object"
+      },
+      "PropositionsEdrOut": {
+        "properties": {
+          "avis_importe": {
+            "title": "Avis Importe",
+            "type": "boolean"
+          },
+          "comptes_exacts": {
+            "title": "Comptes Exacts",
+            "type": "boolean"
+          },
+          "couverture_configuree": {
+            "title": "Couverture Configuree",
+            "type": "boolean"
+          },
+          "derniere_lecture_le": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derniere Lecture Le"
+          },
+          "donnees_anciennes": {
+            "title": "Donnees Anciennes",
+            "type": "boolean"
+          },
+          "etat_cves": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lue",
+                  "non_lue"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etat Cves"
+          },
+          "etat_logiciels": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lue",
+                  "non_lue"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Etat Logiciels"
+          },
+          "machines_kikan_couvertes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machines Kikan Couvertes"
+          },
+          "machines_kikan_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Machines Kikan Total"
+          },
+          "motif_troncature": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motif Troncature"
+          },
+          "motifs_troncature": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Motifs Troncature",
+            "type": "array"
+          },
+          "nb_a_verifier_produit": {
+            "title": "Nb A Verifier Produit",
+            "type": "integer"
+          },
+          "nb_concerne_cve": {
+            "title": "Nb Concerne Cve",
+            "type": "integer"
+          },
+          "nb_hors_couverture": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nb Hors Couverture"
+          },
+          "nb_sans_correspondance": {
+            "title": "Nb Sans Correspondance",
+            "type": "integer"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "par_page": {
+            "title": "Par Page",
+            "type": "integer"
+          },
+          "propositions": {
+            "items": {
+              "$ref": "#/components/schemas/PropositionEdrOut"
+            },
+            "title": "Propositions",
+            "type": "array"
+          },
+          "seuil_alerte_heures": {
+            "title": "Seuil Alerte Heures",
+            "type": "integer"
+          },
+          "seuil_obsolescence_jours": {
+            "title": "Seuil Obsolescence Jours",
+            "type": "integer"
+          },
+          "source_active": {
+            "title": "Source Active",
+            "type": "boolean"
+          },
+          "sources_anciennes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sources Anciennes",
+            "type": "array"
+          },
+          "ticket_reference": {
+            "title": "Ticket Reference",
+            "type": "string"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          },
+          "total_propositions": {
+            "title": "Total Propositions",
+            "type": "integer"
+          },
+          "tronque": {
+            "title": "Tronque",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ticket_reference",
+          "source_active",
+          "avis_importe",
+          "couverture_configuree",
+          "derniere_lecture_le",
+          "donnees_anciennes",
+          "sources_anciennes",
+          "seuil_alerte_heures",
+          "seuil_obsolescence_jours",
+          "machines_kikan_total",
+          "machines_kikan_couvertes",
+          "nb_concerne_cve",
+          "nb_a_verifier_produit",
+          "total_propositions",
+          "nb_sans_correspondance",
+          "nb_hors_couverture",
+          "tronque",
+          "comptes_exacts",
+          "motif_troncature",
+          "motifs_troncature",
+          "page",
+          "par_page",
+          "total_pages",
+          "propositions"
+        ],
+        "title": "PropositionsEdrOut",
         "type": "object"
       },
       "RapportAccesOut": {
@@ -20167,7 +20487,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.92.0"
+    "version": "1.93.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -45086,6 +45406,180 @@
           "correctifs_ecriture",
           "correctifs_lecture"
         ]
+      }
+    },
+    "/v1/tickets/{reference}/correctif/propositions-edr": {
+      "get": {
+        "description": "Assistant informatique uniquement (droit dedie edr_propositions_lecture, absent par defaut ; jeton outil : 403). Refuse en 404 si le droit manque ou si le compte responsable du jeton perd le role informatique ou est desactive. Kikan controle le jeton, pas la personne qui parle a l'assistant : ce jeton est reserve a l'assistant du service informatique et ne doit jamais etre mis dans l'assistant general.",
+        "operationId": "get_propositions_edr_v1_v1_tickets__reference__correctif_propositions_edr_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "reference",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "pattern": "^[^\\x00]*$",
+              "title": "Reference",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "par_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Par Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "niveau",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "concerne_cve",
+                    "a_verifier_produit"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Niveau"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropositionsEdrOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton ; jeton outil refuse (assistant informatique seulement) ; ou ticket de securite"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Introuvable ou hors perimetre du jeton (l'existence n'est jamais revelee)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lister les propositions EDR d'un ticket de correctif (assistant informatique, lecture tracee)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "edr_propositions_lecture"
       }
     },
     "/v1/tickets/{reference}/pieces-jointes": {

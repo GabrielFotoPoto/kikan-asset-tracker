@@ -113,6 +113,8 @@ export default {
   "jetons.droit.tickets_creation.court": "Create a ticket",
   "jetons.droit.correctifs_lecture.libelle": "Read the details of security patch tickets (sensitive permission: link, analysis, workaround; audited read) and the public CERT-FR advisories proposed by the watch",
   "jetons.droit.correctifs_lecture.court": "Read patch details and advisories",
+  "jetons.droit.edr_propositions_lecture.libelle": "Read EDR proposals for patch tickets (machine names and vulnerabilities: sensitive permission, IT only, audited read; Kikan checks the token, not the assistant user: reserved for the IT assistant, never in the general assistant)",
+  "jetons.droit.edr_propositions_lecture.court": "Read EDR proposals",
   "jetons.droit.correctifs_ecriture.libelle": "Edit the details of security patch tickets, including the importance that sets the due date",
   "jetons.droit.correctifs_ecriture.court": "Edit patch details",
   "jetons.droit.tickets_securite_ecriture.libelle": "Qualify and investigate ticket security files, dismiss a suspicion (sensitive permission, IT; refused with 403 for tool tokens on /v1, not offered to tools in UI)",

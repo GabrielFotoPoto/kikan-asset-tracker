@@ -113,6 +113,8 @@ export default {
   "jetons.droit.tickets_creation.court": "Créer un ticket",
   "jetons.droit.correctifs_lecture.libelle": "Lire la fiche des tickets de correctif de sécurité (droit sensible : lien, analyse, contournement ; lecture tracée) et les avis publics du CERT-FR proposés par la veille",
   "jetons.droit.correctifs_lecture.court": "Lire les fiches et avis de correctif",
+  "jetons.droit.edr_propositions_lecture.libelle": "Lire les propositions EDR des tickets de correctif (noms de machines et vulnérabilités : droit sensible, informatique uniquement, lecture tracée ; Kikan contrôle le jeton, pas l'utilisateur de l'assistant : réservé à l'assistant du service informatique, jamais dans l'assistant général)",
+  "jetons.droit.edr_propositions_lecture.court": "Lire les propositions EDR",
   "jetons.droit.correctifs_ecriture.libelle": "Modifier la fiche des tickets de correctif de sécurité, dont l'importance qui fixe l'échéance",
   "jetons.droit.correctifs_ecriture.court": "Modifier les fiches de correctif",
   "jetons.droit.tickets_securite_ecriture.libelle": "Qualifier et instruire les dossiers sécurité des tickets, écarter une suspicion (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",

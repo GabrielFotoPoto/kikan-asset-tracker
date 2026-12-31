@@ -578,18 +578,20 @@ def lister_propositions(
     par_page: int = PAR_PAGE_DEFAUT,
     niveau_filtre: Literal["concerne_cve", "a_verifier_produit"] | None = None,
     ip: str | None = None,
+    acteur: str | None = None,
 ) -> PropositionsEdrOut:
     """Calcule et pagine les propositions EDR d'un ticket de correctif avec trace scellee obligatoire."""
     ticket, cor = _verifier_ticket_correctif(session, ticket_id)
     ctx = _preparer_contexte_edr(session, scope, _maintenant())
     avis_importe = bool(cor.avis_copie)
+    acteur_trace = acteur or svc.audit_actor(account)
 
     if not ctx.actif:
         detail = (
             f"actif=non cve=0 produit=0 sans=0 "
             f"hors_couverture={ctx.nb_hors_couverture if ctx.couverture_configuree else 'non_configure'} tronque=non"
         )
-        _sceller_lecture_ou_503(session, svc.audit_actor(account), ticket.reference, ip=ip, detail=detail)
+        _sceller_lecture_ou_503(session, acteur_trace, ticket.reference, ip=ip, detail=detail)
         return PropositionsEdrOut(
             ticket_reference=ticket.reference,
             source_active=False,
@@ -717,7 +719,7 @@ def lister_propositions(
         f"hors_couverture={ctx.nb_hors_couverture if ctx.couverture_configuree else 'non_configure'} "
         f"tronque={'oui' if tronque else 'non'}"
     )
-    _sceller_lecture_ou_503(session, svc.audit_actor(account), ticket.reference, ip=ip, detail=detail_audit)
+    _sceller_lecture_ou_503(session, acteur_trace, ticket.reference, ip=ip, detail=detail_audit)
 
     return PropositionsEdrOut(
         ticket_reference=ticket.reference,

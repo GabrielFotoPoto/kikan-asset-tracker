@@ -36,6 +36,7 @@ from sqlalchemy.orm import defer
 from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc, audit_attente,
+                edr_propositions,
                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                accueil_service, campagnes, correctifs, durees_reglages, echeance_api, echeance_regles, expediteur_inconnu,
                integration, parametrage_api, parametrage_regles, parametrage_service,
@@ -82,7 +83,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.92.0"
+API_V1_VERSION = "1.93.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -7218,6 +7219,46 @@ def synchroniser_api_edr_v1(request: Request, data: edr_sync.SynchroniserEdrIn |
         alerte_confirmee=alerte_confirmee,
         action_audit="api_edr_sync",
         ip=client_ip(request),
+    )
+
+
+@router.get("/tickets/{reference}/correctif/propositions-edr", response_model=edr_propositions.PropositionsEdrOut,
+            summary="Lister les propositions EDR d'un ticket de correctif (assistant informatique, lecture tracee)",
+            description=("Assistant informatique uniquement (droit dedie edr_propositions_lecture, absent par defaut ; "
+                         "jeton outil : 403). Refuse en 404 si le droit manque ou si le compte responsable du jeton "
+                         "perd le role informatique ou est desactive. Kikan controle le jeton, pas la personne qui "
+                         "parle a l'assistant : ce jeton est reserve a l'assistant du service informatique et ne doit "
+                         "jamais etre mis dans l'assistant general."),
+            responses=_erreurs({403: DROIT_INSUFFISANT + " ; jeton outil refuse (assistant informatique seulement) ; ou ticket de securite",
+                                404: INTROUVABLE, 503: LECTURE_503}),
+            openapi_extra=_droit("edr_propositions_lecture"))
+def get_propositions_edr_v1(
+    reference: str = ReferenceSansNul,
+    page: int = Query(1, ge=1, le=10_000),
+    par_page: int = Query(edr_propositions.PAR_PAGE_DEFAUT, ge=1, le=edr_propositions.PAR_PAGE_MAX),
+    niveau: Literal["concerne_cve", "a_verifier_produit"] | None = Query(None),
+    auth: ApiAuth = Depends(api_auth),
+    session: Session = Depends(get_session),
+):
+    if not auth.assistant:
+        raise HTTPException(403, "Lecture des propositions EDR réservée aux assistants informatique")
+    if not auth.has("edr_propositions_lecture"):
+        raise HTTPException(404, INTROUVABLE)
+    responsable = postes_demandes.compte_createur(session, auth.token)
+    if responsable is None or not responsable.actif or getattr(responsable.role, "value", responsable.role) != "informatique":
+        raise HTTPException(404, INTROUVABLE)
+    ticket = _ticket_by_ref(session, auth, reference)
+    _refuser_si_securite(ticket)
+    return edr_propositions.lister_propositions(
+        session,
+        auth.account,
+        ticket.id,
+        scope=auth.scope,
+        page=page,
+        par_page=par_page,
+        niveau_filtre=niveau,
+        ip=auth.ip,
+        acteur=auth.actor,
     )
 
 
