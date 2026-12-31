@@ -515,14 +515,30 @@ def synchro_en_cours() -> bool:
         return False
 
 
+def lire_etats_parties_api(
+    session: Session,
+    *,
+    reglages: dict | None = None,
+) -> tuple[Literal["lue", "non_lue"], Literal["lue", "non_lue"]]:
+    """Renvoie (etat_cves, etat_logiciels) en lecture seule sans verrou hors-pool."""
+    reg = reglages if reglages is not None else edr_socle.lire_reglages(session)
+    brut = _lire_etat_brut(session)
+    etat_cves: Literal["lue", "non_lue"] = (
+        "lue" if reg["lire_cves"] and brut.get("etat_cves") == "lue" else "non_lue"
+    )
+    etat_log: Literal["lue", "non_lue"] = (
+        "lue" if reg["lire_logiciels"] and brut.get("etat_logiciels") == "lue" else "non_lue"
+    )
+    return etat_cves, etat_log
+
+
 def lire_etat_api(session: Session) -> dict:
     reglages = edr_socle.lire_reglages(session)
     brut = _lire_etat_brut(session)
     statut = brut.get("dernier_statut")
     if statut not in ("ok", "erreur", "a_confirmer"):
         statut = None
-    etat_cves = brut.get("etat_cves") if reglages["lire_cves"] and brut.get("etat_cves") == "lue" else "non_lue"
-    etat_log = brut.get("etat_logiciels") if reglages["lire_logiciels"] and brut.get("etat_logiciels") == "lue" else "non_lue"
+    etat_cves, etat_log = lire_etats_parties_api(session, reglages=reglages)
     return {
         "en_cours": synchro_en_cours(),
         "mode_actif": reglages["mode"],
@@ -584,8 +600,8 @@ def tester_connexion(
             client_id=cid,
             client_secret=csec,
             account_id=acc,
-            lire_cves=lire_cves,
-            lire_logiciels=lire_log,
+            lire_cves=bool(reglages["lire_cves"]),
+            lire_logiciels=bool(reglages["lire_logiciels"]),
         )
         audit_scelle(
             session,
@@ -742,6 +758,8 @@ def _enregistrer_resultat_sync(
             ip=ip,
             cves_machine_inconnue=collecte.cves_machine_inconnue,
             logiciels_machine_inconnue=collecte.logiciels_machine_inconnue,
+            lire_cves=bool(reglages["lire_cves"]),
+            lire_logiciels=bool(reglages["lire_logiciels"]),
         )
         if statut_ecrit == "a_confirmer":
             prochain = maintenant + timedelta(hours=freq_h)
@@ -988,9 +1006,8 @@ def passage_planifie() -> None:
     with Session(engine) as session:
         if not est_due(session):
             return
-    with verrou_unique(VERROU_SYNC_API) as pris:
-        if not pris:
-            return
+
+    def _executer_si_due() -> None:
         with Session(engine) as session:
             if not est_due(session):
                 return
@@ -1000,3 +1017,6 @@ def passage_planifie() -> None:
             action_audit="edr_api_sync_planifiee",
             ip=None,
         )
+
+    # Ne jamais bloquer reminders._loop si le serveur EDR ne repond pas ; si occupe, sortir sans erreur.
+    demarrer_tache_verrouillee(_executer_si_due)

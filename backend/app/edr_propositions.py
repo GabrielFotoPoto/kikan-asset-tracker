@@ -35,7 +35,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, col, select
 
-from . import correctifs_appareils as appareils, edr_moteur, edr_socle, tickets as svc
+from . import correctifs_appareils as appareils, edr_moteur, edr_socle, edr_sync, tickets as svc
 from .audit import JournalOccupe, audit_scelle, sceller, trace
 from .models import (
     Account,
@@ -85,6 +85,8 @@ class PropositionsEdrOut(BaseModel):
     sources_anciennes: list[str]
     seuil_alerte_heures: int
     seuil_obsolescence_jours: int
+    etat_cves: Literal["lue", "non_lue"] | None = None
+    etat_logiciels: Literal["lue", "non_lue"] | None = None
     machines_kikan_total: int | None
     machines_kikan_couvertes: int | None
     nb_concerne_cve: int
@@ -427,6 +429,10 @@ def lister_propositions(
     seuil_alerte = int(reglages["seuil_alerte_heures"])
     derniere_lec, sources_anciennes = _etat_sources(session, maintenant, seuil_alerte, actif, mode_actif)
     donnees_anciennes = bool(sources_anciennes)
+    if mode_actif == "api":
+        etat_cves, etat_logiciels = edr_sync.lire_etats_parties_api(session, reglages=reglages)
+    else:
+        etat_cves, etat_logiciels = None, None
 
     types_suivis_noms = edr_socle.types_materiel_suivis_noms(session)
     couverture_configuree = bool(types_suivis_noms)
@@ -452,6 +458,8 @@ def lister_propositions(
             sources_anciennes=[],
             seuil_alerte_heures=seuil_alerte,
             seuil_obsolescence_jours=seuil_obsolescence,
+            etat_cves=etat_cves,
+            etat_logiciels=etat_logiciels,
             machines_kikan_total=total_kikan,
             machines_kikan_couvertes=0 if couverture_configuree else None,
             nb_concerne_cve=0,
@@ -608,6 +616,8 @@ def lister_propositions(
         sources_anciennes=sources_anciennes,
         seuil_alerte_heures=seuil_alerte,
         seuil_obsolescence_jours=seuil_obsolescence,
+        etat_cves=etat_cves,
+        etat_logiciels=etat_logiciels,
         machines_kikan_total=machines_kikan_total,
         machines_kikan_couvertes=machines_kikan_couvertes,
         nb_concerne_cve=nb_cve,

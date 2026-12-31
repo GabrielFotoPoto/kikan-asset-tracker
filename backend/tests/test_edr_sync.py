@@ -1708,3 +1708,260 @@ def test_tls_certificat_non_approuve_leve_reseau_sans_envoi_identifiants(
         assert res["ok"] is False
         assert "TLS" in (res["motif"] or "")
         assert len(srv.appels) == 0
+
+
+# --- Second avis T2 (Helium-High-1) : 6 points ---
+
+
+def _peupler_cliche_api_complet(session: Session, nb: int = 6) -> EdrSource:
+    src = EdrSource(
+        nom=edr_sync.NOM_SOURCE_API,
+        mode="api",
+        derniere_lecture_le=datetime(2026, 12, 29, 8, 0, 0),
+        dernier_statut="ok",
+    )
+    session.add(src)
+    session.flush()
+    for i in range(1, nb + 1):
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr=f"ZZ-TEST-H1-{i:03d}",
+            nom_hote=f"ZZ-TEST-H1-PC-{i:03d}",
+            derniere_vue_le=datetime(2026, 12, 29, 8, 0, 0),
+        )
+        session.add(m)
+        session.flush()
+        session.add(EdrMachineCve(machine_id=m.id, cve_id=f"CVE-2026-91{i:03d}"))
+        session.add(EdrMachineLogiciel(machine_id=m.id, produit=f"Prod-{i}", version="1.0", editeur="Demo"))
+    session.commit()
+    return src
+
+
+def test_h1_p1_cves_ou_logiciels_a_zero_passe_a_confirmer_avec_code_distinct(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    _peupler_cliche_api_complet(session_memoire, nb=6)
+
+    machines_6 = [_machine_spec(f"ZZ-TEST-H1-{i:03d}", f"ZZ-TEST-H1-PC-{i:03d}") for i in range(1, 7)]
+    cves_6 = [{"machine_id": f"ZZ-TEST-H1-{i:03d}", "cve_id": f"CVE-2026-91{i:03d}"} for i in range(1, 7)]
+    logs_6 = [
+        {"machine_id": f"ZZ-TEST-H1-{i:03d}", "normalized_product": f"Prod-{i}", "normalized_installed_version": "1.0"}
+        for i in range(1, 7)
+    ]
+
+    scenario = {"cves": [], "logs": logs_6}
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": machines_6, "total_count": 6, "next_cursor": None})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": scenario["cves"], "total_count": len(scenario["cves"]), "next_cursor": None})
+        if path == adaptateur.CHEMIN_LOGICIELS:
+            return _json_rep({"assets": scenario["logs"], "total_count": len(scenario["logs"]), "next_cursor": None})
+        return 404, {}, b""
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=True)
+
+        # 1. CVE tombent a 0 (> MIN_DISPARUES) -> a_confirmer, code distinct, rien ecrit
+        res_cve = _executer_cycle(session_memoire, monkeypatch, confirmer_disparitions=False, ssl_context=ctx_cli)
+        assert res_cve["statut"] == "a_confirmer"
+        assert res_cve["alerte_reduction"]["code"] == "cves_vides"
+        assert res_cve["alerte_reduction"]["actives"] == 6
+        assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 6
+
+        # 2. Logiciels tombent a 0 (> MIN_DISPARUES) -> a_confirmer, code distinct, rien ecrit
+        scenario["cves"] = cves_6
+        scenario["logs"] = []
+        res_log = _executer_cycle(session_memoire, monkeypatch, confirmer_disparitions=False, ssl_context=ctx_cli)
+        assert res_log["statut"] == "a_confirmer"
+        assert res_log["alerte_reduction"]["code"] == "logiciels_vides"
+        assert res_log["alerte_reduction"]["actives"] == 6
+        assert len(session_memoire.exec(select(EdrMachineLogiciel)).all()) == 6
+
+        # 3. Forte baisse sans arriver a 0 (1 sur 6) -> acceptee sans confirmation
+        scenario["cves"] = cves_6[:1]
+        scenario["logs"] = logs_6[:1]
+        res_baisse = _executer_cycle(session_memoire, monkeypatch, confirmer_disparitions=False, ssl_context=ctx_cli)
+        assert res_baisse["statut"] == "ok"
+        assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 1
+        assert len(session_memoire.exec(select(EdrMachineLogiciel)).all()) == 1
+
+        # 4. Repeupler 6 CVE, puis confirmer manuellement un retour a 0 -> accepte
+        scenario["cves"] = cves_6
+        scenario["logs"] = logs_6
+        assert _executer_cycle(session_memoire, monkeypatch, ssl_context=ctx_cli)["statut"] == "ok"
+        scenario["cves"] = []
+        res_conf = _executer_cycle(session_memoire, monkeypatch, confirmer_disparitions=True, ssl_context=ctx_cli)
+        assert res_conf["statut"] == "ok"
+        assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 0
+
+
+def test_h1_p2_propositions_expose_etat_cves_et_etat_logiciels(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    compte = Account(username="admin-h1", password_hash="x", role=Role.informatique, active=True)
+    session_memoire.add(compte)
+    ticket = Ticket(
+        reference="TKT-H1-001",
+        nature_code="correctif",
+        titre="Correctif test",
+        statut="ouvert",
+        cree_par="admin-h1",
+    )
+    session_memoire.add(ticket)
+    session_memoire.flush()
+    cor = TicketCorrectif(
+        ticket_id=ticket.id,
+        actif=True,
+        delai_court_jours=7,
+        delai_long_jours=30,
+        alerte_avant_jours=3,
+        echeance_le=date(2027, 1, 15),
+        avis_copie=json.dumps({"cves": ["CVE-2026-99999"], "produits": []}),
+    )
+    session_memoire.add(cor)
+    session_memoire.commit()
+    monkeypatch.setattr(edr_propositions, "_sceller_lecture_ou_503", lambda *a, **kw: None)
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": [_machine_spec("ZZ-TEST-P2", "ZZ-TEST-PC-P2")], "total_count": 1})
+        if path == adaptateur.CHEMIN_LOGICIELS:
+            return _json_rep({"assets": [], "total_count": 0})
+        return 404, {}, b""
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=False, lire_logiciels=True)
+        res = _executer_cycle(session_memoire, monkeypatch, ssl_context=ctx_cli)
+        assert res["statut"] == "ok"
+
+        out_api = edr_propositions.lister_propositions(session_memoire, compte, ticket.id, scope=GLOBAL)
+        assert out_api.etat_cves == "non_lue"
+        assert out_api.etat_logiciels == "lue"
+
+        edr_socle.enregistrer_reglages(session_memoire, {"mode": "csv"})
+        session_memoire.commit()
+        out_csv = edr_propositions.lister_propositions(session_memoire, compte, ticket.id, scope=GLOBAL)
+        assert out_csv.etat_cves is None
+        assert out_csv.etat_logiciels is None
+
+
+def test_h1_p3_passage_planifie_non_bloquant_et_une_seule_lecture(session_memoire, env_edr, monkeypatch):
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "127.0.0.1:8443")
+    _configurer_mode_api(session_memoire, "https://127.0.0.1:8443")
+    monkeypatch.setattr(edr_sync, "engine", session_memoire.get_bind())
+
+    verrou_pris = threading.Event()
+    debut_cycle = threading.Event()
+    debloquer = threading.Event()
+    appels_cycle = {"n": 0}
+
+    @contextmanager
+    def faux_verrou(cle):
+        assert cle == edr_sync.VERROU_SYNC_API
+        if verrou_pris.is_set():
+            yield False
+        else:
+            verrou_pris.set()
+            try:
+                yield True
+            finally:
+                verrou_pris.clear()
+
+    def faux_cycle(**kwargs):
+        appels_cycle["n"] += 1
+        debut_cycle.set()
+        debloquer.wait(timeout=5)
+        return {"statut": "ok"}
+
+    monkeypatch.setattr(edr_sync, "verrou_unique", faux_verrou)
+    monkeypatch.setattr(edr_sync, "_executer_cycle_sans_session_ouverte", faux_cycle)
+
+    t0 = time.monotonic()
+    edr_sync.passage_planifie()
+    duree = time.monotonic() - t0
+    assert duree < 2.0
+    assert debut_cycle.wait(timeout=2.0)
+
+    # Second passage rapproche pendant que le premier tourne : sort sans erreur, pas de seconde lecture
+    edr_sync.passage_planifie()
+    time.sleep(0.1)
+    assert appels_cycle["n"] == 1
+
+    debloquer.set()
+    for _ in range(50):
+        if not verrou_pris.is_set():
+            break
+        time.sleep(0.02)
+    assert appels_cycle["n"] == 1
+
+
+def test_h1_p4_url_api_et_hote_port_refusent_arobase_sans_id_et_port_zero():
+    for mauvaise in (
+        "https://@api.exemple.test",
+        "https://:@api.exemple.test",
+        "https://api.exemple.test:0",
+    ):
+        with pytest.raises(ValueError):
+            edr_socle.normaliser_url_api(mauvaise)
+
+    for mauvais_hote in (
+        "api.exemple.test:0",
+        "@api.exemple.test",
+        ":@api.exemple.test",
+    ):
+        assert edr_socle.normaliser_hote_port_spec(mauvais_hote) is None
+
+
+def test_h1_p5_machine_id_trop_long_cves_et_logiciels_non_tronque_compte_inconnu(tmp_path, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    id_120 = "M" * edr_import.MAX_LONGUEUR_ID_EDR
+    id_126 = id_120 + "-EXCES"
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": [_machine_spec(id_120, "ZZ-TEST-PC-120")], "total_count": 1})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({
+                "results": [
+                    {"machine_id": id_120, "cve_id": "CVE-2026-92001"},
+                    {"machine_id": id_126, "cve_id": "CVE-2026-92002"},
+                ],
+                "total_count": 2,
+            })
+        if path == adaptateur.CHEMIN_LOGICIELS:
+            return _json_rep({
+                "assets": [
+                    {"machine_id": id_120, "normalized_product": "ProdValide", "normalized_installed_version": "1.0"},
+                    {"machine_id": id_126, "normalized_product": "ProdTropLong", "normalized_installed_version": "2.0"},
+                ],
+                "total_count": 2,
+            })
+        return 404, {}, b""
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        client = edr_sync.ClientHttpEdr(srv.url, ssl_context=ctx_cli)
+        col = adaptateur.ConnecteurOAuthCurseur().collecter(
+            client,
+            client_id=SECRET_CLIENT_ID,
+            client_secret=SECRET_CLIENT_SECRET,
+            account_id=SECRET_ACCOUNT_ID,
+            lire_cves=True,
+            lire_logiciels=True,
+        )
+        assert col.cves_total == 1
+        assert col.cves_machine_inconnue == 1
+        assert col.logiciels_total == 1
+        assert col.logiciels_machine_inconnue == 1
+        assert col.machines[0].cves == ("CVE-2026-92001",)
+        assert [l.produit for l in col.machines[0].logiciels] == ["ProdValide"]

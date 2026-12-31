@@ -109,10 +109,18 @@ def normaliser_hote_port_spec(brut: str | None) -> str | None:
         return None
     try:
         parsed = urllib.parse.urlsplit(f"https://{texte}")
-        port = parsed.port or 443
+        port = 443 if parsed.port is None else parsed.port
     except ValueError:
         return None
-    if not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+    if (
+        not parsed.hostname
+        or "@" in parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+    ):
         return None
     if not (1 <= port <= 65535):
         return None
@@ -135,12 +143,18 @@ def normaliser_url_api(url: str) -> tuple[str, str, str, int]:
         raise ValueError("Adresse API EDR invalide (https://serveur attendu)")
     try:
         parsed = urllib.parse.urlsplit(brut)
-        port = parsed.port or 443
+        port = 443 if parsed.port is None else parsed.port
     except ValueError as exc:
         raise ValueError("Adresse API EDR invalide (port illisible)") from exc
     if parsed.scheme.lower() != "https" or not parsed.hostname:
         raise ValueError("Adresse API EDR invalide : HTTPS obligatoire (https://serveur)")
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if (
+        "@" in parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+    ):
         raise ValueError("L'adresse API EDR ne doit contenir ni identifiants ni paramètres")
     if parsed.path not in ("", "/"):
         raise ValueError("L'adresse API EDR doit désigner la racine du serveur (sans chemin)")

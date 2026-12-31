@@ -102,6 +102,18 @@ def _texte_borne(valeur, limite: int) -> str:
     return propre[:limite]
 
 
+def _id_machine_strict(valeur) -> str:
+    """Identifiant machine sans troncature : trop long ou invalide -> chaine vide (machine inconnue)."""
+    if not isinstance(valeur, str):
+        return ""
+    propre = valeur.strip()
+    if not propre or len(propre) > edr_import.MAX_LONGUEUR_ID_EDR:
+        return ""
+    if any(ord(c) < 32 or ord(c) == 127 for c in propre):
+        return ""
+    return propre
+
+
 def _parser_horodatage(valeur, limite_futur: datetime) -> datetime | None:
     """Parse une date ISO ; une valeur presente mais illisible ou future est une erreur (comme le CSV)."""
     from . import edr_sync
@@ -438,7 +450,7 @@ class ConnecteurOAuthCurseur:
                 max_elements=edr_import.MAX_CVES_TOTAL,
             )
             for item in brut_cves:
-                ep_id = _texte_borne(item.get("machine_id"), edr_import.MAX_LONGUEUR_ID_EDR)
+                ep_id = _id_machine_strict(item.get("machine_id"))
                 brut_cve = item.get("cve_id")
                 if not ep_id:
                     cves_machine_inconnue += 1
@@ -478,7 +490,7 @@ class ConnecteurOAuthCurseur:
                 max_elements=edr_import.MAX_LOGICIELS_TOTAL,
             )
             for item in brut_log:
-                ep_id = _texte_borne(item.get("machine_id"), edr_import.MAX_LONGUEUR_ID_EDR)
+                ep_id = _id_machine_strict(item.get("machine_id"))
                 produit = _texte_borne(item.get("normalized_product") or item.get("product"), 200)
                 if not ep_id:
                     logiciels_machine_inconnue += 1

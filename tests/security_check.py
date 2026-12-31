@@ -124,6 +124,9 @@ s, _, _ = call("POST", "/webhooks/test")
 show("POST /webhooks/test sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/assets/1/duplication", {"exemplaires": [{"numero_serie": "ZZTEST-DUP"}]})
 show("POST /assets/1/duplication sans jeton -> 401", s == 401, f"HTTP {s}")
+for p in ["/edr/api/tester", "/edr/api/synchroniser", "/v1/edr/api/synchroniser"]:
+    s, _, _ = call("POST", p, {})
+    show(f"POST {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 
 print("== 2. Jetons falsifies ==")
 now = datetime.datetime.now(datetime.timezone.utc)

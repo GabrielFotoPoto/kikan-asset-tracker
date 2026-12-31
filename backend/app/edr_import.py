@@ -745,7 +745,15 @@ def detail_reglages(avant: dict, apres: dict) -> Optional[str]:
     return " ; ".join(changements) if changements else None
 
 
-def _comparer(connues: list[EdrMachine], lecture: LectureCsv) -> PlanImport:
+def _comparer(
+    connues: list[EdrMachine],
+    lecture: LectureCsv,
+    *,
+    cves_actives: int = 0,
+    logiciels_actifs: int = 0,
+    verifier_cves_vide: bool = False,
+    verifier_logiciels_vide: bool = False,
+) -> PlanImport:
     par_id = {m.id_edr.casefold(): m for m in connues}
     nouvelles: list[MachineLue] = []
     mises_a_jour: list[tuple[EdrMachine, MachineLue]] = []
@@ -776,6 +784,13 @@ def _comparer(connues: list[EdrMachine], lecture: LectureCsv) -> PlanImport:
         elif nb_disp > max(MIN_DISPARUES, PART_DISPARUES * nb_actives) or (nb_actives >= 2 and nb_disp * 2 >= nb_actives):
             confirmation = True
             alerte = {"code": "chute_importante", "disparues": nb_disp, "actives": nb_actives}
+    if not confirmation:
+        if verifier_cves_vide and lecture.cves_total == 0 and cves_actives > MIN_DISPARUES:
+            confirmation = True
+            alerte = {"code": "cves_vides", "disparues": cves_actives, "actives": cves_actives}
+        elif verifier_logiciels_vide and lecture.logiciels_total == 0 and logiciels_actifs > MIN_DISPARUES:
+            confirmation = True
+            alerte = {"code": "logiciels_vides", "disparues": logiciels_actifs, "actives": logiciels_actifs}
 
     return PlanImport(
         nouvelles=nouvelles,
@@ -1116,6 +1131,8 @@ def enregistrer_cliche_api(
     ip: Optional[str] = None,
     cves_machine_inconnue: int = 0,
     logiciels_machine_inconnue: int = 0,
+    lire_cves: bool = False,
+    lire_logiciels: bool = False,
 ) -> tuple[str, dict, Optional[dict]]:
     """Ecrit atomiquement un cliche EDR issu de l'API dans la source unique en mode 'api'.
 
@@ -1143,7 +1160,35 @@ def enregistrer_cliche_api(
         source = session.get(EdrSource, source.id, with_for_update=True, populate_existing=True)
 
     connues = _connues_source(session, source)
-    plan = _comparer(connues, lecture)
+    cves_actives = 0
+    logiciels_actifs = 0
+    if source is not None and source.id is not None:
+        if lire_cves:
+            cves_actives = int(
+                session.exec(
+                    select(func.count())
+                    .select_from(EdrMachineCve)
+                    .join(EdrMachine, EdrMachineCve.machine_id == EdrMachine.id)
+                    .where(EdrMachine.source_id == source.id, col(EdrMachine.disparue_le).is_(None))
+                ).one()
+            )
+        if lire_logiciels:
+            logiciels_actifs = int(
+                session.exec(
+                    select(func.count())
+                    .select_from(EdrMachineLogiciel)
+                    .join(EdrMachine, EdrMachineLogiciel.machine_id == EdrMachine.id)
+                    .where(EdrMachine.source_id == source.id, col(EdrMachine.disparue_le).is_(None))
+                ).one()
+            )
+    plan = _comparer(
+        connues,
+        lecture,
+        cves_actives=cves_actives,
+        logiciels_actifs=logiciels_actifs,
+        verifier_cves_vide=lire_cves,
+        verifier_logiciels_vide=lire_logiciels,
+    )
     compte = {
         "lues": len(lecture.machines),
         "nouvelles": len(plan.nouvelles),
