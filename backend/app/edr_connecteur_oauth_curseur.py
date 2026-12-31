@@ -44,8 +44,8 @@ LISTE_BLANCHE: frozenset[tuple[str, str]] = frozenset({
 
 PAGE_MACHINES = 200
 PAGE_CVES = 1_000
-PAGE_LOGICIELS = 1_000
-MAX_PAGES_PAR_CHEMIN = 200
+PAGE_LOGICIELS = 500
+MAX_PAGES_PAR_CHEMIN = 400
 
 
 @dataclass
@@ -354,6 +354,8 @@ class ConnecteurOAuthCurseur:
         account_id: str,
         lire_cves: bool,
         lire_logiciels: bool,
+        max_cves_par_machine: int = edr_import.MAX_CVES_PAR_MACHINE,
+        max_logiciels_par_machine: int = edr_import.MAX_LOGICIELS_PAR_MACHINE,
     ) -> CollecteEdrApi:
         """Collecte machines, puis CVE et/ou logiciels selon les parties actives."""
         from . import edr_sync
@@ -467,8 +469,10 @@ class ConnecteurOAuthCurseur:
                     cves_machine_inconnue += 1
                     continue
                 if norm not in cible["cves_vues"]:
-                    if len(cible["cves"]) >= edr_import.MAX_CVES_PAR_MACHINE:
-                        raise edr_sync.PlafondAtteintEdrError("Plafond de CVE par machine atteint")
+                    if len(cible["cves"]) >= max_cves_par_machine:
+                        raise edr_sync.PlafondAtteintEdrError(
+                            edr_import.message_plafond_par_machine("cves", max_cves_par_machine)
+                        )
                     cible["cves_vues"].add(norm)
                     cible["cves"].append(norm)
                     cves_total += 1
@@ -508,8 +512,10 @@ class ConnecteurOAuthCurseur:
                     continue
                 cle_l = (produit.casefold(), (version or "").casefold(), (editeur or "").casefold())
                 if cle_l not in cible["logiciels_vus"]:
-                    if len(cible["logiciels"]) >= edr_import.MAX_LOGICIELS_PAR_MACHINE:
-                        raise edr_sync.PlafondAtteintEdrError("Plafond de logiciels par machine atteint")
+                    if len(cible["logiciels"]) >= max_logiciels_par_machine:
+                        raise edr_sync.PlafondAtteintEdrError(
+                            edr_import.message_plafond_par_machine("logiciels", max_logiciels_par_machine)
+                        )
                     cible["logiciels_vus"].add(cle_l)
                     cible["logiciels"].append(edr_import.LogicielLu(produit=produit, version=version, editeur=editeur))
                     logiciels_total += 1
