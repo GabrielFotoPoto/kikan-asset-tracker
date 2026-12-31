@@ -5,6 +5,40 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
+## [0.23.0] - 2026-12-31
+
+Version mineure centrée sur la **source EDR en mode API en lecture seule** (désactivée par défaut) : connecteur serveur sécurisé, écran de réglage dans *Paramétrage > Intégrations*, confirmation exacte des alertes de chute ou de lecture vide, et compteurs de machines dans *Cybersécurité > Vulnérabilités*. Également inclus : mise en forme sûre des résumés d'avis CERT-FR à l'affichage et connexions locales/LDAP qui n'attendent plus le verrou du journal d'audit. Contrat OpenAPI `/v1` : de `1.87.0` à `1.89.0` (additions compatibles). Migration de la base : `0061` (additive).
+
+### Avant de mettre à jour
+1. **Sauvegardez** la base et les fichiers ([SAUVEGARDE.md](docs/SAUVEGARDE.md)).
+2. **Connecteur API EDR** : désactivé par défaut (`edr_actif = 0`, aucun appel sortant). Si vous souhaitez l'activer après la mise à jour, renseignez les variables `KIKAN_EDR_*` dans `.env` (voir [INSTALLATION.md](docs/INSTALLATION.md)).
+
+### Pendant la mise à jour
+1. Arrêtez l'API de la 0.22.0 (`docker compose stop api`, sur chaque serveur s'il y en a plusieurs).
+2. Mettez `KIKAN_VERSION=0.23.0` dans `.env`, puis `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml pull` et `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml up -d --no-build`. Depuis les sources : `git pull`, `docker compose up -d --build`.
+3. La migration `0061` (5 colonnes additives sur `certfr_avis_proposes` : `fiche_cves`, `fiche_produits`, `fiche_tronquee`, `fiche_lue_le`, `fiche_essais`) s'applique seule au démarrage de l'API.
+
+### Revenir en 0.22.0
+Remettre `KIKAN_VERSION=0.22.0` **ne suffit pas** : redescendez d'abord la migration avec la 0.23.0, puis restaurez la sauvegarde avec la 0.22.0.
+1. Sauvegardez sous la 0.23.0 si vous voulez garder trace des données saisies depuis la mise à jour.
+2. Encore en `KIKAN_VERSION=0.23.0` : `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml stop api web`, puis `docker compose -f docker-compose.yml -f docker-compose.ghcr.yml run --rm --no-deps api alembic downgrade 0060`. Les 5 colonnes ajoutées par `0061` sur `certfr_avis_proposes` sont supprimées.
+3. Mettez `KIKAN_VERSION=0.22.0`, puis restaurez la sauvegarde faite avant la mise à jour (`scripts/restore.sh` ou `scripts/restore.ps1`).
+
+### Ajouté
+- **Source EDR - mode API en lecture seule (désactivé par défaut)** :
+  - **Connecteur serveur et contrat `/v1` (`1.88.0`)** : interroge uniquement l'hôte exact déclaré dans `KIKAN_EDR_HOTE_AUTORISE` (HTTPS vérifié, sans redirection ni proxy, 4 chemins en lecture seule, `KIKAN_EDR_RESEAU_PRIVE` refusé par défaut, plafond 5 Mo, 360 req/min, durée réglable de 1 à 15 min) et exécute les synchronisations en arrière-plan (HTTP 202) ainsi que selon la fréquence planifiée.
+  - **Écran de réglage** dans *Paramétrage > Intégrations > Source EDR* : permet de choisir le mode API (adresse HTTPS, fréquence, délai de nouvel essai, durée maximale, lecture indépendante des CVE et des logiciels avec affichage « Non lue » si une partie est coupée, masquage de l'import CSV en mode API), affiche l'état oui/non des variables serveur (`KIKAN_EDR_HOTE_AUTORISE`, `KIKAN_EDR_CLIENT_ID`, `KIKAN_EDR_CLIENT_SECRET`, `KIKAN_EDR_ACCOUNT_ID`) sans jamais saisir ni exposer de secret, et propose « Tester la connexion » et « Synchroniser maintenant » avec suivi d'état et messages dédiés (409/422/429/503). Les sources CSV et API coexistent sans suppression au changement de mode.
+  - **Protection contre les chutes et réponses vides** : lorsqu'une lecture signale une chute importante ou une partie vide (CVE et/ou logiciels à zéro), la copie validée reste en place et la source passe « À confirmer » ; l'utilisateur ne peut confirmer que l'alerte affichée (sinon HTTP 409 et relecture ; HTTP 422 si `alerte_confirmee` manque dans l'appel API). Les parties de la lecture refusée s'affichent sous « Lecture reçue, non enregistrée » avec le badge « Non lue » (jamais « 0 CVE »). Un échec de démarrage du fil de synchronisation planifiée est tracé sans secret.
+  - **RGPD** : données limitées aux identifiants techniques de machines (`id_edr`, `nom_hote`, `numero_serie`, `uuid_materiel`, `os_nom`), CVE et logiciels/versions (aucun utilisateur connecté, IP, MAC, alerte ni secret en base ou journaux) ; finalité : rapprochement du parc avec les avis CERT-FR (ISO 27001 A.8.8) ; accès réservé au rôle `informatique` (404 neutre hors droits) et aux jetons `/v1` globaux dédiés (`edr_lecture` / `edr_ecriture`, état et lancement seulement, modification d'adresse API exclue de `/v1`) ; conservation 30 jours par défaut après disparition (réglable de 7 à 365 j) ; effacement par purge automatique planifiée des machines disparues et par suppression en cascade de la source.
+- **Source EDR - compteurs dans *Cybersécurité > Vulnérabilités*** : lorsque la veille CERT-FR et la source EDR sont actives, lecture plafonnée des fiches JSON CERT-FR (réglage « Fiches CERT-FR lues à chaque lecture (EDR) », de 0 à 50, 20 par défaut, durée bornée à 60 s, 3 essais max sur 404/410) et stockage minimal sur `certfr_avis_proposes` (migration `0061` : CVE, produits, troncature, date de lecture, nombre d'essais). La route `POST /correctifs/avis/compteurs-edr` est réservée au rôle `informatique` (404 neutre hors droits, portée d'entité respectée, audit scellé sans nom de machine ni CVE) et alimente un bandeau et des badges indicatifs (« Fiche sans CVE ni produit (EDR) », « Non lue », « Calcul partiel (EDR) », « Aucune correspondance (EDR) » uniquement si tout est complet avec au moins une machine visible).
+
+### Modifié
+- Avis CERT-FR : mise en forme sûre du résumé à l'affichage (gras, italique, code, titres, sauts de ligne, paragraphes, listes à puces, entités HTML de base et liens `https://`) dans la carte d'avis importé, la comparaison avant / après d'actualisation et la liste des avis de veille, sans injection HTML ni modification des données stockées.
+
+### Corrigé
+- **Connexions et journal d'audit** : les connexions locales et LDAP réussies n'attendent plus le verrou du journal d'audit ; si le verrou est occupé, la trace est mise en file avec son horodatage d'origine (la mise en file attend la libération de la table si elle est également verrouillée).
+- **CI** : limite du job `Tests unitaires du backend (pytest)` portée de 10 à 20 minutes pour laisser la suite unitaire et l'étape veraPDF aller au bout sur un runner lent (un test bloqué reste coupé par la limite).
+
 ## [0.22.0] - 2026-12-29
 
 Grosse version mineure : espace **Cybersécurité** (Vulnérabilités, Correctifs et **Fuites fournisseurs**), source d'inventaire et de vulnérabilités (EDR), durées et plafonds réglables à l'écran et par l'API, nouvelles actions d'assistant sous carte de confirmation (`#743`, `#756`, `#758`), et journal d'audit renforcé avec file d'attente sans perte. Contrat OpenAPI `/v1` : de `1.63.0` à `1.87.0` (additions compatibles, aucune rupture). Migrations de la base : `0056` à `0060`.
