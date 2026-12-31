@@ -361,3 +361,41 @@ def test_carte_deploiement_apercu_echecs_et_compteur_strict(base):
     assert "echecs.25" not in recap_grand
     assert recap_grand["echecs.suite"] == "+ 2 autres"
 
+
+def test_deploiement_identifiants_colles_figes_a_la_simulation(base):
+    s = base["session"]
+    auth, _ = _assistant(s, {"correctifs_deploiement_ecriture", "correctifs_lecture"}, responsable=base["it"])
+    payload = Deploiement(echecs=[], echecs_identifiants="DEMO-PC-1", date_deploiement=date.today(),
+                          outil="WSUS", corriges_attendus=2)
+    rep = api_v1_correctifs_appareils.post_deploiement_v1(
+        None, payload, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
+    )
+    assert rep.status_code == 202
+    import json
+    conf_info = json.loads(rep.body)["confirmation"]
+    conf_id = conf_info["id"]
+    conf = s.get(Confirmation, conf_id)
+    assert conf.contenu["echecs"] == [base["lignes"][0].id]
+    assert conf.contenu["echecs_identifiants"] is None
+
+    # Deux identifiants sont echanges entre la carte et le clic
+    a1, a2 = base["a1"], base["a2"]
+    a1.identifiant_interne = "ZZ-TEMP-SWAP"
+    s.add(a1)
+    s.commit()
+    a2.identifiant_interne = "DEMO-PC-1"
+    s.add(a2)
+    s.commit()
+    a1.identifiant_interne = "DEMO-PC-2"
+    s.add(a1)
+    s.commit()
+
+    clic = confirmations.Clic(account=base["it"], jti="jti-depl", empreinte=conf_info["empreinte"], ip="192.0.2.10")
+    res = confirmations.valider(s, conf_id, clic)
+    assert res["resultat"] == "modifie"
+
+    s.refresh(base["lignes"][0])
+    s.refresh(base["lignes"][1])
+    assert base["lignes"][0].etat == "en_echec"
+    assert base["lignes"][1].etat == "corrige"
+

@@ -173,6 +173,9 @@ def simuler_deploiement(session: Session, ticket_id: int, contenu: dict, portee:
                         account: Account) -> tuple[dict, str, bool]:
     tickets.retenir_comptes(session, account.id)
     ticket = _ticket(session, Ticket.id == ticket_id)
+    visibles = appareils._lignes_visibles(session, ticket.id, portee)
+    rates = set(contenu.get("echecs") or []) | appareils._echecs_colles(visibles, contenu.get("echecs_identifiants") or "")
+    contenu = {**contenu, "echecs": sorted(rates), "echecs_identifiants": None}
     etat = _situation_deploiement(session, ticket, portee)
     appareils.deployer(session, account, ticket.id, scope=portee, **_demande_deploiement(contenu))
     return contenu, etat, True
