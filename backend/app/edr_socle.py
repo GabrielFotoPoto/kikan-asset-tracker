@@ -45,6 +45,8 @@ CLE_SEUIL_OBSOLESCENCE_JOURS = "edr_seuil_obsolescence_jours"
 CLE_SEUIL_ALERTE_HEURES = "edr_seuil_alerte_heures"
 CLE_CONSERVATION_JOURS = "edr_conservation_jours"
 CLE_CONSERVATION_SANS_LECTURE_JOURS = "edr_conservation_sans_lecture_jours"
+CLE_MAX_CVES_PAR_MACHINE = "edr_max_cves_par_machine"
+CLE_MAX_LOGICIELS_PAR_MACHINE = "edr_max_logiciels_par_machine"
 CLE_TYPES_SUIVIS = "edr_types_materiel_suivis"
 # Date (UTC) de la derniere coupure de l'EDR ou d'un mode ; ecrite par le serveur, hors CHAMPS_AUTORISES.
 CLE_COUPURE_LE = "edr_coupure_le"
@@ -57,6 +59,12 @@ CONSERVATION_MIN = 7
 CONSERVATION_MAX = 365
 # Durees dont une baisse accelere un effacement definitif : confirmee a l'ecran, refusee par /v1.
 DUREES_CONSERVATION = ("conservation_jours", "conservation_sans_lecture_jours")
+MAX_CVES_PAR_MACHINE_DEFAUT = 10_000
+MAX_CVES_PAR_MACHINE_MIN = 2_000
+MAX_CVES_PAR_MACHINE_MAX = 50_000
+MAX_LOGICIELS_PAR_MACHINE_DEFAUT = 10_000
+MAX_LOGICIELS_PAR_MACHINE_MIN = 2_000
+MAX_LOGICIELS_PAR_MACHINE_MAX = 50_000
 PURGE_LOT_MAX = 1000
 MAX_TYPES_SUIVIS = 500
 MAX_LONGUEUR_URL_API = 255
@@ -70,6 +78,20 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
     "seuil_alerte_heures": (CLE_SEUIL_ALERTE_HEURES, 48, 6, 168, 48),
     "conservation_jours": (CLE_CONSERVATION_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
     "conservation_sans_lecture_jours": (CLE_CONSERVATION_SANS_LECTURE_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
+    "max_cves_par_machine": (
+        CLE_MAX_CVES_PAR_MACHINE,
+        MAX_CVES_PAR_MACHINE_DEFAUT,
+        MAX_CVES_PAR_MACHINE_MIN,
+        MAX_CVES_PAR_MACHINE_MAX,
+        MAX_CVES_PAR_MACHINE_DEFAUT,
+    ),
+    "max_logiciels_par_machine": (
+        CLE_MAX_LOGICIELS_PAR_MACHINE,
+        MAX_LOGICIELS_PAR_MACHINE_DEFAUT,
+        MAX_LOGICIELS_PAR_MACHINE_MIN,
+        MAX_LOGICIELS_PAR_MACHINE_MAX,
+        MAX_LOGICIELS_PAR_MACHINE_DEFAUT,
+    ),
 }
 CHAMPS_AUTORISES = frozenset(
     {"actif", "mode", "url_api", "lire_cves", "lire_logiciels", "types_materiel_suivis_ids", *REGLAGES_ENTIERS.keys()}
@@ -216,6 +238,16 @@ def coupure_le(session: Session) -> Optional[datetime]:
     except ValueError:
         return None
     return date if date.tzinfo is None else None
+
+
+def max_cves_par_machine(session: Session) -> int:
+    """Plafond reglable de CVE distinctes retenues pour une meme machine."""
+    return _lire_entier_reglage(session, "max_cves_par_machine")
+
+
+def max_logiciels_par_machine(session: Session) -> int:
+    """Plafond reglable de logiciels distincts retenus pour une meme machine."""
+    return _lire_entier_reglage(session, "max_logiciels_par_machine")
 
 
 def _lire_ids_types_bruts(session: Session) -> list[int]:

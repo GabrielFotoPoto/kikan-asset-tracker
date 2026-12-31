@@ -23,12 +23,14 @@ import { t, tn } from "./i18n.js";
 
 export { avecVerrouSynchrone };
 
-// Bornes alignees sur backend/app/edr_socle.py (REGLAGES_ENTIERS) pour les champs affiches en mode CSV.
+// Bornes alignees sur backend/app/edr_socle.py (REGLAGES_ENTIERS) pour les champs affiches en mode CSV et API.
 export const BORNES_REGLAGES_EDR = {
   seuil_obsolescence_jours: { defaut: 7, min: 1, max: 90 },
   seuil_alerte_heures: { defaut: 48, min: 6, max: 168 },
   conservation_jours: { defaut: 30, min: 7, max: 365 },
   conservation_sans_lecture_jours: { defaut: 30, min: 7, max: 365 },
+  max_cves_par_machine: { defaut: 10000, min: 2000, max: 50000 },
+  max_logiciels_par_machine: { defaut: 10000, min: 2000, max: 50000 },
 };
 
 // Bornes specifiques au mode API (alignees sur backend/app/edr_socle.py).
