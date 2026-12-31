@@ -438,3 +438,63 @@ def test_assistant_materiel_precedent_hors_portee_chaine_vide_et_hors_affectatio
     clic_stock = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim_stock["confirmation"]["empreinte"], ip=None)
     confirmations.valider(s, sim_stock["confirmation"]["id"], clic_stock)
     assert not any(a["action"] == "ticket_materiel_hors_affectation" for a in scellees)
+
+
+def test_assistant_refus_au_clic_securite_clos_portee_materiel(base, monkeypatch):
+    s = base["session"]
+    t = base["t_ouvert"]
+    a1, a2, e1, e2 = base["a1"], base["a2"], base["e1"], base["e2"]
+    monkeypatch.setattr(confirmations, "sceller", lambda _s, traces, **_kw: None)
+
+    def _simuler_et_cliquer(auth_sim, acc_clic, deleg_clic, corps, muter):
+        sim = api_v1.patch_ticket_v1(None, t.reference, corps, BackgroundTasks(),
+                                     dry_run=True, auth=auth_sim, session=s)
+        muter()
+        clic = confirmations.Clic(account=acc_clic, jti=deleg_clic.jti,
+                                  empreinte=sim["confirmation"]["empreinte"], ip=None)
+        code, _ = _refus(confirmations.valider, s, sim["confirmation"]["id"], clic)
+        s.refresh(t)
+        assert t.criticite == "moyenne" and t.asset_id == a1.id
+        return code
+
+    # 1. Ticket devenu securite avant le clic -> 404 neutre, rien d'ecrit
+    auth, acc, jeton, deleg = _assistant(s, {"tickets_edition"})
+    assert _simuler_et_cliquer(
+        auth, acc, deleg, api_v1.TicketEditionIn(criticite="haute"),
+        lambda: (setattr(t, "niveau_securite", "signale"), s.add(t), s.commit()),
+    ) == 404
+    t.niveau_securite = "aucun"
+    s.add(t)
+    s.commit()
+
+    # 2. Ticket clos avant le clic -> 409, rien d'ecrit
+    assert _simuler_et_cliquer(
+        auth, acc, deleg, api_v1.TicketEditionIn(criticite="haute"),
+        lambda: (setattr(t, "statut", "ferme"), s.add(t), s.commit()),
+    ) == 409
+    t.statut = "ouvert"
+    s.add(t)
+    s.commit()
+
+    # 3. Portee reduite avant le clic -> 404, rien d'ecrit
+    def _reduire_portee():
+        jeton.portee_globale = False
+        s.add(jeton)
+        s.commit()
+    assert _simuler_et_cliquer(auth, acc, deleg, api_v1.TicketEditionIn(criticite="haute"), _reduire_portee) == 404
+
+    # 4. Materiel sorti de la portee avant le clic -> 404, rien d'ecrit
+    auth_e1, acc_e1, _, deleg_e1 = _assistant(s, {"tickets_edition"}, entite_ids=[e1.id])
+    assert _simuler_et_cliquer(
+        auth_e1, acc_e1, deleg_e1, api_v1.TicketEditionIn(asset_identifiant=a2.identifiant_interne),
+        lambda: (setattr(a2, "entite_id", e2.id), s.add(a2), s.commit()),
+    ) == 404
+    a2.entite_id = e1.id
+    s.add(a2)
+    s.commit()
+
+    # 5. Materiel supprime avant le clic -> 404, rien d'ecrit
+    assert _simuler_et_cliquer(
+        auth_e1, acc_e1, deleg_e1, api_v1.TicketEditionIn(asset_identifiant=a2.identifiant_interne),
+        lambda: (s.delete(a2), s.commit()),
+    ) == 404
