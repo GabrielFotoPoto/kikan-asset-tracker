@@ -5,7 +5,7 @@ détaillée est dans [SPEC.md](SPEC.md) (§13).
 
 ## [Non publié]
 
-## [0.23.0] - AAAA-MM-JJ
+## [0.23.0] - 2026-12-31
 
 Version mineure centrée sur la **source EDR en mode API en lecture seule** (désactivée par défaut) : connecteur serveur sécurisé, écran de réglage dans *Paramétrage > Intégrations*, confirmation exacte des alertes de chute ou de lecture vide, et compteurs de machines dans *Cybersécurité > Vulnérabilités*. Également inclus : mise en forme sûre des résumés d'avis CERT-FR à l'affichage et connexions locales/LDAP qui n'attendent plus le verrou du journal d'audit. Contrat OpenAPI `/v1` : de `1.87.0` à `1.89.0` (additions compatibles). Migration de la base : `0061` (additive).
 
@@ -33,7 +33,7 @@ Remettre `KIKAN_VERSION=0.22.0` **ne suffit pas** : redescendez d'abord la migra
 - **Source EDR - compteurs dans *Cybersécurité > Vulnérabilités*** : lorsque la veille CERT-FR et la source EDR sont actives, lecture plafonnée des fiches JSON CERT-FR (réglage « Fiches CERT-FR lues à chaque lecture (EDR) », de 0 à 50, 20 par défaut, durée bornée à 60 s, 3 essais max sur 404/410) et stockage minimal sur `certfr_avis_proposes` (migration `0061` : CVE, produits, troncature, date de lecture, nombre d'essais). La route `POST /correctifs/avis/compteurs-edr` est réservée au rôle `informatique` (404 neutre hors droits, portée d'entité respectée, audit scellé sans nom de machine ni CVE) et alimente un bandeau et des badges indicatifs (« Fiche sans CVE ni produit (EDR) », « Non lue », « Calcul partiel (EDR) », « Aucune correspondance (EDR) » uniquement si tout est complet avec au moins une machine visible).
 
 ### Modifié
-- Avis CERT-FR : mise en forme sure du resume a l'affichage (gras, italique, code, titres, sauts de ligne, paragraphes, listes a puces, entites HTML de base et liens `https://`) dans la carte d'avis importe, la comparaison avant / apres d'actualisation et la liste des avis de veille, sans injection HTML ni modification des donnees stockees.
+- Avis CERT-FR : mise en forme sûre du résumé à l'affichage (gras, italique, code, titres, sauts de ligne, paragraphes, listes à puces, entités HTML de base et liens `https://`) dans la carte d'avis importé, la comparaison avant / après d'actualisation et la liste des avis de veille, sans injection HTML ni modification des données stockées.
 
 ### Corrigé
 - **Connexions et journal d'audit** : les connexions locales et LDAP réussies n'attendent plus le verrou du journal d'audit ; si le verrou est occupé, la trace est mise en file avec son horodatage d'origine (la mise en file attend la libération de la table si elle est également verrouillée).

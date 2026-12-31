@@ -493,7 +493,7 @@ Une fois ces variables en place, l'écran *Paramétrage > Intégrations > Source
 1. Dans *Paramétrage > Intégrations > Source EDR*, décochez **Activer la source EDR** puis enregistrez : les appels réseau et la synchronisation planifiée s'arrêtent.
 2. Retirez `KIKAN_EDR_CLIENT_ID`, `KIKAN_EDR_CLIENT_SECRET`, `KIKAN_EDR_ACCOUNT_ID` et `KIKAN_EDR_HOTE_AUTORISE` (ainsi que `KIKAN_EDR_RESEAU_PRIVE` s'il était défini) de `.env`, puis relancez `docker compose up -d`.
 3. Révoquez le compte API côté solution EDR.
-4. **Données déjà lues** : la désactivation seule conserve les données déjà importées ; la purge automatique des machines disparues continue selon la durée de conservation réglée. Pour effacer immédiatement les données locales, cliquez sur **Supprimer…** puis **Supprimer définitivement** sur la source concernée (la source, ses machines, CVE et logiciels enregistrés sont supprimés).
+4. **Données déjà lues** : la désactivation seule conserve les données déjà importées. Les machines encore présentes à la dernière lecture restent stockées sans limite de durée tant que la source n'est pas supprimée, car seule une nouvelle lecture peut les marquer disparues et déclencher leur purge automatique après la durée de conservation réglée (`edr_import.py`). Seules les machines déjà marquées disparues avant la désactivation sont purgées automatiquement. Pour effacer immédiatement les données locales, cliquez sur **Supprimer…** puis **Supprimer définitivement** sur la source concernée (la source, ses machines, CVE et logiciels enregistrés sont supprimés).
 
 ## 12. Aller plus loin
 
