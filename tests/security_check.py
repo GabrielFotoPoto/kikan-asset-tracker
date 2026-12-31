@@ -1108,6 +1108,7 @@ try:
         ("remises_ecriture", "POST", "/v1/remises", {"id_externe": "zzs1-r1", "salarie_id_externe": "zzs1", "materiel_ids": [1]}),
         ("chartes_ecriture", "POST", "/v1/chartes/1/archiver", None),
         ("tickets_securite_ecriture", "POST", "/v1/tickets/ZZS1-0001/securite/niveau", {"niveau_securite": "signale"}),
+        ("tickets_securite_ecriture", "DELETE", "/v1/tickets/ZZS1-0001/securite/suspicion", None),
         ("postes_validation", "GET", "/v1/parametres/postes/demandes", None),
         ("postes_code_ecriture", "PUT", "/v1/parametres/postes/1/code", {"code": "ZZS1"}),
         ("parametrage_ecriture", "POST", "/v1/applications", {"nom": "ZZS1 App"}),

@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.91.0"
+API_V1_VERSION = "1.93.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4689,6 +4689,44 @@ def post_ticket_securite_niveau_v1(request: Request, data: TicketSecuriteNiveauI
     return reponse
 
 
+class TicketSuspicionEcarteeOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie", "inchange"]
+    ticket_id: int
+    reference: str
+    suspicion_precedente: str
+    suspicion_securite: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+@router.delete("/tickets/{reference}/securite/suspicion", response_model=TicketSuspicionEcarteeOut,
+               summary="Ecarter la suspicion de securite d'un ticket, sans le qualifier",
+               description=("Reserve au role informatique, avec un jeton assistant sous confirmation prouvee (0c, droit "
+                            "tickets_securite_ecriture) : la suspicion posee par l'analyse d'un mail passe a « ecartee » au "
+                            "clic de la personne. Sans suspicion active : resultat inchange, sans confirmation. Pour confirmer "
+                            "une alerte reelle, qualifier le ticket (POST .../securite/niveau). Un jeton outil recoit 403."),
+               responses=_erreurs({403: ECRITURE_TICKET_SECURITE, 404: INTROUVABLE, 429: TROP_EN_ATTENTE}),
+               openapi_extra=_droit("tickets_securite_ecriture"))
+def delete_ticket_suspicion_v1(request: Request, reference: str = Path(max_length=40), dry_run: bool = False,
+                               auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("tickets_securite_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    profil = _profil(auth, parametrage_regles.PROFIL_OUTIL)
+    resultat = _appliquer(session, lambda: tickets_securite_api.ecarter_suspicion(
+        session, auth.scope, reference, profil=profil, account=auth.account), dry_run)
+    audit(auth.actor, "api_ticket_securite_suspicion_simulation" if dry_run else "api_ticket_securite_suspicion",
+          target=resultat["reference"], ip=client_ip(request),
+          detail=f"{resultat['suspicion_precedente']}->{resultat['suspicion_securite']}" + _pour(auth))
+    reponse = {"simulation": dry_run, "resultat": resultat["resultat"], "ticket_id": resultat["id"],
+               "reference": resultat["reference"], "suspicion_precedente": resultat["suspicion_precedente"],
+               "suspicion_securite": resultat["suspicion_securite"]}
+    if auth.assistant and resultat["resultat"] == resultats.MODIFIE:
+        contenu = {champ: resultat[champ] for champ in ("reference", "suspicion_precedente", "suspicion_securite")}
+        reponse["confirmation"] = _proposer(session, auth, "ticket_securite_suspicion", contenu, resultats.MODIFIE,
+                                            resultat["id"], resultat["etat"])
+    return reponse
+
+
 @router.put("/tickets/{reference}/securite", response_model=TicketSecuriteEcritOut,
             response_model_exclude_unset=True,
             summary="Mettre a jour le dossier d'investigation securite d'un ticket",
@@ -4909,6 +4947,8 @@ class ActualisationAvisOut(BaseModel):
     empreinte: str | None = Field(description="A renvoyer avec appliquer pour ecrire exactement ce qui est montre")
     applique: bool
     erreur: str | None
+    confirmation: ConfirmationProposeeOut | None = Field(
+        default=None, description="Jeton assistant : la carte a valider, null s'il n'y a rien a ecrire (avis identique ou illisible)")
 
 
 def _cle_jeton(auth: ApiAuth) -> str:
@@ -4991,18 +5031,31 @@ def _correctif_deja_cree_v1(session: Session, auth: ApiAuth, data: CorrectifImpo
 @router.post("/tickets/{reference}/correctif/actualisation", response_model=ActualisationAvisOut,
              summary="Relire l'avis d'un ticket de correctif, puis l'appliquer sur accord",
              description="appliquer faux : differences et empreinte, rien d'ecrit. appliquer vrai : ecrit la copie si l'avis est "
-                         "toujours celui de l'empreinte (409 sinon). Les saisies ne sont jamais touchees. Jeton outil seulement.",
-             responses=_erreurs({403: DROIT_INSUFFISANT + " ; ou ticket de securite", 404: INTROUVABLE,
+                         "toujours celui de l'empreinte (409 sinon) ; avec dry_run, rien n'est ecrit. Les saisies ne sont jamais "
+                         "touchees. La reference de l'avis est celle de la fiche du ticket : le corps n'en accepte aucune. Jeton "
+                         "assistant (informatique) : dry_run=true et appliquer faux obligatoires ; s'il y a des differences, la "
+                         "reponse porte une confirmation, et l'avis, relu au clic de la personne, n'est ecrit que s'il est "
+                         "toujours celui de la carte (409 sinon).",
+             responses=_erreurs({403: ECRITURE_REFUSEE + " ; ou ticket de securite", 404: INTROUVABLE,
                                  409: "Ticket clos, sans reference CERT-FR, import desactive ou avis change",
-                                 429: "Trop d'appels au CERT-FR"}),
+                                 429: "Trop d'appels au CERT-FR ; jeton assistant : " + TROP_EN_ATTENTE}),
              openapi_extra=_droit("correctifs_ecriture"))
-def actualiser_correctif_v1(request: Request, data: ActualisationIn, reference: str = ReferenceSansNul,
+def actualiser_correctif_v1(request: Request, data: ActualisationIn, reference: str = ReferenceSansNul, dry_run: bool = False,
                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("correctifs_ecriture")
-    _refuser_assistant_hors_simulation(auth, False)
+    _refuser_assistant_hors_simulation(auth, dry_run and not data.appliquer)
     ticket = _ticket_by_ref(session, auth, reference)
-    return correctifs.actualiser(session, ticket.id, appliquer=data.appliquer, empreinte=data.empreinte,
-                                 acteur=auth.actor, cle=_cle_jeton(auth), securite_refusee=True)
+    rendu = correctifs.actualiser(session, ticket.id, appliquer=data.appliquer and not dry_run, empreinte=data.empreinte,
+                                  acteur=auth.actor, cle=_cle_jeton(auth), securite_refusee=True)
+    if not auth.assistant:
+        return rendu
+    carte = correctifs.carte_actualisation(session, ticket.id, rendu)
+    audit(auth.actor, "api_ticket_correctif_avis_actualisation_simulation", target=ticket.reference, ip=client_ip(request),
+          detail=f"{rendu['reference_certfr']}, champs={','.join(d['champ'] for d in rendu['differences'])}" + _pour(auth))
+    if carte is not None:
+        contenu, etat = carte
+        rendu["confirmation"] = _proposer(session, auth, "ticket_correctif_avis", contenu, resultats.MODIFIE, ticket.id, etat)
+    return rendu
 
 
 def _auditer_lecture(auth: ApiAuth, action: str, cible: str | None = None, detail: str | None = None, *,
