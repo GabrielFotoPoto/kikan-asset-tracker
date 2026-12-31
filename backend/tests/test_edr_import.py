@@ -433,7 +433,7 @@ def test_cycle_de_vie_disparition_retour_et_alerte_reduction(env_test):
     assert ap4.status_code == 200
     b4 = ap4.json()
     assert b4["confirmation_requise"] is True
-    assert b4["alerte_reduction"] == {"code": "fichier_vide", "disparues": 5, "actives": 5}
+    assert b4["alerte_reduction"] == {"code": "fichier_vide", "disparues": 5, "actives": 5, "parties_vides": []}
     assert b4["compte"]["disparues"] == 5
 
     f, d = _multipart_csv(csv_vide, source_id=src_id, attendu=b4["empreinte"])

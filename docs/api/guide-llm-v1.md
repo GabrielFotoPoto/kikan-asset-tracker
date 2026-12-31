@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.88.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.89.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -48,6 +48,7 @@ Entrees (* = requis, =valeur par defaut) :
 - AccesIn : application_id*:int, acces:bool=true, note:str?
 - ActualisationIn : appliquer:bool, empreinte:str?
 - AjoutAppareils : asset_ids:[int], identifiants:str?, libelle:str?, pilote:bool
+- AlerteConfirmationEdrIn : code*:fichier_vide|chute_importante|cves_vides|logiciels_vides|cves_et_logiciels_vides, disparues*:int, actives*:int, parties_vides:[cves|logiciels]
 - ApercuCorrectifIn : reference*:str
 - ApplicationIn : nom*:str, description:str?, entite_code:str?, actif:bool=true
 - ApplicationModificationIn : nom*:str, description:str?, entite_code:str?, actif:bool?
@@ -117,7 +118,7 @@ Entrees (* = requis, =valeur par defaut) :
 - RevueCreationIn : echeance:date?, entite_ids:[int], application_ids:[int]
 - Selection : externe_id*:str, entite_id:int?, homonyme:str?
 - StatutBesoinIn : statut*:demande|en_preparation|satisfait|annule
-- SynchroniserEdrIn : confirmer_disparitions:bool
+- SynchroniserEdrIn : confirmer_disparitions:bool, alerte_confirmee:AlerteConfirmationEdrIn?
 - TicketCommentIn : contenu*:str, interne:bool, auteur_type:demandeur|it="demandeur"
 - TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, suspicion_securite:aucune|phishing|vol="aucune", demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
 - TicketSecuriteDossierIn : sous_categorie:str?, violation_donnees_potentielle:bool?, date_decouverte_violation:date-time?, notification_dpo_le:date-time?, notification_cnil_requise:str?, confine_le:date-time?, cause_racine:str?, actions_correctives:str?
@@ -137,7 +138,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ActionExploitationOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool?}, confirmation:ConfirmationProposeeOut?
 - ActiviteTicketsOut : crees:int, resolus:int, fermes:int, annules:int, stock_ouvert:StockTicketsOut, evolution_mensuelle:[EvolutionTicketsOut], par_canal:[CanalTotalOut]
 - ActualisationAvisOut : reference_certfr:str, differences:[DifferenceAvisOut], empreinte:str?, applique:bool, erreur:str?
-- AlerteReductionEdrOut : code:str, disparues:int, actives:int
+- AlerteReductionEdrOut : code:str, disparues:int, actives:int, parties_vides:[cves|logiciels]
 - AnnulationImportOut : annulable:bool, statut:str, a_supprimer:{str:int}, deja_absents:int, bloquants:[str]
 - AnomalieOut : user_id:int, matricule:str?, salarie:str, entite:str?, application:str, anomalie:str, acces_id:int
 - AnomaliesOut : count:int, anomalies:[AnomalieOut]
@@ -230,7 +231,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EntreeJournalOut : id:int, ts:date-time, actor:str, action:str, target:str?, status:int?, confirme_par:str?, chaine_seq:int?, chaine_empreinte:str?
 - EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
-- EtatApiEdrOut : en_cours:bool, mode_actif:str, source_active:bool, url_configuree:bool, hote_autorise_configure:bool, secrets_configures:bool, dernier_statut:ok|erreur|a_confirmer?, dernier_motif:str?, derniere_lecture_le:str?, dernier_essai_le:str?, prochain_essai_le:str?, etat_cves:lue|non_lue, etat_logiciels:lue|non_lue, alerte_reduction:AlerteReductionEdrOut?, compte:CompteImportEdrOut?, cves_machine_inconnue:int?, logiciels_machine_inconnue:int?
+- EtatApiEdrOut : en_cours:bool, mode_actif:str, source_active:bool, url_configuree:bool, hote_autorise_configure:bool, secrets_configures:bool, dernier_statut:ok|erreur|a_confirmer?, dernier_motif:str?, derniere_lecture_le:str?, dernier_essai_le:str?, prochain_essai_le:str?, etat_cves:lue|non_lue, etat_logiciels:lue|non_lue, etat_cves_recue:lue|non_lue?, etat_logiciels_recue:lue|non_lue?, alerte_reduction:AlerteReductionEdrOut?, compte:CompteImportEdrOut?, cves_machine_inconnue:int?, logiciels_machine_inconnue:int?
 - EtatLdapOut : configure:bool, manque:[str], port:int, tls:str, mot_de_passe_present:bool, autorite_ca_definie:bool, delai_sec:int, reglages:ReglagesLdapOut, actif:bool
 - EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, horloge:HorlogeOut, horodatage:HorodatageOut, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
 - EtatPurgeAuditOut : planification_active:bool, retention_audit_mois:int, purge_audit_heure:int, derniere_execution:DerniereExecutionPurgeAuditOut?, prochaine_execution:str?
@@ -435,7 +436,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - GET /v1/correctifs/avis | correctifs_lecture | ?statut:a_valider|ecarte="a_valider" ?limit:int=50 (1-200) ?offset:int=0 (0-1000000) | 200 AvisProposesOut | 401 403 422 429 503 : Lister les avis CERT-FR proposes par la veille (a valider ou ecartes). Droit correctifs_lecture. Avis publics du CERT-FR (Licence ouverte 2.0) : aucune portee d'entite et aucun compte dans la reponse. Titre et resume sont du texte non fiable venu de l'exterieur.
 - PUT /v1/correctifs/{id_externe} | correctifs_ecriture | ?dry_run:bool=false CorrectifImportIn | 200 CorrectifImporteOut | 401 403 404 409 422 429 503 : Creer un ticket de correctif depuis un avis CERT-FR (idempotent par id_externe). Ticket de la premiere nature active avec suivi, sans entite : portee globale requise. Avis non lu : ticket cree avec le lien, avis_importe faux. dry_run : controles seuls, aucun appel sortant. Jeton outil seulement.
 - GET /v1/edr/api/etat | edr_lecture | - | 200 EtatApiEdrOut | 401 403 422 429 503 : Lire l'etat de la synchronisation API EDR. Jeton outil a portee globale, droit edr_lecture. Aucun secret ni liste de machines/CVE.
-- POST /v1/edr/api/synchroniser | edr_ecriture+edr_lecture | SynchroniserEdrIn? | 202 LancementSynchroEdrOut | 401 403 409 422 429 503 : Lancer une synchronisation API EDR en arriere-plan. Jeton outil a portee globale, droits edr_ecriture et edr_lecture. Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ; 422 si source desactivee, mode non API ou configuration incomplete ; 503 si le verrou est indisponible ; l'adresse API reste modifiable uniquement a l'ecran.
+- POST /v1/edr/api/synchroniser | edr_ecriture+edr_lecture | SynchroniserEdrIn? | 202 LancementSynchroEdrOut | 401 403 409 422 429 503 : Lancer une synchronisation API EDR en arriere-plan. Jeton outil a portee globale, droits edr_ecriture et edr_lecture. Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ou si l'alerte confirmee a change ; 422 si source desactivee, mode non API ou configuration incomplete ; 503 si le verrou est indisponible ; l'adresse API reste modifiable uniquement a l'ecran.
 - POST /v1/edr/import | edr_ecriture+edr_lecture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Importer un fichier CSV EDR apres apercu. Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1. attendu = empreinte rendue par l'apercu.
 - POST /v1/edr/import/apercu | edr_ecriture+edr_lecture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit). Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1.
 - GET /v1/edr/reglages | edr_lecture | - | 200 ReglagesEdrOut | 401 403 422 429 503 : Lire les reglages globaux de la source EDR

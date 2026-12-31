@@ -43,6 +43,7 @@ from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import rsa  # noqa: E402
 from cryptography.x509.oid import NameOID  # noqa: E402
 from fastapi import HTTPException  # noqa: E402
+from pydantic import ValidationError  # noqa: E402
 import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
@@ -195,6 +196,7 @@ def _executer_cycle(
     *,
     acteur: str = "admin-test",
     confirmer_disparitions: bool = False,
+    alerte_confirmee: dict | None = None,
     action_audit: str = "edr_api_sync",
     ip: str | None = None,
     ssl_context: ssl.SSLContext | None = None,
@@ -205,6 +207,7 @@ def _executer_cycle(
     res = edr_sync._executer_cycle_sans_session_ouverte(
         acteur=acteur,
         confirmer_disparitions=confirmer_disparitions,
+        alerte_confirmee=alerte_confirmee,
         action_audit=action_audit,
         ip=ip,
         ssl_context=ssl_context,
@@ -671,7 +674,12 @@ def test_point3_reponse_vide_ou_chute_passe_a_confirmer_puis_confirmee(tmp_path,
 
         # Synchronisation manuelle confirmee -> remplace le cliche
         res_ok = _executer_cycle(
-            session_memoire, monkeypatch, acteur="admin-test", confirmer_disparitions=True, ssl_context=ctx_cli
+            session_memoire,
+            monkeypatch,
+            acteur="admin-test",
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "fichier_vide", "disparues": 2, "actives": 2},
+            ssl_context=ctx_cli,
         )
         assert res_ok["statut"] == "ok"
         actives_apres = session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()
@@ -1797,7 +1805,13 @@ def test_h1_p1_cves_ou_logiciels_a_zero_passe_a_confirmer_avec_code_distinct(
         scenario["logs"] = logs_6
         assert _executer_cycle(session_memoire, monkeypatch, ssl_context=ctx_cli)["statut"] == "ok"
         scenario["cves"] = []
-        res_conf = _executer_cycle(session_memoire, monkeypatch, confirmer_disparitions=True, ssl_context=ctx_cli)
+        res_conf = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "cves_vides", "disparues": 6, "actives": 6},
+            ssl_context=ctx_cli,
+        )
         assert res_conf["statut"] == "ok"
         assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 0
 
@@ -2023,3 +2037,376 @@ def test_e4b_passage_planifie_delai_depasse_journalise_sans_secret(session_memoi
     assert "5 s" in messages[0] or "demarre" in messages[0].lower() or "delai" in messages[0].lower()
     for secret in (SECRET_CLIENT_ID, SECRET_CLIENT_SECRET, SECRET_ACCOUNT_ID, SECRET_ACCESS_TOKEN):
         assert secret not in messages[0]
+
+
+def test_lot_a_p1_confirmation_sans_alerte_jointe_422(session_memoire, env_edr, monkeypatch):
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "api-edr.exemple.test:443")
+    _configurer_mode_api(session_memoire, "https://api-edr.exemple.test")
+
+    # Modele d'entree (routes interne et /v1) : confirmer_disparitions=True sans alerte -> 422 (ValidationError)
+    with pytest.raises(ValidationError):
+        edr_sync.SynchroniserEdrIn(confirmer_disparitions=True)
+
+    # Garde directe sur lancer_synchro_arriere_plan -> HTTPException 422
+    with pytest.raises(HTTPException) as exc:
+        edr_sync.lancer_synchro_arriere_plan(
+            session_memoire,
+            acteur="admin-test",
+            confirmer_disparitions=True,
+            alerte_confirmee=None,
+        )
+    assert exc.value.status_code == 422
+
+    # Cas valide : alerte jointe avec code, disparues >= 0 et actives >= 0
+    valide = edr_sync.SynchroniserEdrIn(
+        confirmer_disparitions=True,
+        alerte_confirmee={"code": "cves_vides", "disparues": 6, "actives": 6},
+    )
+    assert valide.alerte_confirmee is not None
+    assert valide.alerte_confirmee.code == "cves_vides"
+    assert valide.alerte_confirmee.disparues == 6
+    assert valide.alerte_confirmee.actives == 6
+
+
+def test_lot_a_p1_confirmation_cves_vides_refuse_zero_machine(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    _peupler_cliche_api_complet(session_memoire, nb=6)
+
+    def handler_zero_machine(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": [], "total_count": 0, "next_cursor": None})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": [], "total_count": 0, "next_cursor": None})
+        return _json_rep({"assets": [], "total_count": 0, "next_cursor": None})
+
+    with _FauxServeurEdr(handler_zero_machine, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=True)
+
+        res = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "cves_vides", "disparues": 6, "actives": 6},
+            ssl_context=ctx_cli,
+        )
+        assert res["statut"] == "a_confirmer"
+        assert res["alerte_reduction"] == {"code": "fichier_vide", "disparues": 6, "actives": 6}
+        actives = session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()
+        assert len(actives) == 6
+        assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 6
+
+
+def test_lot_a_p1_meme_code_disparues_superieur_refuse_inferieur_ou_egal_accepte(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    _peupler_cliche_api_complet(session_memoire, nb=6)
+
+    machines_6 = [_machine_spec(f"ZZ-TEST-H1-{i:03d}", f"ZZ-TEST-H1-PC-{i:03d}") for i in range(1, 7)]
+    cves_6 = [{"machine_id": f"ZZ-TEST-H1-{i:03d}", "cve_id": f"CVE-2026-91{i:03d}"} for i in range(1, 7)]
+    logs_6 = [
+        {"machine_id": f"ZZ-TEST-H1-{i:03d}", "normalized_product": f"Prod-{i}", "normalized_installed_version": "1.0"}
+        for i in range(1, 7)
+    ]
+
+    scenario = {"nb": 2}  # 4 disparues sur 6 -> chute_importante (disparues=4)
+
+    def handler(m, path, e, c):
+        nb = scenario["nb"]
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": machines_6[:nb], "total_count": nb, "next_cursor": None})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": cves_6[:nb], "total_count": nb, "next_cursor": None})
+        return _json_rep({"assets": logs_6[:nb], "total_count": nb, "next_cursor": None})
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=True)
+
+        # Meme code mais disparues strictement superieur (4 > 3) -> refusee, nouveaux chiffres renvoyes
+        res_refus = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 3, "actives": 6},
+            ssl_context=ctx_cli,
+        )
+        assert res_refus["statut"] == "a_confirmer"
+        assert res_refus["alerte_reduction"] == {"code": "chute_importante", "disparues": 4, "actives": 6}
+        assert len(session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()) == 6
+
+        # Meme code avec disparues inferieur (3 <= 4) -> acceptee
+        scenario["nb"] = 3
+        res_inf = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6},
+            ssl_context=ctx_cli,
+        )
+        assert res_inf["statut"] == "ok"
+        assert len(session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()) == 3
+
+        # Repeupler 6 machines puis confirmer exactement disparues == 4 -> acceptee
+        scenario["nb"] = 6
+        assert _executer_cycle(session_memoire, monkeypatch, ssl_context=ctx_cli)["statut"] == "ok"
+        scenario["nb"] = 2
+        res_egal = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6},
+            ssl_context=ctx_cli,
+        )
+        assert res_egal["statut"] == "ok"
+        assert len(session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()) == 2
+
+
+def test_lot_a_p2_lecture_refusee_lire_cves_desactive_puis_reactive_garde_non_lue(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    machines_6 = [_machine_spec(f"ZZ-TEST-H1-{i:03d}", f"ZZ-TEST-H1-PC-{i:03d}") for i in range(1, 7)]
+    cves_6 = [{"machine_id": f"ZZ-TEST-H1-{i:03d}", "cve_id": f"CVE-2026-91{i:03d}"} for i in range(1, 7)]
+    logs_6 = [
+        {"machine_id": f"ZZ-TEST-H1-{i:03d}", "normalized_product": f"Prod-{i}", "normalized_installed_version": "1.0"}
+        for i in range(1, 7)
+    ]
+
+    scenario = {"logs": logs_6}
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": machines_6, "total_count": 6, "next_cursor": None})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": cves_6, "total_count": 6, "next_cursor": None})
+        return _json_rep({"assets": scenario["logs"], "total_count": len(scenario["logs"]), "next_cursor": None})
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        # 1. Copie conservee avec CVE et logiciels lus
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=True)
+        res_ok = _executer_cycle(session_memoire, monkeypatch, ssl_context=ctx_cli)
+        assert res_ok["statut"] == "ok"
+
+        # 2. Desactiver lire_cves, puis lecture refusee (logiciels_vides) -> compte.cves == 0 mais CVE non lue
+        edr_socle.enregistrer_reglages(session_memoire, {"lire_cves": False})
+        session_memoire.commit()
+        scenario["logs"] = []
+        res_refus = _executer_cycle(session_memoire, monkeypatch, ssl_context=ctx_cli)
+        assert res_refus["statut"] == "a_confirmer"
+        assert res_refus["alerte_reduction"]["code"] == "logiciels_vides"
+        assert res_refus["etat_cves_recue"] == "non_lue"
+        assert res_refus["etat_logiciels_recue"] == "lue"
+
+        # 3. Reactiver lire_cves : la lecture refusee reste non_lue pour les badges,
+        # tandis que la copie conservee reste lue pour les tuiles et PropositionsEdr.
+        edr_socle.enregistrer_reglages(session_memoire, {"lire_cves": True})
+        session_memoire.commit()
+        etat = edr_sync.lire_etat_api(session_memoire)
+        assert etat["dernier_statut"] == "a_confirmer"
+        assert etat["compte"]["cves"] == 0
+        assert etat["etat_cves_recue"] == "non_lue"
+        assert etat["etat_logiciels_recue"] == "lue"
+        assert etat["etat_cves"] == "lue"
+        assert etat["etat_logiciels"] == "lue"
+
+
+def test_lot_a_p1_chute_importante_sans_parties_vides_refuse_chute_avec_cves_vides(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    _peupler_cliche_api_complet(session_memoire, nb=6)
+
+    machines_2 = [_machine_spec(f"ZZ-TEST-H1-{i:03d}", f"ZZ-TEST-H1-PC-{i:03d}") for i in range(1, 3)]
+    logs_2 = [
+        {"machine_id": f"ZZ-TEST-H1-{i:03d}", "normalized_product": f"Prod-{i}", "normalized_installed_version": "1.0"}
+        for i in range(1, 3)
+    ]
+
+    scenario = {"logs": logs_2}
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": machines_2, "total_count": 2, "next_cursor": None})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": [], "total_count": 0, "next_cursor": None})
+        return _json_rep({"assets": scenario["logs"], "total_count": len(scenario["logs"]), "next_cursor": None})
+
+    # Validation d'entree : partie inconnue refusee (422)
+    with pytest.raises(ValidationError):
+        edr_sync.SynchroniserEdrIn(
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": ["autre"]},
+        )
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=True)
+
+        # GIVEN chute_importante (4) confirmee sans partie vide
+        # WHEN la lecture perd 4 machines ET toutes les CVE
+        # THEN rien n'est ecrit et l'etat repasse a_confirmer en nommant cves
+        res_refus = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6},
+            ssl_context=ctx_cli,
+        )
+        assert res_refus["statut"] == "a_confirmer"
+        assert res_refus["alerte_reduction"] == {
+            "code": "chute_importante",
+            "disparues": 4,
+            "actives": 6,
+            "parties_vides": ["cves"],
+        }
+        assert len(session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()) == 6
+        assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 6
+
+        # Si les logiciels tombent aussi a zero, confirmer seulement ["cves"] ne suffit pas
+        scenario["logs"] = []
+        res_refus_2 = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": ["cves"]},
+            ssl_context=ctx_cli,
+        )
+        assert res_refus_2["statut"] == "a_confirmer"
+        assert res_refus_2["alerte_reduction"] == {
+            "code": "chute_importante",
+            "disparues": 4,
+            "actives": 6,
+            "parties_vides": ["cves", "logiciels"],
+        }
+        assert len(session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()) == 6
+
+        # Confirmer ["cves"] quand seules les CVE sont vides -> accepte
+        scenario["logs"] = logs_2
+        res_ok = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": ["cves"]},
+            ssl_context=ctx_cli,
+        )
+        assert res_ok["statut"] == "ok"
+        assert len(session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()) == 2
+        cves_actives_apres = session_memoire.exec(
+            select(EdrMachineCve)
+            .join(EdrMachine, EdrMachineCve.machine_id == EdrMachine.id)
+            .where(EdrMachine.disparue_le.is_(None))
+        ).all()
+        assert len(cves_actives_apres) == 0
+
+
+def test_lot_a_p3_lancer_synchro_refuse_409_si_alerte_differente_ou_absente(
+    session_memoire, env_edr, monkeypatch
+):
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+
+    # actives obligatoire (>= 0) dans AlerteConfirmationEdrIn
+    with pytest.raises(ValidationError):
+        edr_sync.SynchroniserEdrIn(
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4},
+        )
+    with pytest.raises(ValidationError):
+        edr_sync.SynchroniserEdrIn(
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": -1},
+        )
+
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "edr.exemple.test:443")
+    _configurer_mode_api(session_memoire, "https://edr.exemple.test", lire_cves=True, lire_logiciels=True)
+
+    appels_tache = []
+    monkeypatch.setattr(edr_sync, "demarrer_tache_verrouillee", lambda fn: (appels_tache.append(fn), "pris")[1])
+
+    # 1. Aucune alerte enregistree -> 409 avant tout appel EDR
+    with pytest.raises(HTTPException) as exc_abs:
+        edr_sync.lancer_synchro_arriere_plan(
+            session_memoire,
+            acteur="admin-test",
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": []},
+        )
+    assert exc_abs.value.status_code == 409
+    assert exc_abs.value.detail == edr_sync.ALERTE_CHANGEE_MSG
+    assert appels_tache == []
+
+    # 2. Alerte enregistree (4 sur 6) ; confirmation 999999 sur 6 -> 409, aucun appel EDR
+    edr_sync._ecrire_etat_brut(
+        session_memoire,
+        {
+            "dernier_statut": "a_confirmer",
+            "alerte_reduction": {"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": []},
+        },
+    )
+    session_memoire.commit()
+
+    with pytest.raises(HTTPException) as exc_gonfle:
+        edr_sync.lancer_synchro_arriere_plan(
+            session_memoire,
+            acteur="admin-test",
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 999999, "actives": 6, "parties_vides": []},
+        )
+    assert exc_gonfle.value.status_code == 409
+    assert exc_gonfle.value.detail == edr_sync.ALERTE_CHANGEE_MSG
+    assert appels_tache == []
+
+    # 3. Alerte remplacee par une autre lecture (5 sur 6) ; confirmation ancienne (4 sur 6) -> 409
+    edr_sync._ecrire_etat_brut(
+        session_memoire,
+        {
+            "dernier_statut": "a_confirmer",
+            "alerte_reduction": {"code": "chute_importante", "disparues": 5, "actives": 6, "parties_vides": []},
+        },
+    )
+    session_memoire.commit()
+
+    with pytest.raises(HTTPException) as exc_remp:
+        edr_sync.lancer_synchro_arriere_plan(
+            session_memoire,
+            acteur="admin-test",
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": []},
+        )
+    assert exc_remp.value.status_code == 409
+    assert exc_remp.value.detail == edr_sync.ALERTE_CHANGEE_MSG
+    assert appels_tache == []
+
+    # 4. Alerte confirmee identique a l'alerte enregistree -> lance la tache (202)
+    res_ok = edr_sync.lancer_synchro_arriere_plan(
+        session_memoire,
+        acteur="admin-test",
+        confirmer_disparitions=True,
+        alerte_confirmee={"code": "chute_importante", "disparues": 5, "actives": 6, "parties_vides": []},
+    )
+    assert res_ok == {"lance": True, "en_cours": True, "statut": "lancee"}
+    assert len(appels_tache) == 1
+
+
+def test_lot_a_p3_alerte_couverte_exige_actives_egal():
+    alerte = {"code": "chute_importante", "disparues": 3, "actives": 6, "parties_vides": ["cves"]}
+    assert edr_import._alerte_couverte_par_confirmation(
+        alerte, {"code": "chute_importante", "disparues": 4, "actives": 6, "parties_vides": ["cves", "logiciels"]}
+    ) is True
+    assert edr_import._alerte_couverte_par_confirmation(
+        alerte, {"code": "chute_importante", "disparues": 4, "actives": 7, "parties_vides": ["cves"]}
+    ) is False
+    assert edr_import._alerte_couverte_par_confirmation(
+        alerte, {"code": "chute_importante", "disparues": 4, "parties_vides": ["cves"]}
+    ) is False
