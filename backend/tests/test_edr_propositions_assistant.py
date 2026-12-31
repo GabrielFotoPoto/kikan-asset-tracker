@@ -30,7 +30,7 @@ import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine  # noqa: E402
 
-from app import apitoken, confirmation_regles, edr_propositions, lectures_regles, tickets as svc  # noqa: E402
+from app import apitoken, auth as auth_svc, confirmation_regles, edr_propositions, lectures_regles, tickets as svc  # noqa: E402
 from app.apitoken import ApiAuth  # noqa: E402
 from app.models import (  # noqa: E402
     Account,
@@ -68,7 +68,12 @@ def base(monkeypatch):
         ),
     )
     monkeypatch.setattr(api_v1, "audit", lambda *_a, **_k: None)
-    monkeypatch.setattr(api_v1, "audit_lecture", lambda *_a, **_k: None)
+    monkeypatch.setattr(
+        api_v1, "audit_lecture",
+        lambda actor, action, target=None, ip=None, detail=None, **_kw: scellees.append(
+            {"actor": actor, "action": action, "target": target, "ip": ip, "detail": detail}
+        ),
+    )
     monkeypatch.setattr(api_v1_correctifs_appareils, "_auditer_lecture", lambda *_a, **_k: None)
     monkeypatch.setattr(api_v1, "client_ip", lambda _r: None)
     monkeypatch.setattr(svc, "audit", lambda *_a, **_k: None)
@@ -294,3 +299,28 @@ def test_autres_routes_v1_ne_fuient_pas_propositions_edr(base):
         assert "CVE-2026-0001" not in texte
         assert "demo-pc-1.exemple.test" not in texte
         assert "edr-1" not in texte
+
+
+def test_edr_propositions_refus_delegant_rh_et_creation_jeton_non_it(base):
+    s = base["session"]
+    rh = Account(username="rh.deleg@exemple.test", nom_affiche="RH Deleg", password_hash="x",
+                 role=Role.rh, actif=True, portee_globale=True)
+    s.add(rh)
+    s.commit()
+    s.refresh(rh)
+
+    # 4a) Jeton portant edr_propositions_lecture, responsable informatique, mais personne connectee au role rh -> 404
+    auth_rh, _ = _assistant(s, {"edr_propositions_lecture", "tickets_lecture"},
+                            responsable=base["it_resp"], delegant=rh)
+    assert _refus(api_v1.get_propositions_edr_v1,
+                  base["t_cor"].reference, page=1, par_page=50, niveau=None, auth=auth_rh, session=s)[0] == 404
+
+    # 4b) Un compte non informatique ne peut pas creer un jeton avec le droit edr_propositions_lecture (403)
+    # integrations.router porte dependencies=[Depends(require_roles("informatique"))] :
+    assert any(
+        getattr(d.dependency, "__qualname__", "").startswith("require_roles.")
+        for d in integrations.router.dependencies
+    )
+    with pytest.raises(HTTPException) as exc:
+        auth_svc.require_roles("informatique")(rh)
+    assert exc.value.status_code == 403

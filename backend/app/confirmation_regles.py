@@ -55,7 +55,6 @@ ROLE_DROITS = {
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
         "tickets_securite_lecture", "tickets_securite_ecriture", "correctifs_lecture", "correctifs_ecriture",
         "tickets_suivi_ecriture", "tickets_edition", "correctifs_appareils_ecriture", "correctifs_creation",
-    "edr_propositions_lecture",
         "vm_lecture", "edr_propositions_lecture",
     }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS
     | exploitation.DROITS | connecteurs.DROITS | revues_rgpd.DROITS | comptes_entites.DROITS | suppressions.DROITS,

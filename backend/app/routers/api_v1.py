@@ -36,9 +36,8 @@ from sqlalchemy.orm import defer
 from sqlmodel import Session, select
 
 from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_chartes_api, arrivees, attachments as att_svc, audit_attente,
-                edr_propositions,
-               besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
-               accueil_service, campagnes, correctifs, durees_reglages, echeance_api, echeance_regles, expediteur_inconnu,
+                besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
+                accueil_service, campagnes, correctifs, durees_reglages, edr_propositions, echeance_api, echeance_regles, expediteur_inconnu,
                integration, parametrage_api, parametrage_regles, parametrage_service,
                pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
                plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api, tickets_suivi_api)
@@ -7249,7 +7248,7 @@ def get_propositions_edr_v1(
         raise HTTPException(404, INTROUVABLE)
     ticket = _ticket_by_ref(session, auth, reference)
     _refuser_si_securite(ticket)
-    return edr_propositions.lister_propositions(
+    out = edr_propositions.lister_propositions(
         session,
         auth.account,
         ticket.id,
@@ -7259,7 +7258,15 @@ def get_propositions_edr_v1(
         niveau_filtre=niveau,
         ip=auth.ip,
         acteur=auth.actor,
+        tracer=False,
     )
+    _auditer_lecture(
+        auth,
+        "edr_propositions_lecture",
+        ticket.reference,
+        detail=f"lignes={len(out.propositions)} total={out.total_propositions}",
+    )
+    return out
 
 
 # Appareils d'un ticket de correctif : module a part, memes routeur et gardes (en fin de fichier, il reutilise les aides ci-dessus).
