@@ -28,6 +28,7 @@ Principes :
 from datetime import datetime, timedelta
 import hashlib
 import json
+import re
 from typing import Literal, Optional
 
 from fastapi import HTTPException
@@ -58,7 +59,8 @@ GenreChangement = Literal[
 CategorieMachine = Literal["poste", "serveur", "mobile", "a_classer"]
 EtatNouvelle = Literal["absente", "sans_serie", "serveur", "vm", "a_classer"]
 
-_MOTS_MOBILE = ("mobile", "android", "ios", "ipados", "iphone", "ipad", "phone", "tablet")
+_MOTS_MOBILE = ("mobile", "android", "ipados", "iphone", "ipad", "phone", "tablet")
+_RE_IOS = re.compile(r"\bios\b")
 _MOTS_SERVEUR = ("server", "serveur", "esxi", "proxmox", "hyper-v", "hypervisor")
 _MOTS_POSTE_TYPE = ("desktop", "workstation", "laptop", "poste", "client")
 _MOTS_POSTE_NOM = (
@@ -150,11 +152,15 @@ def _iso_utc(dt: datetime | None) -> str | None:
     return dt.replace(tzinfo=None).isoformat() + "Z"
 
 
+def _est_mobile(texte: str) -> bool:
+    return any(m in texte for m in _MOTS_MOBILE) or bool(_RE_IOS.search(texte))
+
+
 def determiner_categorie(os_type: str | None, os_nom: str | None) -> CategorieMachine:
     """Classe une machine (poste, serveur, mobile, a_classer) a partir d'os_type puis os_nom."""
     t = (os_type or "").strip().lower()
     if t:
-        if any(m in t for m in _MOTS_MOBILE):
+        if _est_mobile(t):
             return "mobile"
         if any(m in t for m in _MOTS_SERVEUR):
             return "serveur"
@@ -162,7 +168,7 @@ def determiner_categorie(os_type: str | None, os_nom: str | None) -> CategorieMa
             return "poste"
     n = (os_nom or "").strip().lower()
     if n:
-        if any(m in n for m in _MOTS_MOBILE):
+        if _est_mobile(n):
             return "mobile"
         if any(m in n for m in _MOTS_SERVEUR):
             return "serveur"
@@ -268,10 +274,8 @@ def calculer_changements(
             seuil_obsolescence_jours=seuil_jours,
         )
 
-    # Inventaire Kikan complet (non reformes) pour eviter toute fuite ou faux rattachement
-    assets = list(
-        session.exec(select(Asset).where(col(Asset.statut) != AssetStatus.reforme)).all()
-    )
+    # Inventaire Kikan complet (reformes compris pour serie et suivi ; nom limite aux non reformes)
+    assets = list(session.exec(select(Asset)).all())
     assets_par_id: dict[int, Asset] = {}
     assets_par_serie: dict[str, list[Asset]] = {}
     assets_par_nom: dict[str, list[tuple[Asset, str | None]]] = {}
@@ -283,10 +287,11 @@ def calculer_changements(
         sn = edr_moteur.normaliser_numero_serie(a.numero_serie)
         if sn:
             assets_par_serie.setdefault(sn, []).append(a)
-        decomp = edr_moteur._decomposer_nom_hote(a.identifiant_interne)
-        if decomp is not None:
-            court, dom = decomp
-            assets_par_nom.setdefault(court, []).append((a, dom))
+        if a.statut != AssetStatus.reforme:
+            decomp = edr_moteur._decomposer_nom_hote(a.identifiant_interne)
+            if decomp is not None:
+                court, dom = decomp
+                assets_par_nom.setdefault(court, []).append((a, dom))
 
     # Machines virtuelles actives pour distinguer les VM probables
     vms = session.exec(
@@ -305,16 +310,15 @@ def calculer_changements(
             vm_uuids.add(uu)
 
     source_ids = sorted(sources_par_id.keys())
-    machines = list(
+    toutes_machines = list(
         session.exec(
             select(EdrMachine)
-            .where(
-                col(EdrMachine.source_id).in_(source_ids),
-                col(EdrMachine.disparue_le).is_(None),
-            )
+            .where(col(EdrMachine.source_id).in_(source_ids))
             .order_by(EdrMachine.source_id, EdrMachine.id)
         ).all()
     )
+    machines = [m for m in toutes_machines if m.disparue_le is None]
+    machines_disparues = [m for m in toutes_machines if m.disparue_le is not None]
     suivis_rows = session.exec(
         select(EdrSuivi).where(col(EdrSuivi.source_id).in_(source_ids))
     ).all()
@@ -397,12 +401,9 @@ def calculer_changements(
 
     def _verifier_plus_vue(m: EdrMachine, cat: CategorieMachine, asset_id: int) -> None:
         src = sources_par_id[int(m.source_id)]
-        # Si la source est en panne, on mesure l'absence par rapport a la derniere lecture reussie
-        # afin qu'aucune "Plus vue" ne soit creee du seul fait de la panne (critere C3).
-        if source_injoignable or src.dernier_statut == "erreur":
-            date_ref = src.derniere_lecture_le
-        else:
-            date_ref = ref_maintenant
+        # Toujours mesurer l'absence par rapport a la derniere lecture de la source
+        # (evite de fausses "Plus vue" en panne, en statut a_confirmer ou sur un CSV ancien).
+        date_ref = src.derniere_lecture_le
         if date_ref is None or m.derniere_vue_le is None:
             return
         ecart = date_ref - m.derniere_vue_le
@@ -437,6 +438,8 @@ def calculer_changements(
                     mode_rattachement="suivi",
                 )
             )
+            if asset.statut == AssetStatus.reforme:
+                continue
             # Nom change (jamais pour les mobiles : leur nom d'hote peut contenir un nom de personne)
             if cat != "mobile" and sv.nom_reference:
                 nom_actuel = edr_moteur.normaliser_nom_hote(m.nom_hote) or m.nom_hote.strip().lower()
@@ -486,7 +489,8 @@ def calculer_changements(
         if serie_norm and serie_norm in assets_par_serie:
             cands = assets_par_serie[serie_norm]
             if len(cands) == 1 and cands[0].id is not None:
-                aid = int(cands[0].id)
+                asset = cands[0]
+                aid = int(asset.id)
                 rattachees_brutes.append(
                     MachineRattacheeEdrOut(
                         source_id=int(m.source_id),
@@ -496,7 +500,8 @@ def calculer_changements(
                         mode_rattachement="serie_unique",
                     )
                 )
-                _verifier_plus_vue(m, cat, aid)
+                if asset.statut != AssetStatus.reforme:
+                    _verifier_plus_vue(m, cat, aid)
                 continue
             _ajouter_proposition(
                 m,
@@ -572,6 +577,31 @@ def calculer_changements(
             preselectionnable=presel,
             apres=m.nom_hote,
         )
+
+    # Machines disparues de l'EDR : uniquement "Plus vue" si rattachees et sans machine active sur la fiche
+    actifs_rattaches_asset_ids = {r.asset_id for r in rattachees_brutes}
+    for m in machines_disparues:
+        if m.id is None:
+            continue
+        sv = suivis.get((int(m.source_id), m.id_edr.casefold()))
+        asset_cible: Asset | None = None
+        if sv is not None and sv.asset_id is not None and sv.asset_id in assets_par_id:
+            asset_cible = assets_par_id[sv.asset_id]
+        else:
+            serie_norm = edr_moteur.normaliser_numero_serie(m.numero_serie)
+            if serie_norm and serie_norm in assets_par_serie:
+                cands = assets_par_serie[serie_norm]
+                if len(cands) == 1:
+                    asset_cible = cands[0]
+        if asset_cible is None or asset_cible.id is None:
+            continue
+        if asset_cible.statut == AssetStatus.reforme:
+            continue
+        aid = int(asset_cible.id)
+        if aid in actifs_rattaches_asset_ids:
+            continue
+        cat = determiner_categorie(m.os_type, m.os_nom)
+        _verifier_plus_vue(m, cat, aid)
 
     # Filtrage par portee d'entite AVANT tout total ou reponse
     if scope.globale:

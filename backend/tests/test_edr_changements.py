@@ -80,13 +80,14 @@ def _activer_source(
     session: Session,
     mode: str = "csv",
     *,
+    nom: str = "ZZ-TEST-Source-EDR",
     statut: str = "ok",
     derniere_lecture: datetime | None = None,
 ) -> EdrSource:
     appsettings.put(session, edr_socle.CLE_ACTIF, "1")
     appsettings.put(session, edr_socle.CLE_MODE, mode)
     src = EdrSource(
-        nom="ZZ-TEST-Source-EDR",
+        nom=nom,
         mode=mode,
         derniere_lecture_le=derniere_lecture or datetime(2026, 12, 31, 6, 0, 0),
         dernier_statut=statut,
@@ -540,3 +541,295 @@ def test_connecteur_api_capture_os_type_et_os_version():
     assert m.os_nom == "Windows 11"
     assert m.os_version == "10.0.22631"
     assert not hasattr(m, "last_user")
+
+
+# --- Correctif 1 (C6) : Materiel reforme rattache sans proposition, nom exclu ---
+
+def test_c6_reforme_rattache_sans_proposition_et_hors_rapprochement_nom(env):
+    now = datetime(2026, 12, 31, 6, 0, 0)
+    ancien = now - timedelta(days=30)
+    with Session(env["engine"]) as s:
+        appsettings.put(s, edr_socle.CLE_SEUIL_OBSOLESCENCE_JOURS, "7")
+        src = _activer_source(s, derniere_lecture=now)
+        # 1. Reforme retrouve par serie (meme ancien -> aucune proposition)
+        ref_serie = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-REF-SERIE",
+            numero_serie="DEMO-SN-REF1",
+            statut=AssetStatus.reforme,
+            entite_id=env["e1_id"],
+        )
+        # 2. Reforme retrouve par suivi (nom et serie differents, ancien -> aucune proposition)
+        ref_suivi = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-REF-SUIVI",
+            numero_serie="DEMO-SN-REF2",
+            statut=AssetStatus.reforme,
+            entite_id=env["e1_id"],
+        )
+        # 3. Reforme avec meme nom d'hote mais serie differente -> ne doit pas rapprocher par nom
+        ref_nom = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-REF-NOM",
+            numero_serie="DEMO-SN-REF3",
+            statut=AssetStatus.reforme,
+            entite_id=env["e1_id"],
+        )
+        # 4. Reforme dans une autre entite -> filtre par portee
+        ref_e2 = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-REF-E2",
+            numero_serie="DEMO-SN-REFE2",
+            statut=AssetStatus.reforme,
+            entite_id=env["e2_id"],
+        )
+        s.add_all([ref_serie, ref_suivi, ref_nom, ref_e2])
+        s.flush()
+        s.add(EdrSuivi(
+            source_id=src.id,
+            id_edr="DEMO-REF-SUIVI",
+            asset_id=ref_suivi.id,
+            nom_reference="ZZ-TEST-REF-SUIVI",
+            serie_reference="DEMO-SN-REF2",
+        ))
+        s.add_all([
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-REF-SERIE",
+                nom_hote="ZZ-TEST-REF-SERIE-H",
+                numero_serie="demo-sn-ref1",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=ancien,
+            ),
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-REF-SUIVI",
+                nom_hote="ZZ-TEST-REF-SUIVI-NEW",
+                numero_serie="DEMO-SN-AUTRE2",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=ancien,
+            ),
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-REF-NOM",
+                nom_hote="ZZ-TEST-REF-NOM",
+                numero_serie="DEMO-SN-NOUVEAU",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=now,
+            ),
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-REF-E2",
+                nom_hote="ZZ-TEST-REF-E2-H",
+                numero_serie="DEMO-SN-REFE2",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=now,
+            ),
+        ])
+        s.commit()
+
+        res = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=now)
+        ratt_ids = {r.id_edr: r.asset_id for r in res.rattachees}
+        assert ratt_ids == {
+            "DEMO-REF-SERIE": ref_serie.id,
+            "DEMO-REF-SUIVI": ref_suivi.id,
+            "DEMO-REF-E2": ref_e2.id,
+        }
+        # Seule la machine qui n'avait que le nom en commun avec un reforme sort en nouvelle_machine
+        assert [(p.id_edr, p.genre) for p in res.propositions] == [("DEMO-REF-NOM", "nouvelle_machine")]
+
+        # Filtre par entite : la fiche reformee de e2 ne fuit pas dans scope e1
+        scope_e1 = Scope(globale=False, ids=frozenset({env["e1_id"]}))
+        res_e1 = edr_changements.calculer_changements(s, scope_e1, maintenant=now)
+        assert {r.id_edr for r in res_e1.rattachees} == {"DEMO-REF-SERIE", "DEMO-REF-SUIVI"}
+        assert res_e1.propositions == []
+
+
+# --- Correctif 2 (C3) : Absence toujours mesuree sur src.derniere_lecture_le ---
+
+def test_c3_plus_vue_mesuree_sur_derniere_lecture_a_confirmer_et_csv_ancien(env):
+    now = datetime(2026, 12, 31, 6, 0, 0)
+    with Session(env["engine"]) as s:
+        appsettings.put(s, edr_socle.CLE_SEUIL_OBSOLESCENCE_JOURS, "7")
+
+        # Cas 1 : statut a_confirmer dans l'etat API (reduction en attente, lecture vieille de 20 jours)
+        lecture_api = now - timedelta(days=20)
+        src_api = _activer_source(
+            s, mode="api", nom="ZZ-TEST-Source-API", statut="ok", derniere_lecture=lecture_api
+        )
+        appsettings.put(
+            s,
+            edr_sync.CLE_API_ETAT,
+            '{"dernier_statut":"a_confirmer","derniere_lecture_le":"2026-12-11T06:00:00Z"}',
+        )
+        a_api = Asset(type="PC portable", identifiant_interne="ZZ-TEST-ACONF", numero_serie="DEMO-SN-ACONF", entite_id=env["e1_id"])
+        s.add(a_api)
+        s.flush()
+        s.add(EdrMachine(
+            source_id=src_api.id,
+            id_edr="DEMO-ACONF-1",
+            nom_hote="ZZ-TEST-ACONF",
+            numero_serie="DEMO-SN-ACONF",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=lecture_api,
+        ))
+        s.commit()
+
+        res_api = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=now)
+        assert [p for p in res_api.propositions if p.genre == "plus_vue"] == []
+
+        # Cas 2 : CSV importe il y a 40 jours (statut ok)
+        lecture_csv = now - timedelta(days=40)
+        src_csv = _activer_source(
+            s, mode="csv", nom="ZZ-TEST-Source-CSV", statut="ok", derniere_lecture=lecture_csv
+        )
+        a_csv_ok = Asset(type="PC portable", identifiant_interne="ZZ-TEST-CSV-OK", numero_serie="DEMO-SN-CSVOK", entite_id=env["e1_id"])
+        a_csv_old = Asset(type="PC portable", identifiant_interne="ZZ-TEST-CSV-OLD", numero_serie="DEMO-SN-CSVOLD", entite_id=env["e1_id"])
+        s.add_all([a_csv_ok, a_csv_old])
+        s.flush()
+        s.add_all([
+            EdrMachine(
+                source_id=src_csv.id,
+                id_edr="DEMO-CSV-OK",
+                nom_hote="ZZ-TEST-CSV-OK",
+                numero_serie="DEMO-SN-CSVOK",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=lecture_csv,
+            ),
+            EdrMachine(
+                source_id=src_csv.id,
+                id_edr="DEMO-CSV-OLD",
+                nom_hote="ZZ-TEST-CSV-OLD",
+                numero_serie="DEMO-SN-CSVOLD",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=lecture_csv - timedelta(days=10),
+            ),
+        ])
+        s.commit()
+
+        res_csv = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=now)
+        plus_vues = [p for p in res_csv.propositions if p.genre == "plus_vue"]
+        assert len(plus_vues) == 1
+        assert plus_vues[0].id_edr == "DEMO-CSV-OLD"
+        assert plus_vues[0].jours_absence == 10
+
+
+# --- Correctif 3 (C10) : Machine disparue de l'EDR signalee Plus vue sauf reinstallation active ---
+
+def test_c10_machine_disparue_plus_vue_sauf_reinstallation_active(env):
+    now = datetime(2026, 12, 31, 6, 0, 0)
+    ancien = now - timedelta(days=15)
+    recent = now - timedelta(days=2)
+    with Session(env["engine"]) as s:
+        appsettings.put(s, edr_socle.CLE_SEUIL_OBSOLESCENCE_JOURS, "7")
+        src = _activer_source(s, derniere_lecture=now)
+
+        a_suivi = Asset(type="PC portable", identifiant_interne="ZZ-TEST-DISP-1", numero_serie="DEMO-SN-DISP1", entite_id=env["e1_id"])
+        a_serie = Asset(type="PC portable", identifiant_interne="ZZ-TEST-DISP-2", numero_serie="DEMO-SN-DISP2", entite_id=env["e1_id"])
+        a_recent = Asset(type="PC portable", identifiant_interne="ZZ-TEST-DISP-3", numero_serie="DEMO-SN-DISP3", entite_id=env["e1_id"])
+        a_reinst = Asset(type="PC portable", identifiant_interne="ZZ-TEST-REINST", numero_serie="DEMO-SN-REINST", entite_id=env["e1_id"])
+        s.add_all([a_suivi, a_serie, a_recent, a_reinst])
+        s.flush()
+
+        s.add(EdrSuivi(
+            source_id=src.id,
+            id_edr="DEMO-DISP-SUIVI",
+            asset_id=a_suivi.id,
+            nom_reference="ZZ-TEST-DISP-1",
+            serie_reference="DEMO-SN-DISP1",
+        ))
+        s.add_all([
+            # Disparue via suivi, nom et serie modifies, > N jours -> uniquement plus_vue
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-DISP-SUIVI",
+                nom_hote="ZZ-TEST-DISP-1-RENOMME",
+                numero_serie="DEMO-SN-AUTRE",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=ancien,
+                disparue_le=ancien,
+            ),
+            # Disparue via serie unique, > N jours -> uniquement plus_vue
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-DISP-SERIE",
+                nom_hote="ZZ-TEST-DISP-2",
+                numero_serie="DEMO-SN-DISP2",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=ancien,
+                disparue_le=ancien,
+            ),
+            # Disparue mais vue recemment (<= N jours) -> aucune proposition
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-DISP-RECENT",
+                nom_hote="ZZ-TEST-DISP-3",
+                numero_serie="DEMO-SN-DISP3",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=recent,
+                disparue_le=recent,
+            ),
+            # Reinstallation : ancienne machine disparue + nouvelle machine active sur la meme fiche
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-REINST-OLD",
+                nom_hote="ZZ-TEST-REINST",
+                numero_serie="DEMO-SN-REINST",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=ancien,
+                disparue_le=ancien,
+            ),
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-REINST-NEW",
+                nom_hote="ZZ-TEST-REINST",
+                numero_serie="DEMO-SN-REINST",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=now,
+                disparue_le=None,
+            ),
+            # Disparue non rattachee -> aucune proposition
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-DISP-INCONNUE",
+                nom_hote="ZZ-TEST-DISP-INC",
+                numero_serie="DEMO-SN-INCONNU",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=ancien,
+                disparue_le=ancien,
+            ),
+        ])
+        s.commit()
+
+        res = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=now)
+        assert sorted((p.id_edr, p.genre, p.asset_id) for p in res.propositions) == [
+            ("DEMO-DISP-SERIE", "plus_vue", a_serie.id),
+            ("DEMO-DISP-SUIVI", "plus_vue", a_suivi.id),
+        ]
+        # Seule la machine active de reinstallation est dans rattachees
+        assert [(r.id_edr, r.asset_id) for r in res.rattachees] == [("DEMO-REINST-NEW", a_reinst.id)]
+
+
+# --- Correctif 4 : ios compare en mot entier (kiosk non mobile) ---
+
+def test_categorie_ios_mot_entier_kiosk_non_mobile():
+    assert edr_changements.determiner_categorie("kiosk", None) == "a_classer"
+    assert edr_changements.determiner_categorie("kiosk", "Windows 11 Kiosk") == "poste"
+    assert edr_changements.determiner_categorie(None, "Linux Kiosk") == "a_classer"
+    assert edr_changements.determiner_categorie("iOS", None) == "mobile"
+    assert edr_changements.determiner_categorie(None, "Apple iOS") == "mobile"
+    assert edr_changements.determiner_categorie(None, "iOS 18.2") == "mobile"
+
