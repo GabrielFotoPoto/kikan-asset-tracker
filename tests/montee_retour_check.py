@@ -324,6 +324,7 @@ try:
          {k: SRC.get(k) for k in ("users", "assets", "assignments", "audit_log")})
     avait_attente = "audit_attente" in SRC
     n_attente_base = int(SRC.get("audit_attente", "0"))
+    n_alteree_base = int(psql(DB, "select count(*) from audit_log where action = 'audit_attente_alteree'") or "0")
 
     print("== Montee : API construite depuis la PR ==", flush=True)
     rc, out = start_api(API_NEW, new_img, DB)
@@ -379,11 +380,16 @@ try:
         attente = ("INSERT INTO audit_attente (ts, actor, action, target, status, ip, detail, confirme_par, signature, alteree) "
                    "VALUES (now(), 'ZZ-MONTEE', 'zz_retour', 'ZZ-TEST', 200, '127.0.0.1', 'ZZ-TEST file attente', 'ZZ-MONTEE', repeat('a', 64), false)")
         inserted = [psql(DB, attente) is not None for _ in range(2)]
+        ids_zz = [
+            int(ligne)
+            for ligne in (psql(DB, "select id from audit_attente where actor = 'ZZ-MONTEE' order by id") or "").splitlines()
+            if ligne.isdigit()
+        ]
         n_attente = int(psql(DB, "select count(*) from audit_attente") or "-1")
         n_zz = int(psql(DB, "select count(*) from audit_attente where actor = 'ZZ-MONTEE'") or "-1")
         show("entrees fictives placees dans audit_attente avant le retour",
-             all(inserted) and n_attente == n_attente_base + 2 and n_zz == 2,
-             {"total": n_attente, "zz": n_zz, "base": n_attente_base})
+             all(inserted) and n_attente == n_attente_base + 2 and n_zz == 2 and len(ids_zz) == 2,
+             {"total": n_attente, "zz": n_zz, "base": n_attente_base, "ids": ids_zz})
         rc, out = run_alembic(new_img, "downgrade", old_head)
         show("alembic downgrade vers l'ancienne tete avec la nouvelle image", rc == 0, masquer(out[-170:]))
         if rc != 0:
@@ -412,10 +418,33 @@ try:
              masquer(h_retour if h_retour else logs(API_OLD)[-170:]))
         if h_retour and not IMAGE_PUBLIEE_ESSAI:
             show("l'ancienne API annonce sa version apres le retour", h_retour.get("version") == version, h_retour.get("version"))
+        if avait_attente:
+            cibles_zz = sorted(f"audit_attente/{i}" for i in ids_zz)
+            liste_sql = ", ".join(f"'{c}'" for c in cibles_zz)
+            debut_attente = time.monotonic()
+            n_alteree_apres = -1
+            cibles_trouvees = []
+            while time.monotonic() - debut_attente < 15:
+                n_alteree_apres = int(psql(DB, "select count(*) from audit_log where action = 'audit_attente_alteree'") or "-1")
+                if liste_sql:
+                    out_cibles = psql(
+                        DB,
+                        f"select target from audit_log where action = 'audit_attente_alteree' and target in ({liste_sql}) order by target",
+                    ) or ""
+                    cibles_trouvees = [ligne for ligne in out_cibles.splitlines() if ligne]
+                if n_alteree_apres >= n_alteree_base + 2 and cibles_trouvees == cibles_zz:
+                    break
+                time.sleep(0.5)
+            show(
+                "les 2 entrees fictives de audit_attente produisent exactement 2 mentions audit_attente_alteree",
+                len(cibles_zz) == 2 and n_alteree_apres == n_alteree_base + 2 and cibles_trouvees == cibles_zz,
+                {"base": n_alteree_base, "apres": n_alteree_apres, "cibles": cibles_trouvees, "attendues": cibles_zz},
+            )
         RETOUR = counts(DB)
         attendu = dict(SRC)
         if avait_attente:
             attendu["audit_attente"] = str(n_attente_base + 2)
+            attendu["audit_log"] = str(int(SRC.get("audit_log", "0")) + 2)
         changed_retour = {t: (attendu.get(t), RETOUR.get(t)) for t in attendu if RETOUR.get(t) != attendu[t]}
         extra_retour = sorted(set(RETOUR) - set(attendu))
         libelle = ("ancienne API saine avec les memes comptes et les 2 entrees audit_attente conservees" if avait_attente

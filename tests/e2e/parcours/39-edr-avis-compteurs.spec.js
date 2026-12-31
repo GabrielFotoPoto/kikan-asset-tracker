@@ -30,11 +30,11 @@ const SORTIE_CAPTURES = process.env.KIKAN_E2E_SORTIE
   ? join(process.env.KIKAN_E2E_SORTIE, "captures-edr-avis")
   : null;
 
-async function capturer(page, nom) {
+async function capturer(page, nom, largeur = 1280, hauteur = 900) {
   if (!SORTIE_CAPTURES) return;
   mkdirSync(SORTIE_CAPTURES, { recursive: true });
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.screenshot({ path: join(SORTIE_CAPTURES, `${nom}-1280.png`), animations: "disabled", fullPage: true });
+  await page.setViewportSize({ width: largeur, height: hauteur });
+  await page.screenshot({ path: join(SORTIE_CAPTURES, `${nom}-${largeur}.png`), animations: "disabled", fullPage: true });
 }
 
 const VEILLE_OK = {
@@ -232,6 +232,51 @@ test("E5 : cas normal (E5-01/E5-02 + axe clair/sombre), CVE non lue + produit, f
         }),
       });
     }
+    if (modeEdr === "active_ancienne") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          source_active: true,
+          couverture_configuree: true,
+          derniere_lecture_le: "2026-12-20T06:15:00Z",
+          donnees_anciennes: true,
+          sources_anciennes: ["Machines", "CVE", "Logiciels"],
+          seuil_alerte_heures: 48,
+          seuil_obsolescence_jours: 7,
+          etat_cves: "lue",
+          etat_logiciels: "lue",
+          machines_kikan_total: 48,
+          machines_kikan_couvertes: 42,
+          nb_hors_couverture: 6,
+          nb_hors_inventaire: 2,
+          compteurs: [
+            {
+              reference: "CERTFR-2026-ALE-901",
+              etat_fiche: "lue",
+              nb_concerne_cve: 3,
+              nb_a_verifier_produit: 1,
+              nb_hors_inventaire: 2,
+              nb_sans_correspondance: 38,
+              tronque: false,
+              motifs_troncature: [],
+              aucune_correspondance_fiable: false,
+            },
+            {
+              reference: "CERTFR-2026-AVI-9015",
+              etat_fiche: "lue",
+              nb_concerne_cve: 0,
+              nb_a_verifier_produit: 0,
+              nb_hors_inventaire: 0,
+              nb_sans_correspondance: 42,
+              tronque: false,
+              motifs_troncature: [],
+              aucune_correspondance_fiable: true,
+            },
+          ],
+        }),
+      });
+    }
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -343,6 +388,24 @@ test("E5 : cas normal (E5-01/E5-02 + axe clair/sombre), CVE non lue + produit, f
     const ecarterAvant503 = appelsEcarter;
     await page.getByRole("button", { name: /Écarter : CERTFR-2026-ALE-901/i }).click();
     await expect.poll(() => appelsEcarter).toBe(ecarterAvant503 + 1);
+
+    // 5. Ecran 360 px : source active (bandeau, badges, details, donnees anciennes) puis desactivee, 0 debordement
+    avisCourants = [...AVIS_A_VALIDER];
+    await page.setViewportSize({ width: 360, height: 800 });
+    modeEdr = "active_ancienne";
+    await page.reload();
+    await expect(page.getByText("42 / 48 machines Kikan couvertes (6 hors couverture)")).toBeVisible();
+    await expect(page.getByText("3 concernées (CVE trouvée)")).toBeVisible();
+    await expect(page.getByText(/Machines, CVE, Logiciels/)).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await capturer(page, "edr-avis-active", 360, 800);
+
+    modeEdr = "desactivee";
+    await page.reload();
+    await expect(page.getByText("Source EDR désactivée.")).toBeVisible();
+    await expect(page.getByText("Aucune correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    await capturer(page, "edr-avis-desactivee", 360, 800);
   } finally {
     await page.unroute("**/api/correctifs/avis?*");
     await page.unroute("**/api/correctifs/avis/ecarter");
