@@ -32,6 +32,8 @@ export const DUREES_VEILLE = [
   { cle: "correctif_veille_conservation_jours", defaut: 90, min: 30, max: 365 },
 ];
 
+export const PLAFOND_FICHES_VEILLE = { cle: "correctif_veille_fiches_max", defaut: 20, min: 0, max: 50 };
+
 // Conserver moins longtemps efface des avis : l'ecran le fait confirmer.
 export const conservationReduite = (enregistre, saisie) =>
   saisie.correctif_veille_conservation_jours < enregistre.correctif_veille_conservation_jours;

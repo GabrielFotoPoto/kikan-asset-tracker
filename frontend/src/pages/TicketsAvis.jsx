@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
+import { badgesCompteurAvisEdr, detailsCompteurAvisEdr, doitChargerCompteursAvisEdr } from "../avisEdr.js";
 import { alerteLecture, enteteLecture, messageTicket, rangApresRetrait, texteNonLus } from "../avisVeille.js";
 import Feuille from "../components/charte/Feuille.jsx";
 import ImportAvisCertFr from "../components/ImportAvisCertFr.jsx";
@@ -32,12 +33,13 @@ import { Loading } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import { useCompteurs } from "../compteurs.jsx";
-import { formaterDate } from "../format.js";
+import { formaterDate, formaterDateHeure } from "../format.js";
 import { t, tn } from "../i18n.js";
 import { lienHttps } from "../support.js";
 import { pagination } from "../tableau.js";
 
 const PAR_PAGE = 50;
+const LIEN_SOURCE_EDR = "/parametres?theme=jetons&onglet=integrations#source-edr";
 const lirePage = (statut, page) => api.get(`/correctifs/avis?statut=${statut}&limit=${PAR_PAGE}&offset=${(page - 1) * PAR_PAGE}`);
 
 // Avis CERT-FR proposes par la veille : creer le ticket, ecarter (un ou plusieurs), retablir. Titre et resume viennent de
@@ -54,11 +56,16 @@ export default function TicketsAvis() {
   const [message, setMessage] = useState(null);
   const [err, setErr] = useState(null);
   const [envoi, setEnvoi] = useState(false);
+  const [edrEtat, setEdrEtat] = useState(null);
+  const [edrErr, setEdrErr] = useState(false);
   const titre = useRef(null);
   const listes = { aValider: useRef(null), ecartes: useRef(null) };
   const resumeEcartes = useRef(null);
   const focus = useRef(null);
   const demande = useRef(0);
+  const demandeEdr = useRef(0);
+  const edrEtatRef = useRef(null);
+  const edrCacheRef = useRef(new Map());
 
   const charger = useCallback(async () => {
     const numero = ++demande.current;
@@ -89,6 +96,45 @@ export default function TicketsAvis() {
   }, [user?.role]);
 
   useEffect(() => { charger(); }, [charger]);
+
+  // Compteurs EDR charges apres la liste "a valider" : un calcul lent ou une panne ne bloque jamais les avis.
+  const refsAValiderCle = (donnees?.aValider?.lignes || []).map((a) => a.reference).join(",");
+  useEffect(() => {
+    const refs = refsAValiderCle ? refsAValiderCle.split(",") : [];
+    if (refs.length === 0) {
+      demandeEdr.current += 1;
+      edrEtatRef.current = null;
+      edrCacheRef.current.clear();
+      setEdrEtat(null);
+      setEdrErr(false);
+      return;
+    }
+    if (!doitChargerCompteursAvisEdr(refs, edrEtatRef.current, edrCacheRef.current)) {
+      return;
+    }
+    const numero = ++demandeEdr.current;
+    setEdrErr(false);
+    api.post("/correctifs/avis/compteurs-edr", { references: refs })
+      .then((res) => {
+        if (numero !== demandeEdr.current) return;
+        if (res?.source_active === false) {
+          edrCacheRef.current.clear();
+        } else {
+          for (const c of (res?.compteurs || [])) {
+            edrCacheRef.current.set(c.reference, c);
+          }
+        }
+        edrEtatRef.current = res;
+        setEdrEtat(res);
+      })
+      .catch(() => {
+        if (numero !== demandeEdr.current) return;
+        edrEtatRef.current = null;
+        edrCacheRef.current.clear();
+        setEdrEtat(null);
+        setEdrErr(true);
+      });
+  }, [refsAValiderCle]);
 
   // Un bouton disparu avec sa ligne ne doit pas renvoyer le focus en haut de page.
   useEffect(() => {
@@ -171,49 +217,62 @@ export default function TicketsAvis() {
   const listeOfficielle = lienHttps(veille.non_lus.url_liste);
   const tousChoisis = aValider.lignes.length > 0 && choisis.size === aValider.lignes.length;
 
-  const ligne = (avis, ecarte) => (
-    <li key={avis.reference} className={ecarte ? "k-avis sans-case" : "k-avis"}>
-      {!ecarte && (
-        <label className="k-avis-case">
-          <input type="checkbox" checked={choisis.has(avis.reference)} onChange={() => basculer(avis.reference)}
-                 aria-label={t("tickets.avis.selectionner", { reference: avis.reference })} />
-        </label>
-      )}
-      <div className="k-avis-corps">
-        <p className="k-badges">
-          <BadgeStatut ton={avis.type === "alerte" ? "attention" : "neutre"}>{t(`tickets.avis.type.${avis.type}`)}</BadgeStatut>
-          <span className="k-id">{avis.reference}</span>
-        </p>
-        <h3>{avis.titre}</h3>
-        <ResumeAvis texte={avis.resume} />
-        <p className="muted">
-          {t("tickets.avis.publie", { date: formaterDate(avis.publie_le) })}
-          {ecarte && ` ${t("tickets.avis.ecarte_le", { date: formaterDate(avis.traite_le).slice(0, 10) })}`}
-        </p>
-        <div className="k-rangee">
-          {ecarte ? (
-            <Bouton onClick={() => retablir(avis)} disabled={envoi}>
-              {t("tickets.avis.retablir")}<span className="visually-hidden"> : {avis.reference}</span>
-            </Bouton>
-          ) : (
-            <>
-              <Bouton variante="principal" onClick={() => creer(avis)} disabled={envoi}>
-                {t("tickets.avis.creer")}<span className="visually-hidden"> : {avis.reference}</span>
-              </Bouton>
-              <Bouton onClick={() => ecarter([avis.reference])} disabled={envoi}>
-                {t("tickets.avis.ecarter")}<span className="visually-hidden"> : {avis.reference}</span>
-              </Bouton>
-            </>
+  const ligne = (avis, ecarte) => {
+    const compteurEdr = !ecarte && edrEtat?.source_active ? edrCacheRef.current.get(avis.reference) : null;
+    const badgesEdr = compteurEdr ? badgesCompteurAvisEdr(compteurEdr, edrEtat) : [];
+    const detailsEdr = compteurEdr ? detailsCompteurAvisEdr(compteurEdr, edrEtat) : "";
+    return (
+      <li key={avis.reference} className={ecarte ? "k-avis sans-case" : "k-avis"}>
+        {!ecarte && (
+          <label className="k-avis-case">
+            <input type="checkbox" checked={choisis.has(avis.reference)} onChange={() => basculer(avis.reference)}
+                   aria-label={t("tickets.avis.selectionner", { reference: avis.reference })} />
+          </label>
+        )}
+        <div className="k-avis-corps">
+          <p className="k-badges">
+            <BadgeStatut ton={avis.type === "alerte" ? "attention" : "neutre"}>{t(`tickets.avis.type.${avis.type}`)}</BadgeStatut>
+            <span className="k-id">{avis.reference}</span>
+          </p>
+          <h3>{avis.titre}</h3>
+          <ResumeAvis texte={avis.resume} />
+          <p className="muted">
+            {t("tickets.avis.publie", { date: formaterDate(avis.publie_le) })}
+            {ecarte && ` ${t("tickets.avis.ecarte_le", { date: formaterDate(avis.traite_le).slice(0, 10) })}`}
+          </p>
+          {badgesEdr.length > 0 && (
+            <div className="k-avis-edr-ligne">
+              {badgesEdr.map((b, idx) => (
+                <BadgeStatut key={`${avis.reference}-edr-${idx}`} ton={b.ton}>{b.texte}</BadgeStatut>
+              ))}
+              {detailsEdr && <span className="k-aide">{detailsEdr}</span>}
+            </div>
           )}
-          {lienHttps(avis.lien) && (
-            <LienExterne href={lienHttps(avis.lien)}>
-              {t("tickets.avis.avis_officiel")}<span className="visually-hidden"> : {avis.reference}</span>
-            </LienExterne>
-          )}
+          <div className="k-rangee">
+            {ecarte ? (
+              <Bouton onClick={() => retablir(avis)} disabled={envoi}>
+                {t("tickets.avis.retablir")}<span className="visually-hidden"> : {avis.reference}</span>
+              </Bouton>
+            ) : (
+              <>
+                <Bouton variante="principal" onClick={() => creer(avis)} disabled={envoi}>
+                  {t("tickets.avis.creer")}<span className="visually-hidden"> : {avis.reference}</span>
+                </Bouton>
+                <Bouton onClick={() => ecarter([avis.reference])} disabled={envoi}>
+                  {t("tickets.avis.ecarter")}<span className="visually-hidden"> : {avis.reference}</span>
+                </Bouton>
+              </>
+            )}
+            {lienHttps(avis.lien) && (
+              <LienExterne href={lienHttps(avis.lien)}>
+                {t("tickets.avis.avis_officiel")}<span className="visually-hidden"> : {avis.reference}</span>
+              </LienExterne>
+            )}
+          </div>
         </div>
-      </div>
-    </li>
-  );
+      </li>
+    );
+  };
 
   const barrePages = (liste, donneesListe) => (donneesListe.total > PAR_PAGE && (
     <Pagination pag={pagination(donneesListe.total, pages[liste], PAR_PAGE)} objet={t("tickets.avis.type.avis").toLowerCase()}
@@ -243,6 +302,54 @@ export default function TicketsAvis() {
             <p><strong>{t("tickets.avis.inactive_titre")}</strong> {t("tickets.avis.inactive_texte")}</p>
             <p><Link to="/parametres?onglet=tickets">{t("tickets.avis.ouvrir_reglage")}</Link></p>
           </div>
+        )}
+        {edrErr && (
+          <div className="k-encadre neutre k-avis-alerte" role="status">
+            <p>{t("tickets.avis.edr_bandeau_erreur")}</p>
+          </div>
+        )}
+        {edrEtat && !edrEtat.source_active && (
+          <div className="k-encadre neutre k-avis-edr-bandeau" role="status">
+            <p>
+              <strong>{t("tickets.avis.edr_bandeau_desactivee")}</strong>{" "}
+              <Link to={LIEN_SOURCE_EDR}>{t("tickets.avis.edr_bandeau_reglages")}</Link>
+            </p>
+            <BadgeStatut ton="attention">{t("tickets.avis.edr_mention_securite")}</BadgeStatut>
+          </div>
+        )}
+        {edrEtat && edrEtat.source_active && (
+          <>
+            <div className="k-encadre neutre k-avis-edr-bandeau" role="status">
+              <p>
+                <strong>{t("tickets.avis.edr_bandeau_titre")}</strong>{" "}
+                {edrEtat.derniere_lecture_le
+                  ? t("tickets.avis.edr_bandeau_derniere_lecture", { date: formaterDateHeure(edrEtat.derniere_lecture_le) })
+                  : t("tickets.avis.edr_bandeau_aucune_lecture")}
+                {" - "}
+                {edrEtat.couverture_configuree ? (
+                  t("tickets.avis.edr_bandeau_couverture", {
+                    couvertes: edrEtat.machines_kikan_couvertes,
+                    total: edrEtat.machines_kikan_total,
+                    hors: edrEtat.nb_hors_couverture,
+                  })
+                ) : (
+                  <Link to={LIEN_SOURCE_EDR}>{t("tickets.avis.edr_bandeau_couverture_non_configuree")}</Link>
+                )}
+                {edrEtat.nb_hors_inventaire > 0 && ` ${tn("tickets.avis.edr_bandeau_hors_inventaire", edrEtat.nb_hors_inventaire)}`}
+              </p>
+              <BadgeStatut ton="attention">{t("tickets.avis.edr_mention_securite")}</BadgeStatut>
+            </div>
+            {edrEtat.donnees_anciennes && edrEtat.sources_anciennes?.length > 0 && (
+              <div className="k-encadre attention k-avis-alerte" role="status">
+                <p>
+                  {t("tickets.avis.edr_bandeau_anciennes", {
+                    seuil: edrEtat.seuil_alerte_heures,
+                    sources: edrEtat.sources_anciennes.join(", "),
+                  })}
+                </p>
+              </div>
+            )}
+          </>
         )}
         <div role="status">
           {message && (

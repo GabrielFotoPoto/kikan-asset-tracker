@@ -23,15 +23,16 @@ humains : aucun equivalent /v1.
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from sqlmodel import Session
 
-from .. import certfr_veille_service as service, correctifs_import, tickets as svc
+from .. import certfr_veille_service as service, correctifs_import, edr_propositions, tickets as svc
 from ..audit import audit
-from ..auth import require_roles_or_404
+from ..auth import client_ip, require_roles_or_404
 from ..db import get_session
 from ..models import Account, HorodatageUTC, TicketCorrectif
+from ..scope import Scope, scope_dep
 from .correctifs import cle_compte
 
 router = APIRouter(prefix="/correctifs/avis", tags=["veille-certfr"])
@@ -103,6 +104,23 @@ def lister_avis(
 def _tracer(acteur: str, action: str, references: list[str]) -> None:
     for reference in sorted(set(references)):
         audit(acteur, action, target=reference)
+
+
+@router.post("/compteurs-edr", response_model=edr_propositions.CompteursAvisEdrOut)
+def compteurs_edr_avis(
+    request: Request,
+    data: ReferencesIn,
+    account: Account = Depends(require_roles_or_404("informatique")),
+    scope: Scope = Depends(scope_dep),
+    session: Session = Depends(get_session),
+):
+    return edr_propositions.compter_avis_edr(
+        session,
+        account,
+        data.references,
+        scope=scope,
+        ip=client_ip(request),
+    )
 
 
 @router.post("/ecarter")

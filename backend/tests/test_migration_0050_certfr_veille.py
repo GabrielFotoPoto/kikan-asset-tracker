@@ -34,11 +34,12 @@ import app  # noqa: E402
 from app.models import CertfrAvisPropose  # noqa: E402
 
 CHEMIN = pathlib.Path(app.__file__).resolve().parent.parent / "migrations" / "versions" / "0050_certfr_veille.py"
+CHEMIN_0061 = pathlib.Path(app.__file__).resolve().parent.parent / "migrations" / "versions" / "0061_certfr_avis_edr_fiches.py"
 TABLE = "certfr_avis_proposes"
 
 
-def _migration():
-    spec = importlib.util.spec_from_file_location("migration_0050", CHEMIN)
+def _migration(nom="migration_0050", chemin=CHEMIN):
+    spec = importlib.util.spec_from_file_location(nom, chemin)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -54,11 +55,13 @@ def _ajouter(connexion, reference):
 def test_upgrade_egal_au_modele_puis_downgrade_et_reprise():
     moteur = sa.create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     migration = _migration()
+    migration_0061 = _migration("migration_0061", CHEMIN_0061)
     with moteur.begin() as c:
         c.execute(sa.text("CREATE TABLE accounts (id INTEGER PRIMARY KEY)"))
         c.execute(sa.text("CREATE TABLE tickets (id INTEGER PRIMARY KEY)"))
         with Operations.context(MigrationContext.configure(c)):
             migration.upgrade()
+            migration_0061.upgrade()
             inspecteur = sa.inspect(c)
             colonnes = {col["name"]: col for col in inspecteur.get_columns(TABLE)}
             modele = CertfrAvisPropose.__table__
@@ -70,10 +73,14 @@ def test_upgrade_egal_au_modele_puis_downgrade_et_reprise():
             _ajouter(c, "CERTFR-2026-AVI-9001")
             with pytest.raises(sa.exc.IntegrityError):
                 _ajouter(c, "CERTFR-2026-AVI-9001")
+            migration_0061.downgrade()
+            assert "fiche_cves" not in {col["name"] for col in sa.inspect(c).get_columns(TABLE)}
             migration.downgrade()
             assert not sa.inspect(c).has_table(TABLE)
             migration.upgrade()
+            migration_0061.upgrade()
             assert sa.inspect(c).has_table(TABLE)
+            assert {col["name"] for col in sa.inspect(c).get_columns(TABLE)} == {col.name for col in modele.columns}
 
 
 def test_parente_provisoire_est_la_tete_presente():

@@ -26,21 +26,24 @@ Principes de securite :
 - Aucun ajout automatique : seules les machines cochees sont reevaluees directement puis
   ajoutees en statut a_faire via correctifs_appareils.ajouter dans le respect d'ordre_verrous.py.
 """
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 import json
 import math
+import time
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlmodel import Session, col, select
 
-from . import correctifs_appareils as appareils, edr_moteur, edr_socle, edr_sync, tickets as svc
+from . import certfr_veille, certfr_veille_service, correctifs_appareils as appareils, edr_moteur, edr_socle, edr_sync, tickets as svc
 from .audit import JournalOccupe, audit_scelle, sceller, trace
 from .models import (
     Account,
     Asset,
     AssetStatus,
+    CertfrAvisPropose,
     EdrMachine,
     EdrMachineCve,
     EdrMachineLogiciel,
@@ -56,6 +59,7 @@ from .scope import Scope
 PAR_PAGE_DEFAUT = 50
 PAR_PAGE_MAX = 100
 _PAQUET_SQL = 900
+DUREE_MAX_PAGE_AVIS_SEC = 3.0
 
 
 class PropositionEdrOut(BaseModel):
@@ -124,6 +128,58 @@ class AjoutPropositionsEdrOut(BaseModel):
     deja_presents: int
     lignes: list[int]
     ignores: list[PropositionIgnoreeOut]
+
+
+class CompteurAvisEdrOut(BaseModel):
+    reference: str
+    etat_fiche: Literal["lue", "en_attente", "echec", "vide"]
+    nb_concerne_cve: int
+    nb_a_verifier_produit: int
+    nb_hors_inventaire: int
+    nb_sans_correspondance: int
+    tronque: bool
+    motifs_troncature: list[str]
+    aucune_correspondance_fiable: bool
+
+
+class CompteursAvisEdrOut(BaseModel):
+    source_active: bool
+    couverture_configuree: bool
+    derniere_lecture_le: str | None
+    donnees_anciennes: bool
+    sources_anciennes: list[str]
+    seuil_alerte_heures: int
+    seuil_obsolescence_jours: int
+    etat_cves: Literal["lue", "non_lue"] | None = None
+    etat_logiciels: Literal["lue", "non_lue"] | None = None
+    machines_kikan_total: int | None
+    machines_kikan_couvertes: int | None
+    nb_hors_couverture: int | None
+    nb_hors_inventaire: int
+    compteurs: list[CompteurAvisEdrOut]
+
+
+@dataclass
+class _ContexteEdrScope:
+    actif: bool
+    mode_actif: str
+    seuil_obsolescence: int
+    seuil_alerte: int
+    derniere_lecture_le: datetime | None
+    donnees_anciennes: bool
+    sources_anciennes: list[str]
+    etat_cves: Literal["lue", "non_lue"] | None
+    etat_logiciels: Literal["lue", "non_lue"] | None
+    couverture_configuree: bool
+    machines_kikan_total: int | None
+    machines_kikan_couvertes: int | None
+    nb_hors_couverture: int | None
+    nb_hors_inventaire: int
+    lignes_visibles: list[tuple[int, int, str, str, str | None, str | None, datetime]]
+    rapprochements: dict[int, edr_moteur.ResultatRapprochementMachine]
+    ids_visibles: set[int]
+    objets_kikan_couverts_tous: set[tuple[str, int]]
+    objets_kikan_suivis_couverts: set[tuple[str, int]]
 
 
 def _maintenant() -> datetime:
@@ -383,8 +439,9 @@ def _etat_sources(
 def _sceller_lecture_ou_503(
     session: Session,
     acteur: str,
-    ticket_reference: str,
+    cible: str,
     *,
+    action: str = "edr_propositions_lecture",
     ip: str | None,
     detail: str,
 ) -> None:
@@ -393,8 +450,8 @@ def _sceller_lecture_ou_503(
         audit_scelle(
             session,
             acteur,
-            "edr_propositions_lecture",
-            target=ticket_reference,
+            action,
+            target=cible,
             status=200,
             ip=ip,
             detail=detail,
@@ -408,20 +465,15 @@ def _sceller_lecture_ou_503(
         raise JournalOccupe() from exc
 
 
-def lister_propositions(
+def _preparer_contexte_edr(
     session: Session,
-    account: Account,
-    ticket_id: int,
-    *,
     scope: Scope,
-    page: int = 1,
-    par_page: int = PAR_PAGE_DEFAUT,
-    niveau_filtre: Literal["concerne_cve", "a_verifier_produit"] | None = None,
-    ip: str | None = None,
-) -> PropositionsEdrOut:
-    """Calcule et pagine les propositions EDR d'un ticket de correctif avec trace scellee obligatoire."""
-    ticket, cor = _verifier_ticket_correctif(session, ticket_id)
-    maintenant = _maintenant()
+    maintenant: datetime,
+) -> _ContexteEdrScope:
+    """Charge l'etat EDR, rapproche l'inventaire Kikan complet et filtre par portee d'entite.
+
+    Fonction commune reutilisee par lister_propositions (ticket) et compter_avis_edr (page avis).
+    """
     reglages = edr_socle.lire_reglages(session)
     actif = bool(reglages["actif"])
     mode_actif = str(reglages["mode"])
@@ -440,51 +492,37 @@ def lister_propositions(
         session, scope, types_suivis_noms
     )
 
-    avis_importe = bool(cor.avis_copie)
     if not actif:
         total_kikan = len(objets_suivis_scope) if couverture_configuree else None
-        detail = (
-            f"actif=non cve=0 produit=0 sans=0 "
-            f"hors_couverture={total_kikan if couverture_configuree else 'non_configure'} tronque=non"
-        )
-        _sceller_lecture_ou_503(session, svc.audit_actor(account), ticket.reference, ip=ip, detail=detail)
-        return PropositionsEdrOut(
-            ticket_reference=ticket.reference,
-            source_active=False,
-            avis_importe=avis_importe,
-            couverture_configuree=couverture_configuree,
-            derniere_lecture_le=_iso_utc(derniere_lec),
+        return _ContexteEdrScope(
+            actif=False,
+            mode_actif=mode_actif,
+            seuil_obsolescence=seuil_obsolescence,
+            seuil_alerte=seuil_alerte,
+            derniere_lecture_le=derniere_lec,
             donnees_anciennes=False,
             sources_anciennes=[],
-            seuil_alerte_heures=seuil_alerte,
-            seuil_obsolescence_jours=seuil_obsolescence,
             etat_cves=etat_cves,
             etat_logiciels=etat_logiciels,
+            couverture_configuree=couverture_configuree,
             machines_kikan_total=total_kikan,
             machines_kikan_couvertes=0 if couverture_configuree else None,
-            nb_concerne_cve=0,
-            nb_a_verifier_produit=0,
-            total_propositions=0,
-            nb_sans_correspondance=0,
             nb_hors_couverture=total_kikan,
-            tronque=False,
-            comptes_exacts=True,
-            motif_troncature=None,
-            motifs_troncature=[],
-            page=page,
-            par_page=par_page,
-            total_pages=0,
-            propositions=[],
+            nb_hors_inventaire=0,
+            lignes_visibles=[],
+            rapprochements={},
+            ids_visibles=set(),
+            objets_kikan_couverts_tous=set(),
+            objets_kikan_suivis_couverts=set(),
         )
 
     limite_obs = maintenant - timedelta(days=seuil_obsolescence)
     lignes_edr = _charger_lignes_edr_actives(session, limite_obs, mode_actif)
-
     rapprochements = _rapprocher_lignes_edr(lignes_edr, candidats)
 
-    # Filtrage par portee d'entite APRES rapprochement sur l'inventaire complet et AVANT tout total.
     lignes_visibles = []
     objets_kikan_couverts_tous: set[tuple[str, int]] = set()
+    nb_hors_inventaire = 0
     for row in lignes_edr:
         mid = int(row[0])
         rap = rapprochements[mid]
@@ -493,6 +531,8 @@ def lister_propositions(
         lignes_visibles.append(row)
         if rap.statut == edr_moteur.STATUT_RAPPROCHEE and rap.candidat is not None:
             objets_kikan_couverts_tous.add((rap.candidat.type_objet, rap.candidat.objet_id))
+        elif rap.statut == edr_moteur.STATUT_HORS_INVENTAIRE:
+            nb_hors_inventaire += 1
 
     if couverture_configuree:
         objets_kikan_suivis_couverts = objets_kikan_couverts_tous & objets_suivis_scope
@@ -505,14 +545,87 @@ def lister_propositions(
         machines_kikan_couvertes = None
         nb_hors_couverture = None
 
+    return _ContexteEdrScope(
+        actif=True,
+        mode_actif=mode_actif,
+        seuil_obsolescence=seuil_obsolescence,
+        seuil_alerte=seuil_alerte,
+        derniere_lecture_le=derniere_lec,
+        donnees_anciennes=donnees_anciennes,
+        sources_anciennes=sources_anciennes,
+        etat_cves=etat_cves,
+        etat_logiciels=etat_logiciels,
+        couverture_configuree=couverture_configuree,
+        machines_kikan_total=machines_kikan_total,
+        machines_kikan_couvertes=machines_kikan_couvertes,
+        nb_hors_couverture=nb_hors_couverture,
+        nb_hors_inventaire=nb_hors_inventaire,
+        lignes_visibles=lignes_visibles,
+        rapprochements=rapprochements,
+        ids_visibles={int(row[0]) for row in lignes_visibles},
+        objets_kikan_couverts_tous=objets_kikan_couverts_tous,
+        objets_kikan_suivis_couverts=objets_kikan_suivis_couverts,
+    )
+
+
+def lister_propositions(
+    session: Session,
+    account: Account,
+    ticket_id: int,
+    *,
+    scope: Scope,
+    page: int = 1,
+    par_page: int = PAR_PAGE_DEFAUT,
+    niveau_filtre: Literal["concerne_cve", "a_verifier_produit"] | None = None,
+    ip: str | None = None,
+) -> PropositionsEdrOut:
+    """Calcule et pagine les propositions EDR d'un ticket de correctif avec trace scellee obligatoire."""
+    ticket, cor = _verifier_ticket_correctif(session, ticket_id)
+    ctx = _preparer_contexte_edr(session, scope, _maintenant())
+    avis_importe = bool(cor.avis_copie)
+
+    if not ctx.actif:
+        detail = (
+            f"actif=non cve=0 produit=0 sans=0 "
+            f"hors_couverture={ctx.nb_hors_couverture if ctx.couverture_configuree else 'non_configure'} tronque=non"
+        )
+        _sceller_lecture_ou_503(session, svc.audit_actor(account), ticket.reference, ip=ip, detail=detail)
+        return PropositionsEdrOut(
+            ticket_reference=ticket.reference,
+            source_active=False,
+            avis_importe=avis_importe,
+            couverture_configuree=ctx.couverture_configuree,
+            derniere_lecture_le=_iso_utc(ctx.derniere_lecture_le),
+            donnees_anciennes=False,
+            sources_anciennes=[],
+            seuil_alerte_heures=ctx.seuil_alerte,
+            seuil_obsolescence_jours=ctx.seuil_obsolescence,
+            etat_cves=ctx.etat_cves,
+            etat_logiciels=ctx.etat_logiciels,
+            machines_kikan_total=ctx.machines_kikan_total,
+            machines_kikan_couvertes=ctx.machines_kikan_couvertes,
+            nb_concerne_cve=0,
+            nb_a_verifier_produit=0,
+            total_propositions=0,
+            nb_sans_correspondance=0,
+            nb_hors_couverture=ctx.nb_hors_couverture,
+            tronque=False,
+            comptes_exacts=True,
+            motif_troncature=None,
+            motifs_troncature=[],
+            page=page,
+            par_page=par_page,
+            total_pages=0,
+            propositions=[],
+        )
+
     cves_brut, prods_brut, avis_tronque = _extraire_avis(cor)
     avis = edr_moteur.preparer_avis(cves_brut, prods_brut, avis_tronque=avis_tronque)
 
-    ids_visibles = {int(row[0]) for row in lignes_visibles}
-    cves_par_machine = _charger_cves_correspondantes_sql(session, avis.cves, ids_visibles)
+    cves_par_machine = _charger_cves_correspondantes_sql(session, avis.cves, ctx.ids_visibles)
 
     # Passe 2 uniquement sur les machines visibles non retenues en passe 1
-    ids_passe2 = ids_visibles - set(cves_par_machine.keys())
+    ids_passe2 = ctx.ids_visibles - set(cves_par_machine.keys())
     logiciels_par_machine = (
         _charger_logiciels_pour_machines(session, ids_passe2) if (avis.produits and ids_passe2) else {}
     )
@@ -524,7 +637,7 @@ def lister_propositions(
             cves=tuple(cves_par_machine.get(int(row[0]), ())),
             logiciels=tuple(logiciels_par_machine.get(int(row[0]), ())),
         )
-        for row in lignes_visibles
+        for row in ctx.lignes_visibles
     ]
     evaluation = edr_moteur.evaluer_machines_avis(machines_donnee, avis)
 
@@ -542,10 +655,10 @@ def lister_propositions(
     nb_produit = 0
     objets_kikan_proposes: set[tuple[str, int]] = set()
 
-    for row, res in zip(lignes_visibles, evaluation.resultats):
+    for row, res in zip(ctx.lignes_visibles, evaluation.resultats):
         mid, sid, id_edr, nom_hote, _serie, _uuid, vue_le = row
         mid_int = int(mid)
-        rap = rapprochements[mid_int]
+        rap = ctx.rapprochements[mid_int]
         if res.niveau == edr_moteur.NIVEAU_SANS:
             continue
         if res.niveau == edr_moteur.NIVEAU_CVE:
@@ -575,12 +688,12 @@ def lister_propositions(
         )
 
     # Sans correspondance : machines couvertes de l'inventaire Kikan non proposees (jamais hors inventaire)
-    if couverture_configuree:
+    if ctx.couverture_configuree:
         nb_sans_correspondance = max(
-            0, len(objets_kikan_suivis_couverts) - len(objets_kikan_proposes & objets_kikan_suivis_couverts)
+            0, len(ctx.objets_kikan_suivis_couverts) - len(objets_kikan_proposes & ctx.objets_kikan_suivis_couverts)
         )
     else:
-        nb_sans_correspondance = max(0, len(objets_kikan_couverts_tous) - len(objets_kikan_proposes))
+        nb_sans_correspondance = max(0, len(ctx.objets_kikan_couverts_tous) - len(objets_kikan_proposes))
 
     # Tri deterministe : CVE d'abord, puis produit, puis nom (insensible a la casse), puis id_edr, puis id
     propositions_toutes.sort(
@@ -601,7 +714,7 @@ def lister_propositions(
     tronque = evaluation.tronque
     detail_audit = (
         f"cve={nb_cve} produit={nb_produit} sans={nb_sans_correspondance} "
-        f"hors_couverture={nb_hors_couverture if couverture_configuree else 'non_configure'} "
+        f"hors_couverture={ctx.nb_hors_couverture if ctx.couverture_configuree else 'non_configure'} "
         f"tronque={'oui' if tronque else 'non'}"
     )
     _sceller_lecture_ou_503(session, svc.audit_actor(account), ticket.reference, ip=ip, detail=detail_audit)
@@ -610,21 +723,21 @@ def lister_propositions(
         ticket_reference=ticket.reference,
         source_active=True,
         avis_importe=avis_importe,
-        couverture_configuree=couverture_configuree,
-        derniere_lecture_le=_iso_utc(derniere_lec),
-        donnees_anciennes=donnees_anciennes,
-        sources_anciennes=sources_anciennes,
-        seuil_alerte_heures=seuil_alerte,
-        seuil_obsolescence_jours=seuil_obsolescence,
-        etat_cves=etat_cves,
-        etat_logiciels=etat_logiciels,
-        machines_kikan_total=machines_kikan_total,
-        machines_kikan_couvertes=machines_kikan_couvertes,
+        couverture_configuree=ctx.couverture_configuree,
+        derniere_lecture_le=_iso_utc(ctx.derniere_lecture_le),
+        donnees_anciennes=ctx.donnees_anciennes,
+        sources_anciennes=ctx.sources_anciennes,
+        seuil_alerte_heures=ctx.seuil_alerte,
+        seuil_obsolescence_jours=ctx.seuil_obsolescence,
+        etat_cves=ctx.etat_cves,
+        etat_logiciels=ctx.etat_logiciels,
+        machines_kikan_total=ctx.machines_kikan_total,
+        machines_kikan_couvertes=ctx.machines_kikan_couvertes,
         nb_concerne_cve=nb_cve,
         nb_a_verifier_produit=nb_produit,
         total_propositions=nb_cve + nb_produit,
         nb_sans_correspondance=nb_sans_correspondance,
-        nb_hors_couverture=nb_hors_couverture,
+        nb_hors_couverture=ctx.nb_hors_couverture,
         tronque=tronque,
         comptes_exacts=not tronque,
         motif_troncature=motifs[0] if motifs else None,
@@ -633,6 +746,313 @@ def lister_propositions(
         par_page=par_page,
         total_pages=total_pages,
         propositions=page_items,
+    )
+
+
+def _decoder_liste_json(brut: str | None) -> tuple[str, ...] | None:
+    if brut is None:
+        return ()
+    if not brut:
+        return None
+    try:
+        obj = json.loads(brut)
+    except (TypeError, ValueError):
+        return None
+    return tuple(str(x) for x in obj) if isinstance(obj, list) else None
+
+
+def _etats_parties_csv(
+    session: Session,
+    lignes_visibles: list[tuple[int, int, str, str, str | None, str | None, datetime]],
+) -> tuple[Literal["lue", "non_lue"], Literal["lue", "non_lue"]]:
+    sources_visibles = {int(row[1]) for row in lignes_visibles}
+    if not sources_visibles:
+        return "non_lue", "non_lue"
+    sources_cves = {
+        int(sid)
+        for sid in session.exec(
+            select(EdrMachine.source_id)
+            .distinct()
+            .join(EdrMachineCve, EdrMachineCve.machine_id == EdrMachine.id)
+            .join(EdrSource, EdrMachine.source_id == EdrSource.id)
+            .where(
+                EdrSource.mode == "csv",
+                col(EdrMachine.source_id).in_(sources_visibles),
+                col(EdrMachine.disparue_le).is_(None),
+            )
+        ).all()
+    }
+    sources_logiciels = {
+        int(sid)
+        for sid in session.exec(
+            select(EdrMachine.source_id)
+            .distinct()
+            .join(EdrMachineLogiciel, EdrMachineLogiciel.machine_id == EdrMachine.id)
+            .join(EdrSource, EdrMachine.source_id == EdrSource.id)
+            .where(
+                EdrSource.mode == "csv",
+                col(EdrMachine.source_id).in_(sources_visibles),
+                col(EdrMachine.disparue_le).is_(None),
+            )
+        ).all()
+    }
+    etat_cves: Literal["lue", "non_lue"] = "lue" if sources_visibles.issubset(sources_cves) else "non_lue"
+    etat_logiciels: Literal["lue", "non_lue"] = "lue" if sources_visibles.issubset(sources_logiciels) else "non_lue"
+    return etat_cves, etat_logiciels
+
+
+def compter_avis_edr(
+    session: Session,
+    account: Account,
+    references: list[str],
+    *,
+    scope: Scope,
+    ip: str | None = None,
+    max_duree_page_sec: float = DUREE_MAX_PAGE_AVIS_SEC,
+) -> CompteursAvisEdrOut:
+    """Calcule les compteurs EDR indicatifs pour une page d'avis a valider (lot E5).
+
+    Charge l'inventaire, les machines EDR et leurs logiciels UNE SEULE FOIS pour la page,
+    borne la duree totale de calcul, ne renvoie jamais de nom de machine ni de CVE, et scelle
+    obligatoirement la trace d'audit (503 sans donnee si le journal est occupe).
+    """
+    refs_uniques = list(dict.fromkeys(references))
+    ctx = _preparer_contexte_edr(session, scope, _maintenant())
+
+    if not ctx.actif:
+        detail = f"actif=non refs={len(refs_uniques)}"
+        _sceller_lecture_ou_503(
+            session,
+            svc.audit_actor(account),
+            "correctifs/avis",
+            action="edr_avis_compteurs_lecture",
+            ip=ip,
+            detail=detail,
+        )
+        return CompteursAvisEdrOut(
+            source_active=False,
+            couverture_configuree=ctx.couverture_configuree,
+            derniere_lecture_le=_iso_utc(ctx.derniere_lecture_le),
+            donnees_anciennes=False,
+            sources_anciennes=[],
+            seuil_alerte_heures=ctx.seuil_alerte,
+            seuil_obsolescence_jours=ctx.seuil_obsolescence,
+            etat_cves=ctx.etat_cves,
+            etat_logiciels=ctx.etat_logiciels,
+            machines_kikan_total=ctx.machines_kikan_total,
+            machines_kikan_couvertes=ctx.machines_kikan_couvertes,
+            nb_hors_couverture=ctx.nb_hors_couverture,
+            nb_hors_inventaire=0,
+            compteurs=[],
+        )
+
+    avis_lignes = (
+        session.exec(
+            select(CertfrAvisPropose).where(
+                CertfrAvisPropose.statut == certfr_veille.A_VALIDER,
+                col(CertfrAvisPropose.reference).in_(refs_uniques),
+            )
+        ).all()
+        if refs_uniques
+        else []
+    )
+    avis_par_ref = {a.reference: a for a in avis_lignes}
+
+    etat_cves, etat_logiciels = (
+        _etats_parties_csv(session, ctx.lignes_visibles)
+        if ctx.mode_actif == "csv"
+        else (ctx.etat_cves, ctx.etat_logiciels)
+    )
+
+    # Preparation des avis ayant une fiche lue + union des CVE de la page (1 seule passe SQL)
+    prepares: dict[str, edr_moteur.AvisPrepare] = {}
+    fiches_echec: set[str] = set()
+    fiches_vides: set[str] = set()
+    toutes_cves: set[str] = set()
+    besoin_logiciels = False
+    for ref in refs_uniques:
+        avis_db = avis_par_ref.get(ref)
+        if avis_db is None or avis_db.fiche_lue_le is None:
+            continue
+        cves_brut = _decoder_liste_json(avis_db.fiche_cves)
+        prods_brut = _decoder_liste_json(avis_db.fiche_produits)
+        if cves_brut is None or prods_brut is None:
+            fiches_echec.add(ref)
+            continue
+        prep = edr_moteur.preparer_avis(cves_brut, prods_brut, avis_tronque=bool(avis_db.fiche_tronquee))
+        if not prep.cves and not prep.produits:
+            fiches_vides.add(ref)
+            continue
+        prepares[ref] = prep
+        toutes_cves.update(prep.cves)
+        if prep.produits:
+            besoin_logiciels = True
+
+    cves_par_machine = (
+        _charger_cves_correspondantes_sql(session, frozenset(toutes_cves), ctx.ids_visibles)
+        if (toutes_cves and ctx.ids_visibles and etat_cves != "non_lue")
+        else {}
+    )
+    logiciels_par_machine = (
+        _charger_logiciels_pour_machines(session, ctx.ids_visibles)
+        if (besoin_logiciels and ctx.ids_visibles and etat_logiciels != "non_lue")
+        else {}
+    )
+
+    machines_donnee = [
+        edr_moteur.MachineEdrDonnee(
+            id_edr=str(row[0]),
+            nom_hote=row[3],
+            cves=tuple(cves_par_machine.get(int(row[0]), ())),
+            logiciels=tuple(logiciels_par_machine.get(int(row[0]), ())),
+        )
+        for row in ctx.lignes_visibles
+    ]
+    lignes_avec_cve: list[tuple[int, int, str, str, str | None, str | None, datetime]] = []
+    machines_avec_cve: list[edr_moteur.MachineEdrDonnee] = []
+    for row, machine in zip(ctx.lignes_visibles, machines_donnee):
+        if machine.cves:
+            lignes_avec_cve.append(row)
+            machines_avec_cve.append(machine)
+
+    echeance = time.monotonic() + max(0.0, float(max_duree_page_sec))
+    compteurs: list[CompteurAvisEdrOut] = []
+    cve_total = 0
+    produit_total = 0
+    nb_lues = 0
+    nb_tronques = 0
+    base_sans_total = (
+        len(ctx.objets_kikan_suivis_couverts) if ctx.couverture_configuree else len(ctx.objets_kikan_couverts_tous)
+    )
+
+    for ref in refs_uniques:
+        avis_db = avis_par_ref.get(ref)
+        if avis_db is None:
+            continue
+        if avis_db.fiche_lue_le is None or ref in fiches_echec or ref in fiches_vides:
+            if ref in fiches_echec:
+                etat_fiche: Literal["lue", "en_attente", "echec", "vide"] = "echec"
+            elif ref in fiches_vides:
+                etat_fiche = "vide"
+            else:
+                etat_fiche = (
+                    "echec"
+                    if int(avis_db.fiche_essais or 0) >= certfr_veille_service.FICHES_MAX_ESSAIS
+                    else "en_attente"
+                )
+            compteurs.append(
+                CompteurAvisEdrOut(
+                    reference=ref,
+                    etat_fiche=etat_fiche,
+                    nb_concerne_cve=0,
+                    nb_a_verifier_produit=0,
+                    nb_hors_inventaire=0,
+                    nb_sans_correspondance=0,
+                    tronque=False,
+                    motifs_troncature=[],
+                    aucune_correspondance_fiable=False,
+                )
+            )
+            continue
+
+        nb_lues += 1
+        prep = prepares[ref]
+        restant = echeance - time.monotonic()
+        if restant <= 0:
+            # Budget temps de page epuise : passe 1 CVE seule sur les machines ayant au moins une CVE
+            avis_cve_seule = edr_moteur.preparer_avis(prep.cves, (), avis_tronque=True)
+            evaluation = edr_moteur.evaluer_machines_avis(machines_avec_cve, avis_cve_seule)
+            lignes_eval = lignes_avec_cve
+            motifs = list(dict.fromkeys([*evaluation.motifs_troncature, "duree_page"]))
+            tronque = True
+        else:
+            evaluation = edr_moteur.evaluer_machines_avis(
+                machines_donnee,
+                prep,
+                max_duree_sec=min(edr_moteur.MAX_DUREE_EVALUATION_SEC, restant),
+            )
+            lignes_eval = ctx.lignes_visibles
+            motifs = list(evaluation.motifs_troncature)
+            tronque = evaluation.tronque
+
+        nb_cve = 0
+        nb_prod = 0
+        nb_hors_inv_avis = 0
+        objets_kikan_proposes: set[tuple[str, int]] = set()
+        for row, res in zip(lignes_eval, evaluation.resultats):
+            if res.niveau == edr_moteur.NIVEAU_SANS:
+                continue
+            mid_int = int(row[0])
+            rap = ctx.rapprochements[mid_int]
+            if res.niveau == edr_moteur.NIVEAU_CVE:
+                nb_cve += 1
+            else:
+                nb_prod += 1
+            if rap.statut == edr_moteur.STATUT_RAPPROCHEE and rap.candidat is not None:
+                objets_kikan_proposes.add((rap.candidat.type_objet, rap.candidat.objet_id))
+            elif rap.statut == edr_moteur.STATUT_HORS_INVENTAIRE:
+                nb_hors_inv_avis += 1
+
+        if ctx.couverture_configuree:
+            nb_sans = max(0, base_sans_total - len(objets_kikan_proposes & ctx.objets_kikan_suivis_couverts))
+        else:
+            nb_sans = max(0, base_sans_total - len(objets_kikan_proposes))
+
+        cve_total += nb_cve
+        produit_total += nb_prod
+        if tronque:
+            nb_tronques += 1
+
+        fiable = (
+            len(ctx.lignes_visibles) > 0
+            and nb_cve == 0
+            and nb_prod == 0
+            and not tronque
+            and etat_cves == "lue"
+            and etat_logiciels == "lue"
+        )
+        compteurs.append(
+            CompteurAvisEdrOut(
+                reference=ref,
+                etat_fiche="lue",
+                nb_concerne_cve=nb_cve,
+                nb_a_verifier_produit=nb_prod,
+                nb_hors_inventaire=nb_hors_inv_avis,
+                nb_sans_correspondance=nb_sans,
+                tronque=tronque,
+                motifs_troncature=motifs,
+                aucune_correspondance_fiable=fiable,
+            )
+        )
+
+    detail_audit = (
+        f"refs={len(refs_uniques)} lues={nb_lues} cve_total={cve_total} "
+        f"produit_total={produit_total} tronques={nb_tronques}"
+    )
+    _sceller_lecture_ou_503(
+        session,
+        svc.audit_actor(account),
+        "correctifs/avis",
+        action="edr_avis_compteurs_lecture",
+        ip=ip,
+        detail=detail_audit,
+    )
+
+    return CompteursAvisEdrOut(
+        source_active=True,
+        couverture_configuree=ctx.couverture_configuree,
+        derniere_lecture_le=_iso_utc(ctx.derniere_lecture_le),
+        donnees_anciennes=ctx.donnees_anciennes,
+        sources_anciennes=ctx.sources_anciennes,
+        seuil_alerte_heures=ctx.seuil_alerte,
+        seuil_obsolescence_jours=ctx.seuil_obsolescence,
+        etat_cves=etat_cves,
+        etat_logiciels=etat_logiciels,
+        machines_kikan_total=ctx.machines_kikan_total,
+        machines_kikan_couvertes=ctx.machines_kikan_couvertes,
+        nb_hors_couverture=ctx.nb_hors_couverture,
+        nb_hors_inventaire=ctx.nb_hors_inventaire,
+        compteurs=compteurs,
     )
 
 
