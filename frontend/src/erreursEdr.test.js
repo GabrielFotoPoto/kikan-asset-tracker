@@ -128,3 +128,47 @@ test("E2a : en francais, le detail serveur accentue reste affiche tel quel", () 
     assert.equal(errorText(ex(detail, code)), detail, code);
   }
 });
+
+const CAS_PLAFOND_PAR_MACHINE_EDR = [
+  [
+    "Plafond de CVE par machine atteint (500) : augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+    "edr_import_plafond_cves_par_machine",
+    "Per-machine CVE limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages). (limit: 500)",
+    "500",
+  ],
+  [
+    "Plafond de logiciels par machine atteint (1500) : augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+    "edr_import_plafond_logiciels_par_machine",
+    "Per-machine software limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages). (limit: 1500)",
+    "1500",
+  ],
+];
+
+test("E2a : en anglais, les erreurs de plafond EDR par machine portent la valeur du plafond sans texte francais", () => {
+  definirLangue("en");
+  for (const [detail, code, attendu, limite] of CAS_PLAFOND_PAR_MACHINE_EDR) {
+    const texte = errorText(ex(detail, code));
+    assert.equal(texte, attendu, code);
+    assert.match(texte, new RegExp(`\\b${limite}\\b`), code);
+    assert.doesNotMatch(texte, /Plafond|Paramétrage|Intégrations|augmentez/i, code);
+  }
+});
+
+test("E2a : en anglais, un detail inattendu sur un code de plafond par machine ne recoit pas de suffixe parasite", () => {
+  definirLangue("en");
+  assert.equal(
+    errorText(ex("Message inattendu (999)", "edr_import_plafond_cves_par_machine")),
+    "Per-machine CVE limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages).",
+  );
+  assert.equal(
+    errorText(ex("Message inattendu (999)", "edr_import_plafond_logiciels_par_machine")),
+    "Per-machine software limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages).",
+  );
+});
+
+test("E2a : en francais, les erreurs de plafond EDR par machine gardent le detail serveur tel quel", () => {
+  definirLangue("fr");
+  for (const [detail, code] of CAS_PLAFOND_PAR_MACHINE_EDR) {
+    assert.equal(errorText(ex(detail, code)), detail, code);
+  }
+});
