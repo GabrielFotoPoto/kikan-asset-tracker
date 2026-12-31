@@ -2688,8 +2688,12 @@ def patch_ticket_v1(
     fournis = data.model_fields_set
     if not (fournis & {"nature_code", "criticite", "asset_identifiant", "asset_id_externe"}):
         raise HTTPException(422, "Indiquez au moins un champ a modifier (nature_code, criticite ou materiel)")
-    if "nature_code" in fournis and data.nature_code is None:
-        raise HTTPException(422, "Nature de ticket inconnue ou inactive")
+    if "nature_code" in fournis:
+        if data.nature_code is None:
+            raise HTTPException(422, "Nature de ticket inconnue ou inactive")
+        nat = session.exec(select(TicketNature).where(TicketNature.code == data.nature_code)).first()
+        if nat is not None and nat.signale_securite and auth.assistant:
+            raise HTTPException(403, "Nature sécurité réservée à l'interface informatique")
     if "criticite" in fournis and data.criticite is None:
         raise HTTPException(422, "Criticité invalide")
 

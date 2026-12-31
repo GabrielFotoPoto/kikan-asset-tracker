@@ -32,7 +32,7 @@ from sqlmodel import select  # noqa: E402
 from app import apitoken, confirmation_regles, confirmations, tickets as svc  # noqa: E402
 from app.apitoken import ApiAuth  # noqa: E402
 from app.models import (Account, ApiDelegation, ApiToken, Asset, AssetStatus, Assignment, AssignmentAsset, Confirmation,  # noqa: E402
-                        Entite, Role, Ticket, User, utcnow)
+                        Entite, Role, Ticket, TicketNature, User, utcnow)
 from app.routers import api_v1  # noqa: E402
 from app.scope import GLOBAL, Scope  # noqa: E402
 from tests.test_correctifs_nature_delais import session_db as base_tickets  # noqa: E402,F401
@@ -321,3 +321,31 @@ def test_assistant_materiel_hors_affectation_et_outil_direct(base):
     assert res["simulation"] is False and res["resultat"] == "modifie"
     s.refresh(t)
     assert t.criticite == "haute"
+
+
+def test_assistant_refuse_nature_signale_securite_simulation_et_clic(base, monkeypatch):
+    s = base["session"]
+    t = base["t_ouvert"]
+    monkeypatch.setattr(confirmations, "sceller", lambda _s, traces, **_kw: None)
+    auth, acc, _, deleg = _assistant(s, {"tickets_edition"})
+
+    # 1. Simulation avec nature qui signale la securite -> 403, sans carte ni ecriture
+    assert _refus(api_v1.patch_ticket_v1, None, t.reference,
+                  api_v1.TicketEditionIn(nature_code="message_suspect"),
+                  BackgroundTasks(), dry_run=True, auth=auth, session=s)[0] == 403
+    assert s.exec(select(Confirmation)).all() == []
+    s.refresh(t)
+    assert t.nature_code == "panne_materiel" and t.niveau_securite == "aucun"
+
+    # 2. Nature bascule en signale_securite=True entre la simulation et le clic -> 403 au clic, rien d'ecrit
+    sim = api_v1.patch_ticket_v1(None, t.reference, api_v1.TicketEditionIn(nature_code="incident_logiciel"),
+                                 BackgroundTasks(), dry_run=True, auth=auth, session=s)
+    nat = s.exec(select(TicketNature).where(TicketNature.code == "incident_logiciel")).first()
+    nat.signale_securite = True
+    s.add(nat)
+    s.commit()
+
+    clic = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim["confirmation"]["empreinte"], ip=None)
+    assert _refus(confirmations.valider, s, sim["confirmation"]["id"], clic)[0] == 403
+    s.refresh(t)
+    assert t.nature_code == "panne_materiel" and t.niveau_securite == "aucun"

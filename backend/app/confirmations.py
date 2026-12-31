@@ -1225,11 +1225,14 @@ def _ecrire_ticket_edition(session: Session, contenu: dict, portee, account: Acc
         raise arrivees.Refus(404, "Ticket introuvable")
     if ticket.niveau_securite in ("signale", "incident"):
         raise arrivees.Refus(403, "Ticket sécurité réservé à l'interface informatique")
+    if contenu.get("nature_code"):
+        nat = session.exec(select(TicketNature).where(TicketNature.code == contenu["nature_code"])).first()
+        if nat is not None and nat.signale_securite:
+            raise arrivees.RefusDeRole(403, "Nature sécurité réservée à l'interface informatique")
     etat = regles.empreinte_etat({"statut": ticket.statut, "niveau_securite": ticket.niveau_securite,
                                   "entite_id": ticket.entite_id, "nature_code": ticket.nature_code,
                                   "criticite": ticket.criticite, "asset_id": ticket.asset_id,
                                   "user_id": ticket.user_id})
-    niveau_avant, suspicion_avant = ticket.niveau_securite, ticket.suspicion_securite
     audit_out: dict[str, str] = {}
     tickets_svc.modifier_ticket(
         session, account, ticket.id,
@@ -1242,22 +1245,13 @@ def _ecrire_ticket_edition(session: Session, contenu: dict, portee, account: Acc
         audit_out=audit_out,
     )
     traces = []
-    if suspicion_avant != ticket.suspicion_securite:
-        traces.append(("ticket_suspicion_effacee", ticket.reference,
-                       tickets_svc.detail_suspicion_effacee(suspicion_avant, ticket.suspicion_securite)))
     if audit_out.get("ticket_correctif_importance"):
         traces.append(("ticket_correctif_importance", ticket.reference, audit_out["ticket_correctif_importance"]))
     if asset_fourni and bool(contenu.get("materiel_hors_affectation")) and ticket.asset_id is not None and ticket.user_id is not None:
         traces.append(("ticket_materiel_hors_affectation", ticket.reference,
                        f"asset_id={ticket.asset_id} user_id={ticket.user_id}"))
-    alerte = None
-    if niveau_avant == "aucun" and ticket.niveau_securite == "signale":
-        dests = tickets_svc.destinataires_alerte_securite(session)
-        if dests:
-            alerte = {"ticket_id": ticket.id, "reference": ticket.reference, "criticite": ticket.criticite,
-                      "evenement": "Signalement sécurité (assistant)", "destinataires": dests}
     return {"resultat": resultats.MODIFIE, "id": ticket.id, "reference": ticket.reference, "etat": etat,
-            "traces": traces, "alerte_securite": alerte}
+            "traces": traces}
 
 
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
