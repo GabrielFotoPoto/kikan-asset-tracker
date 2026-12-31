@@ -41,7 +41,6 @@ import {
   estImportAncien,
   executerAvecRechargementSources,
   libelleBadgePartieEdr,
-  libelleEtatPartieEdr,
   messageAlerteReductionApi,
   messageErreurActionApiEdr,
   messageFinSynchroApi,
@@ -648,21 +647,16 @@ test("E4b critere 2 : sondage /api/etat jusqu'a en_cours=false et arret propre s
   assert.equal(termineApresAbort, false);
 });
 
-test("E4b critere 3 et erreurs HTTP : messages clairs 409/422/429/503, alertes reduction (dont double chute) et non lue", () => {
+test("E4b critere 3 et erreurs HTTP : messages clairs 409/422/429/503 et alertes reduction (dont double chute)", () => {
   for (const status of [409, 422, 429, 503]) {
     const err = Object.assign(new Error(JSON.stringify({ detail: "detail" })), { status });
     const msg = messageErreurActionApiEdr(err, "synchroniser");
     assert.ok(msg && msg.length > 10, `status ${status}`);
   }
-  const msgDouble = messageAlerteReductionApi({ code: "cves_et_logiciels_vides", disparues: 12, actives: 12 });
+  const msgDouble = messageAlerteReductionApi({ code: "cves_et_logiciels_vides", disparues: 61, actives: 61 });
   assert.match(msgDouble, /CVE/i);
   assert.match(msgDouble, /logiciels/i);
-  assert.match(msgDouble, /12/);
-
-  assert.equal(libelleEtatPartieEdr("non_lue", 0), "Non lue");
-  assert.equal(libelleEtatPartieEdr("lue", 0), "0");
-  definirLangue("en");
-  assert.equal(libelleEtatPartieEdr("non_lue", 0), "Not read");
+  assert.match(msgDouble, /61/);
 });
 
 test("E4b point 1 : badges de compte API masques en erreur, CVE et logiciels avec Non lue si besoin", () => {

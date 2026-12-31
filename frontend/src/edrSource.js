@@ -199,12 +199,6 @@ export function messageAlerteReductionApi(alerte) {
   return t("jetons.edr.api_chute_generique", { disparues, actives });
 }
 
-export function libelleEtatPartieEdr(etatPartie, compte = null) {
-  if (etatPartie === "non_lue") return t("jetons.edr.api_non_lue");
-  if (compte !== null && compte !== undefined) return String(compte);
-  return t("jetons.edr.api_lue");
-}
-
 export function afficherBadgesCompteApi(etatApi) {
   return Boolean(etatApi?.compte && etatApi.dernier_statut !== "erreur");
 }

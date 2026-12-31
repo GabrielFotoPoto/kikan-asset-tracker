@@ -796,7 +796,7 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
       ...etatCourant,
       en_cours: false,
       dernier_statut: "a_confirmer",
-      alerte_reduction: { code: "cves_et_logiciels_vides", disparues: 12, actives: 12 },
+      alerte_reduction: { code: "cves_et_logiciels_vides", disparues: 61, actives: 61 },
       compte: { ...etatCourant.compte, cves: 0, logiciels: 0 },
     };
     await page.reload();
@@ -835,5 +835,123 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     await page.unroute("**/api/edr/sources");
     await page.unroute("**/api/edr/api/etat");
     await page.unroute("**/api/edr/api/synchroniser");
+  }
+});
+
+test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -> true -> false)", async ({ page }) => {
+  let reglagesApi = {
+    actif: true,
+    mode: "api",
+    url_api: "https://api-edr.exemple.test",
+    lire_cves: true,
+    lire_logiciels: true,
+    frequence_heures: 6,
+    delai_nouvel_essai_minutes: 60,
+    duree_max_minutes: 5,
+    seuil_obsolescence_jours: 7,
+    seuil_alerte_heures: 48,
+    conservation_jours: 30,
+    types_materiel_suivis_ids: [],
+  };
+  const etatBase = {
+    en_cours: false,
+    mode_actif: "api",
+    source_active: true,
+    url_configuree: true,
+    hote_autorise_configure: true,
+    secrets_configures: true,
+    dernier_statut: "ok",
+    dernier_motif: null,
+    derniere_lecture_le: "2026-12-30T10:15:00Z",
+    dernier_essai_le: "2026-12-30T10:15:00Z",
+    prochain_essai_le: "2026-12-30T16:15:00Z",
+    etat_cves: "lue",
+    etat_logiciels: "lue",
+    alerte_reduction: null,
+    compte: {
+      lues: 14,
+      nouvelles: 0,
+      mises_a_jour: 14,
+      disparues: 0,
+      reapparues: 0,
+      cves: 19,
+      cves_ignorees: 0,
+      logiciels: 42,
+      colonnes_ignorees: 0,
+      sans_date: 0,
+    },
+    cves_machine_inconnue: 0,
+    logiciels_machine_inconnue: 0,
+  };
+  let enregistre = false;
+  let appelsEtatApresEnregistrement = 0;
+
+  await page.route("**/api/edr/reglages", (route) => {
+    if (route.request().method() === "PUT") {
+      enregistre = true;
+      reglagesApi = { ...reglagesApi, ...route.request().postDataJSON() };
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(reglagesApi),
+    });
+  });
+  await page.route("**/api/edr/sources", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify([
+      {
+        id: 901,
+        nom: "ZZ-TEST-API-EDR",
+        mode: "api",
+        cree_le: "2026-12-30T08:00:00Z",
+        derniere_lecture_le: "2026-12-30T10:15:00Z",
+        dernier_statut: "ok",
+        dernier_motif: null,
+        nb_machines: 14,
+        nb_disparues: 0,
+        nb_cves: 19,
+        nb_logiciels: 42,
+      },
+    ]),
+  }));
+  await page.route("**/api/edr/api/etat", (route) => {
+    if (!enregistre) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(etatBase),
+      });
+    }
+    appelsEtatApresEnregistrement += 1;
+    const enCours = appelsEtatApresEnregistrement <= 2;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...etatBase,
+        en_cours: enCours,
+        dernier_essai_le: enCours ? etatBase.dernier_essai_le : "2026-12-30T10:25:00Z",
+      }),
+    });
+  });
+
+  try {
+    await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+    const carteApi = page.getByRole("region", { name: "Connecteur API EDR (lecture seule)" });
+    const btnSync = carteApi.getByRole("button", { name: "Synchroniser maintenant" });
+    await expect(btnSync).toBeEnabled();
+
+    await carteReglages(page).getByLabel("Fréquence de lecture API (heures)").fill("12");
+    await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+    await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
+    await expect(btnSync).toBeDisabled();
+    await expect(btnSync).toBeEnabled({ timeout: 8000 });
+    expect(appelsEtatApresEnregistrement, "le sondage doit relire /edr/api/etat apres en_cours=true").toBeGreaterThanOrEqual(3);
+  } finally {
+    await page.unroute("**/api/edr/reglages");
+    await page.unroute("**/api/edr/sources");
+    await page.unroute("**/api/edr/api/etat");
   }
 });

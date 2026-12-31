@@ -320,7 +320,7 @@ export default function SourceEdr({ setErr, setMsg }) {
         try {
           const apiEtat = await api.get("/edr/api/etat");
           setEtatApi(apiEtat);
-          if (doitDemarrerSondageApi({ etatApi })) {
+          if (doitDemarrerSondageApi({ etatApi: apiEtat })) {
             demarrerSondageEtatApi({ avecMessageFin: false });
           }
         } catch {
