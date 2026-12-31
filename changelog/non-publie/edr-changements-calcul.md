@@ -1,0 +1,7 @@
+### Ajouté
+- Changements EDR (PR 1/10) : colonnes système `os_type` et `os_version` sur `edr_machines`, tables persistantes `edr_suivi` et `edr_decisions` (migration `0062` avec retour arrière), et calcul en lecture seule des propositions (`GET /edr/changements`, `GET /edr/materiel/{asset_id}/vu-par-edr`, réservé au rôle `informatique`, 404 neutre hors droits). Aucune écriture dans les fiches de matériel, aucune donnée de dernier utilisateur dans cette PR ; mobiles sans numéro de série proposés à part, jamais cochés d'avance.
+  - RGPD - Donnée : métadonnées techniques (`os_type`, `os_version`, nom d'hôte et série de référence dans `edr_suivi`), décisions (`edr_decisions`) avec `auteur_account_id` (compte `informatique` auteur de la décision) et date ; aucune donnée de salarié ni de dernier utilisateur.
+  - RGPD - Finalité : préparer la validation humaine des évolutions du parc par le service informatique, mémoriser les propositions ignorées ou reportées.
+  - RGPD - Qui la voit : rôle `informatique` uniquement (404 neutre pour tout autre rôle, cloisonnement par entité).
+  - RGPD - Conservation : `edr_machines` suit la durée de conservation EDR existante (30 jours par défaut après disparition) ; `edr_suivi` et `edr_decisions` survivent à la purge d'`edr_machines` et suivent le cycle de vie de la source EDR.
+  - RGPD - Effacement : suppression en cascade à la suppression de la source EDR ; `asset_id` mis à `NULL` à la suppression du matériel ; `auteur_account_id` mis à `NULL` à la suppression du compte.
