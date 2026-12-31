@@ -88,7 +88,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "charte_depot": "charte", "charte_archivage": "charte",
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket", "ticket_correctif": "ticket",
          "ticket_correctif_creation": "ticket",
-         "ticket_securite_suspicion": "ticket",
+         "ticket_securite_suspicion": "ticket", "ticket_correctif_avis": "ticket",
          "ticket_statut": "ticket", "ticket_commentaire": "ticket", "ticket_edition": "ticket",
          **{g: "ticket" for g in regles.GENRES_CORRECTIF_APPAREILS},
          "salarie_suppression": "user", "salaries_suppression_lot": "user",
@@ -113,7 +113,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "charte_depot": Policy, "charte_archivage": Policy,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket, "ticket_correctif": Ticket,
           "ticket_correctif_creation": Ticket,
-          "ticket_securite_suspicion": Ticket,
+          "ticket_securite_suspicion": Ticket, "ticket_correctif_avis": Ticket,
           "ticket_statut": Ticket, "ticket_commentaire": Ticket, "ticket_edition": Ticket,
           **{g: Ticket for g in regles.GENRES_CORRECTIF_APPAREILS},
           **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES},
@@ -419,6 +419,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "charte_archivage": {},
           "ticket_securite_niveau": {"reference": 40, "niveau_securite": 30, "sous_categorie": 50},
           "ticket_securite_suspicion": {"reference": 40},
+          "ticket_correctif_avis": {"reference": 40},   # le reste est le texte de l'avis, relu et borne par certfr.py
           "ticket_securite_dossier": {"reference": 40, "sous_categorie": 50, "notification_cnil_requise": 30,
                                       "cause_racine": 3000, "actions_correctives": 3000},
           "ticket_correctif": {"reference": 40, "lien": correctifs.LIEN_MAX, **correctifs.TEXTES_MAX},
@@ -1297,6 +1298,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
                                                  session.info.pop("preparation_correctif", None))
     if genre == "ticket_edition":
         return _ecrire_ticket_edition(session, contenu, portee, account, acteur)
+    if genre == "ticket_correctif_avis":
+        return correctifs.appliquer_avis_relu(session, portee, contenu, session.info.pop(AVIS_RELU, None))
     if genre in regles.GENRES_TICKETS_SUIVI:
         return tickets_suivi_api.ecrire(session, genre, contenu, portee, account)
     if genre in regles.GENRES_CORRECTIF_APPAREILS:
@@ -1471,14 +1474,17 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
         cible = str(contenu_avant.get("reference") or f"tickets/{conf.reference}")
         return ("api_ticket_securite_maj", cible,
                 f"violation={bool(contenu_avant.get('violation_donnees_potentielle'))} ; {base}")
-    if genre == "ticket_correctif":
-        return regles.action_clic(genre), str(contenu_avant.get("reference")), f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
     if genre == "ticket_correctif_creation":
         return (regles.action_clic(genre), str(resultat.get("reference") or contenu_avant.get("id_externe")),
                 f"avis={contenu_avant.get('reference')} ; {base}")
     if genre == "ticket_edition":
         return (regles.action_clic(genre), str(contenu_avant.get("reference")),
                 f"champs={','.join(contenu_avant.get('champs_modifies') or ())} ; {base}")
+    if genre in ("ticket_correctif", "ticket_correctif_avis"):
+        detail = f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
+        if genre == "ticket_correctif_avis":
+            detail = f"{contenu_avant.get('reference_certfr')}, {detail}"
+        return regles.action_clic(genre), str(contenu_avant.get("reference")), detail
     if genre == "besoins_correction":
         return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), f"champs={','.join(resultat.get('champs') or [])} ; {base}"
     if genre in regles.GENRES_ACTIONS or genre in regles.GENRES_SUPPRESSIONS:
@@ -1628,6 +1634,28 @@ def _traces_du_clic(conf: Confirmation, token: ApiToken, account: Account, conte
               detail=f"reference {conf.reference}, operation {conf.operation}, empreinte {court}")]
 
 
+AVIS_RELU = "avis_relu_avant_verrous"
+AVIS_INJOIGNABLE = "Service CERT-FR injoignable : rien n'a été écrit, réessayez"
+
+
+def _relire_avis_avant_verrous(session: Session, conf: Confirmation, account: Account) -> None:
+    """Carte d'actualisation d'un avis : l'avis se relit ici, avant tout verrou (aucun appel externe sous verrou ; la relecture
+    termine la transaction). L'ecriture, sous verrou, le compare a l'empreinte de la carte. Aucun appel pour une carte qui
+    n'est plus en attente, un compte sans le droit ou un import coupe : le clic sera refuse sans cela."""
+    session.info.pop(AVIS_RELU, None)
+    token = session.get(ApiToken, conf.token_id)
+    droits = regles.droits_effectifs(token.droits, _role(account), token.roles_delegants) \
+        if token is not None and jeton_assistant_utilisable(token, account) else frozenset()
+    if (regles.statut_lu(conf.statut, conf.expire_le, utcnow()) != "en_attente"
+            or regles.DROIT_ECRITURE["ticket_correctif_avis"] not in droits or not tickets_svc.correctif_import_certfr(session)):
+        return
+    reference, cle = str((conf.contenu or {}).get("reference_certfr") or ""), f"compte:{account.id}"
+    copie, erreur = correctifs_import.relire(session, reference, cle=cle)
+    if erreur is not None or copie is None:
+        raise HTTPException(503, AVIS_INJOIGNABLE)
+    session.info[AVIS_RELU] = copie
+
+
 def _executer_et_valider(session: Session, conf: Confirmation, token: ApiToken, account: Account, contenu_avant: dict,
                          ip: str | None) -> dict:
     """Execute l'operation sous verrou deja acquis le cas echeant, marque la confirmation validee et valide en base, action et
@@ -1694,6 +1722,8 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
                                          contenu_init["id_externe"]) is None):
             preparation = correctifs_import.preparer(session, contenu_init["reference"],
                                                      cle=f"jeton:{conf_initiale.token_id}")
+    if genre == "ticket_correctif_avis":
+        _relire_avis_avant_verrous(session, conf_initiale, account)
     _verrouiller_avant_confirmation(session, genre, conf_initiale, account)
     conf = _de_ce_compte(session, conf_id, account, verrou=True)
     token = session.get(ApiToken, conf.token_id)

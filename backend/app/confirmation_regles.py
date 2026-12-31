@@ -132,6 +132,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("DELETE", "/v1/tickets/{reference}/securite/suspicion"): "ticket_securite_suspicion",
                 ("PUT", "/v1/tickets/{reference}/correctif"): "ticket_correctif",
                 ("PUT", "/v1/correctifs/{id_externe}"): "ticket_correctif_creation",
+                ("POST", "/v1/tickets/{reference}/correctif/actualisation"): "ticket_correctif_avis",
                 ("POST", "/v1/tickets/{reference}/statut"): "ticket_statut",
                 ("POST", "/v1/tickets/{reference}/commentaires"): "ticket_commentaire",
                 ("PATCH", "/v1/tickets/{reference}"): "ticket_edition",
@@ -206,6 +207,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "ticket_securite_suspicion": "tickets_securite_ecriture",
                   "ticket_correctif": "correctifs_ecriture",
                   "ticket_correctif_creation": "correctifs_creation",
+                  "ticket_correctif_avis": "correctifs_ecriture",
                   "ticket_statut": "tickets_suivi_ecriture", "ticket_commentaire": "tickets_suivi_ecriture",
                   "ticket_edition": "tickets_edition",
                   "ticket_correctif_appareils_ajout": "correctifs_appareils_ecriture",
@@ -262,7 +264,7 @@ CONTEXTE_DE = {"besoins": ("salarie",), "besoins_correction": ("salarie",),
                                                 "restants", "echeance", "ancien_outil"),
                "materiel_duplication": ("modele_resume", "type", "marque", "modele", "date_achat", "fin_garantie",
                                         "entite_code"),
-               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",)
+               **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif", "ticket_correctif_avis")
                              + GENRES_ACTIONS + GENRES_REVUES_RGPD
                              + GENRES_COMPTES_ENTITES
                              + GENRES_SUPPRESSIONS}}
@@ -326,6 +328,7 @@ OPERATIONS = {
     "ticket_securite_suspicion.ecarter": "Suspicion de sécurité d'un ticket écartée (rien à qualifier)",
     "ticket_correctif.modifier": "Mise à jour de la fiche du correctif d'un ticket",
     "ticket_correctif_creation.creer": "Création d'un ticket de correctif depuis un avis CERT-FR",
+    "ticket_correctif_avis.actualiser": "Actualisation de l'avis CERT-FR copié sur un ticket de correctif",
     "ticket_statut.modifier": "Changement de statut d'un ticket",
     "ticket_commentaire.ajouter": "Commentaire public sur un ticket (visible par le salarié)",
     "ticket_edition.modifier": "Modification d'un ticket (nature, criticité ou matériel)",
@@ -465,6 +468,15 @@ CHAMPS = {
                                 ("notification_cnil_requise", "Notification CNIL requise"),
                                 ("confine_le", "Confinement (UTC)"), ("cause_racine", "Cause racine"),
                                 ("actions_correctives", "Actions correctives")),
+    # Texte externe (CERT-FR) relu par Kikan : seuls les champs de champs_modifies sont ecrits, les autres restent vides ici.
+    "ticket_correctif_avis": (("reference", "Référence du ticket"), ("reference_certfr", "Avis CERT-FR"),
+                              ("champs_modifies", "Champs de l'avis qui changent"),
+                              ("titre", "Titre"), ("resume", "Résumé"), ("date_publication", "Date de publication"),
+                              ("date_revision", "Date de révision"), ("date_cloture", "Date de clôture de l'alerte"),
+                              ("cves", "CVE"), ("produits", "Produits touchés"), ("risques", "Risques"), ("liens", "Liens"),
+                              ("avis_editeurs", "Bulletins de l'éditeur"), ("revisions", "Révisions"),
+                              ("champs_manquants", "Champs manquants"),
+                              ("cves_total", "Nombre total de CVE"), ("produits_total", "Nombre total de produits touchés")),
     # champs_modifies : la carte distingue un champ efface (null) d'un champ que l'assistant n'a pas envoye.
     "ticket_correctif": (("reference", "Référence du ticket"), ("champs_modifies", "Champs modifiés (vide = effacé)"),
                          ("lien", "Lien de l'avis"), ("titre", "Titre"), ("applicabilite", "Applicabilité"),
@@ -656,6 +668,7 @@ _OPERATIONS_FIXES = {
     "ticket_securite_suspicion": "ticket_securite_suspicion.ecarter",
     "ticket_correctif": "ticket_correctif.modifier",
     "ticket_correctif_creation": "ticket_correctif_creation.creer",
+    "ticket_correctif_avis": "ticket_correctif_avis.actualiser",
     "ticket_statut": "ticket_statut.modifier",
     "ticket_commentaire": "ticket_commentaire.ajouter",
     "ticket_edition": "ticket_edition.modifier",
@@ -731,6 +744,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "ticket_securite_suspicion": "ticket_securite_suspicion",
                 "ticket_securite_dossier": "ticket_securite_dossier", "ticket_correctif": "ticket_correctif",
                 "ticket_correctif_creation": "ticket_correctif_creation",
+                "ticket_correctif_avis": "ticket_correctif_avis",
                 "ticket_statut": "ticket_statut", "ticket_commentaire": "ticket_commentaire",
                 "ticket_edition": "ticket_edition",
                 "materiel_duplication": "materiel_duplication",
@@ -766,6 +780,7 @@ ACTION_CLIC = {"materiel_correction": "api_materiel_correction", "besoins_correc
                "ticket_securite_suspicion": "api_ticket_securite_suspicion",
                "ticket_securite_dossier": "api_ticket_securite_maj", "ticket_correctif": "api_ticket_correctif_maj",
                "ticket_correctif_creation": "api_ticket_correctif_creation",
+               "ticket_correctif_avis": "api_ticket_correctif_avis_actualisation",
                "ticket_statut": "api_ticket_statut", "ticket_commentaire": "api_ticket_commentaire",
                "ticket_edition": "api_ticket_edition",
                "ticket_correctif_appareils_ajout": "api_ticket_correctif_appareils_ajout",
@@ -866,6 +881,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"tickets/{str(contenu['reference']).upper()}/correctif"
     if genre == "ticket_correctif_creation":
         return f"correctifs/{contenu['id_externe']}"
+    if genre == "ticket_correctif_avis":
+        return f"tickets/{str(contenu['reference']).upper()}/correctif/avis"
     if genre in GENRES_TICKETS_SUIVI:
         return cible_suivi(contenu["reference"], genre)
     if genre == "ticket_edition":

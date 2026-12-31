@@ -42,7 +42,7 @@ from typing import Literal, Optional, Protocol
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from sqlalchemy import text
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from . import (
     appsettings,
@@ -56,7 +56,7 @@ from . import (
 from .audit import audit_scelle
 from .db import engine
 from .depot_verrou import _engine_verrou, verrou_unique
-from .models import utcnow
+from .models import EdrSource, utcnow
 
 log = logging.getLogger("kikan.edr_sync")
 
@@ -76,6 +76,10 @@ SYNCHRO_INDISPONIBLE_MSG = "Service de synchronisation API EDR momentanément in
 TROP_DE_SYNCHROS_MSG = "Trop de synchronisations API EDR dans l'heure : réessayez plus tard."
 ALERTE_REQUISE_MSG = "L'alerte confirmée (code, disparues et actives) est requise pour confirmer."
 ALERTE_CHANGEE_MSG = "L'alerte a changé. Relisez-la avant de confirmer."
+MOTIF_ABANDON_REGLAGES = (
+    "Lecture abandonnée : les réglages ont changé pendant la lecture. "
+    "Relancez la synchronisation."
+)
 
 
 # --- Exceptions (jamais de secret ni de corps d'erreur distant dans leurs messages) ---
@@ -177,6 +181,8 @@ class ConnecteurEdrApi(Protocol):
         account_id: str,
         lire_cves: bool,
         lire_logiciels: bool,
+        max_cves_par_machine: int = ...,
+        max_logiciels_par_machine: int = ...,
     ) -> adaptateur_defaut.CollecteEdrApi: ...
 
 
@@ -687,6 +693,10 @@ def _collecter_hors_sql(
         account_id=acc,
         lire_cves=bool(reglages["lire_cves"]),
         lire_logiciels=bool(reglages["lire_logiciels"]),
+        max_cves_par_machine=int(reglages.get("max_cves_par_machine", edr_socle.MAX_CVES_PAR_MACHINE_DEFAUT)),
+        max_logiciels_par_machine=int(
+            reglages.get("max_logiciels_par_machine", edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT)
+        ),
     )
 
 
@@ -703,11 +713,73 @@ def _empreinte_reglages_sync(reglages: dict) -> tuple:
     )
 
 
-def _reglages_inchanges(session: Session, reglages_avant: dict) -> bool:
+def _detecter_abandon(
+    session: Session,
+    reglages_avant: dict,
+    source_api_id_avant: Optional[int],
+) -> tuple[Optional[str], dict]:
+    """Detecte si la lecture en cours doit etre abandonnee (desactivation, suppression ou changement de reglages)."""
     actuels = edr_socle.lire_reglages(session)
     if not actuels["actif"] or actuels["mode"] != "api":
-        return False
-    return _empreinte_reglages_sync(actuels) == _empreinte_reglages_sync(reglages_avant)
+        return "source_desactivee", actuels
+    if source_api_id_avant is not None and session.get(EdrSource, source_api_id_avant) is None:
+        return "source_supprimee", actuels
+    if _empreinte_reglages_sync(actuels) != _empreinte_reglages_sync(reglages_avant):
+        return "reglages_modifies", actuels
+    return None, actuels
+
+
+def _enregistrer_abandon_sync(
+    session: Session,
+    *,
+    raison: str,
+    actuels: dict,
+    maintenant: datetime,
+    acteur: str,
+    action_audit: str,
+    ip: Optional[str],
+) -> dict:
+    """Enregistre l'abandon et sa trace d'audit scellee sans toucher aux donnees ni a derniere_lecture_le.
+
+    Si la source a ete desactivee (ou passee en CSV), aucun etat API n'est cree ni modifie
+    (rien n'est recree et aucune lecture n'est replanifiee).
+    """
+    precedent = _lire_etat_brut(session)
+    prochain_essai: Optional[str] = None
+    if raison != "source_desactivee":
+        if raison == "reglages_modifies":
+            delai_retry = int(actuels["delai_nouvel_essai_minutes"])
+            prochain_essai = _iso_utc(maintenant + timedelta(minutes=delai_retry))
+        nouvel_etat = {
+            **precedent,
+            "dernier_statut": "erreur",
+            "dernier_motif": MOTIF_ABANDON_REGLAGES,
+            "dernier_essai_le": _iso_utc(maintenant),
+            "prochain_essai_le": prochain_essai,
+        }
+        if raison == "source_supprimee":
+            nouvel_etat["replanification_bloquee"] = True
+        else:
+            nouvel_etat.pop("replanification_bloquee", None)
+        _ecrire_etat_brut(session, nouvel_etat)
+    audit_scelle(
+        session,
+        acteur,
+        f"{action_audit}_abandon",
+        target="edr/api",
+        status=409,
+        ip=ip,
+        detail=f"statut=abandon raison={raison}",
+    )
+    session.commit()
+    return {
+        "statut": "abandon",
+        "dernier_motif": MOTIF_ABANDON_REGLAGES,
+        "prochain_essai_le": prochain_essai,
+        "etat_cves": precedent.get("etat_cves", "non_lue"),
+        "etat_logiciels": precedent.get("etat_logiciels", "non_lue"),
+        "alerte_reduction": precedent.get("alerte_reduction"),
+    }
 
 
 def _enregistrer_resultat_sync(
@@ -721,6 +793,7 @@ def _enregistrer_resultat_sync(
     action_audit: str,
     ip: Optional[str],
     alerte_confirmee: Optional[dict] = None,
+    source_api_id_avant: Optional[int] = None,
 ) -> dict:
     maintenant = utcnow()
     delai_retry = int(reglages["delai_nouvel_essai_minutes"])
@@ -730,10 +803,22 @@ def _enregistrer_resultat_sync(
         motif = str(erreur or "Erreur de synchronisation API EDR")[:200]
         prochain = maintenant + timedelta(minutes=delai_retry)
         try:
+            # Ordre des verrous : rang 1 (4_100_881 si lecture EdrSource, puis 4_100_891 via appsettings.verrouiller)
+            # -> rang 7 (Setting, EdrSource) -> rang 8 (audit_scelle).
+            if source_api_id_avant is not None:
+                edr_import._verrouiller_brique(session)
             appsettings.verrouiller(session, _CLES_REGLAGES_ET_ETAT)
-            if not _reglages_inchanges(session, reglages):
-                session.rollback()
-                return {"statut": "ignore", "dernier_motif": None}
+            raison_abandon, actuels = _detecter_abandon(session, reglages, source_api_id_avant)
+            if raison_abandon is not None:
+                return _enregistrer_abandon_sync(
+                    session,
+                    raison=raison_abandon,
+                    actuels=actuels,
+                    maintenant=maintenant,
+                    acteur=acteur,
+                    action_audit=action_audit,
+                    ip=ip,
+                )
             precedent = _lire_etat_brut(session)
             nouvel_etat = {
                 **precedent,
@@ -742,6 +827,7 @@ def _enregistrer_resultat_sync(
                 "dernier_essai_le": _iso_utc(maintenant),
                 "prochain_essai_le": _iso_utc(prochain),
             }
+            nouvel_etat.pop("replanification_bloquee", None)
             _ecrire_etat_brut(session, nouvel_etat)
             audit_scelle(
                 session,
@@ -770,9 +856,17 @@ def _enregistrer_resultat_sync(
         # rang 7 (Setting puis edr_machines) -> rang 8 (audit_scelle).
         edr_import._verrouiller_brique(session)
         appsettings.verrouiller(session, _CLES_REGLAGES_ET_ETAT)
-        if not _reglages_inchanges(session, reglages):
-            session.rollback()
-            return {"statut": "ignore", "dernier_motif": None}
+        raison_abandon, actuels = _detecter_abandon(session, reglages, source_api_id_avant)
+        if raison_abandon is not None:
+            return _enregistrer_abandon_sync(
+                session,
+                raison=raison_abandon,
+                actuels=actuels,
+                maintenant=maintenant,
+                acteur=acteur,
+                action_audit=action_audit,
+                ip=ip,
+            )
         precedent = _lire_etat_brut(session)
         statut_ecrit, compte, alerte = edr_import.enregistrer_cliche_api(
             session,
@@ -807,6 +901,7 @@ def _enregistrer_resultat_sync(
                 "cves_machine_inconnue": collecte.cves_machine_inconnue,
                 "logiciels_machine_inconnue": collecte.logiciels_machine_inconnue,
             }
+            nouvel_etat.pop("replanification_bloquee", None)
             _ecrire_etat_brut(session, nouvel_etat)
             audit_scelle(
                 session,
@@ -883,6 +978,9 @@ def _executer_cycle_sans_session_ouverte(
     """Zero session SQL ouverte pendant les appels reseau : lecture courte -> reseau -> ecriture courte."""
     with Session(engine) as session:
         reglages = edr_socle.lire_reglages(session)
+        source_api_id_avant = session.exec(
+            select(EdrSource.id).where(EdrSource.mode == "api").order_by(EdrSource.id)
+        ).first()
     if not reglages["actif"] or reglages["mode"] != "api":
         return {"statut": "ignore", "dernier_motif": None}
 
@@ -908,6 +1006,7 @@ def _executer_cycle_sans_session_ouverte(
                 action_audit=action_audit,
                 ip=ip,
                 alerte_confirmee=alerte_confirmee,
+                source_api_id_avant=source_api_id_avant,
             )
         except Exception as exc:  # noqa: BLE001
             session.rollback()
@@ -929,6 +1028,7 @@ def _executer_cycle_sans_session_ouverte(
                 action_audit=action_audit,
                 ip=ip,
                 alerte_confirmee=alerte_confirmee,
+                source_api_id_avant=source_api_id_avant,
             )
         except Exception as exc_err:  # noqa: BLE001
             session_err.rollback()
@@ -1075,6 +1175,8 @@ def est_due(session: Session, *, maintenant: datetime | None = None) -> bool:
         return False
     now = maintenant or utcnow()
     etat = _lire_etat_brut(session)
+    if etat.get("replanification_bloquee"):
+        return False
     prochain = _parser_iso_utc(etat.get("prochain_essai_le"))
     if prochain is not None:
         return now >= prochain
