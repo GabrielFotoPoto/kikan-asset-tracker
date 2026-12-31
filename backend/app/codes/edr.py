@@ -105,4 +105,18 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (re.compile(r"^Trop de CVE dans le fichier CSV EDR \(ligne [0-9]+\)\.$"), "edr_import_trop_de_cves"),
     (re.compile(r"^Trop de logiciels dans le fichier CSV EDR \(ligne [0-9]+\)\.$"), "edr_import_trop_de_logiciels"),
+    (
+        re.compile(
+            r"^Plafond de CVE par machine atteint \([0-9]+\) : "
+            r"augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT /v1/edr/reglages\)\.$"
+        ),
+        "edr_import_plafond_cves_par_machine",
+    ),
+    (
+        re.compile(
+            r"^Plafond de logiciels par machine atteint \([0-9]+\) : "
+            r"augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT /v1/edr/reglages\)\.$"
+        ),
+        "edr_import_plafond_logiciels_par_machine",
+    ),
 )

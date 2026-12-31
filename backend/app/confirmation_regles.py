@@ -461,6 +461,7 @@ CHAMPS = {
                               ("date_revision", "Date de révision"), ("date_cloture", "Date de clôture de l'alerte"),
                               ("cves", "CVE"), ("produits", "Produits touchés"), ("risques", "Risques"), ("liens", "Liens"),
                               ("avis_editeurs", "Bulletins de l'éditeur"), ("revisions", "Révisions"),
+                              ("champs_manquants", "Champs manquants"),
                               ("cves_total", "Nombre total de CVE"), ("produits_total", "Nombre total de produits touchés")),
     # champs_modifies : la carte distingue un champ efface (null) d'un champ que l'assistant n'a pas envoye.
     "ticket_correctif": (("reference", "Référence du ticket"), ("champs_modifies", "Champs modifiés (vide = effacé)"),

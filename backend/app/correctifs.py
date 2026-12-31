@@ -220,13 +220,12 @@ def _actualisable(session: Session, ticket_id: int, *, verrou: bool, securite_re
 def _differences(ancienne: dict, nouvelle: dict) -> list[dict]:
     differences = [{"champ": c, "avant": ancienne.get(c), "apres": nouvelle.get(c)}
                    for c in certfr.CHAMPS_COMPARES if ancienne.get(c) != nouvelle.get(c)]
-    if ancienne and not differences:
-        differences = [
-            {"champ": c,
-             "avant": None if ancienne.get(c) is None else str(ancienne.get(c)),
-             "apres": None if nouvelle.get(c) is None else str(nouvelle.get(c))}
-            for c in certfr.CHAMPS_TOTAUX if ancienne.get(c) != nouvelle.get(c)
-        ]
+    differences.extend(
+        {"champ": c,
+         "avant": None if ancienne.get(c) is None else str(ancienne.get(c)),
+         "apres": None if nouvelle.get(c) is None else str(nouvelle.get(c))}
+        for c in certfr.CHAMPS_TOTAUX if ancienne.get(c) != nouvelle.get(c)
+    )
     return differences
 
 

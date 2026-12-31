@@ -1519,6 +1519,7 @@ def _traces_du_clic(conf: Confirmation, token: ApiToken, account: Account, conte
 
 
 AVIS_RELU = "avis_relu_avant_verrous"
+AVIS_INJOIGNABLE = "Service CERT-FR injoignable : rien n'a été écrit, réessayez"
 
 
 def _relire_avis_avant_verrous(session: Session, conf: Confirmation, account: Account) -> None:
@@ -1533,7 +1534,9 @@ def _relire_avis_avant_verrous(session: Session, conf: Confirmation, account: Ac
             or regles.DROIT_ECRITURE["ticket_correctif_avis"] not in droits or not tickets_svc.correctif_import_certfr(session)):
         return
     reference, cle = str((conf.contenu or {}).get("reference_certfr") or ""), f"compte:{account.id}"
-    copie, _erreur = correctifs_import.relire(session, reference, cle=cle)
+    copie, erreur = correctifs_import.relire(session, reference, cle=cle)
+    if erreur is not None or copie is None:
+        raise HTTPException(503, AVIS_INJOIGNABLE)
     session.info[AVIS_RELU] = copie
 
 

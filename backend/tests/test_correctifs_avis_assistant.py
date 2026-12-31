@@ -31,7 +31,7 @@ from fastapi import HTTPException  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 from sqlmodel import select  # noqa: E402
 
-from app import certfr, confirmation_regles as regles, confirmations, correctifs  # noqa: E402
+from app import anti_flood, certfr, confirmation_regles as regles, confirmations, correctifs  # noqa: E402
 from app.apitoken import ApiAuth  # noqa: E402
 from app.models import ApiDelegation, ApiToken, AuditLog, Confirmation, Role, Ticket, utcnow  # noqa: E402
 from app.routers import api_v1  # noqa: E402
@@ -116,14 +116,14 @@ def test_simulation_cree_une_carte_qui_liste_les_differences_sans_rien_ecrire(ba
     audits.clear()
     rendu = _simuler(s, _assistant(s, acc), ticket.reference)
 
-    assert rendu["applique"] is False and {d["champ"] for d in rendu["differences"]} == {"titre", "cves"}
+    assert rendu["applique"] is False and {d["champ"] for d in rendu["differences"]} == {"titre", "cves", "cves_total"}
     assert _ligne(s, ticket.id).model_dump() == avant, "rien d'ecrit avant le clic"
     conf = rendu["confirmation"]
     assert conf["operation"] == "ticket_correctif_avis.actualiser" and len(_cartes(s)) == 1
     recap = {ligne["champ"]: ligne["valeur"] for ligne in confirmations.vue_carte(s, conf["id"], acc)["recapitulatif"]}
     assert recap["reference"] == ticket.reference and recap["reference_certfr"] == REF
-    assert recap["champs_modifies"] == "titre, cves"
-    assert recap["titre"] == "ZZ Avis revise" and "CVE-2026-99003" in recap["cves"]
+    assert recap["champs_modifies"] == "titre, cves, cves_total"
+    assert recap["titre"] == "ZZ Avis revise" and "CVE-2026-99003" in recap["cves"] and recap["cves_total"] == "3"
     assert recap["resume"] is None, "un champ inchange n'est pas montre comme ecrit"
     simulations = [a for a in audits if a["action"] == "api_ticket_correctif_avis_actualisation_simulation"]
     assert len(simulations) == 1 and simulations[0]["target"] == ticket.reference
@@ -173,14 +173,49 @@ def test_copie_du_ticket_changee_a_l_ecran_entre_la_carte_et_le_clic_refuse(base
     assert _ligne(s, ticket.id).model_dump() == apres_ecran
 
 
+def test_premier_import_montre_totaux_et_champs_manquants_sur_la_carte(base, source, monkeypatch):  # noqa: F811
+    s, acc, _ = base
+    _regler(s)
+    monkeypatch.setattr(api_v1, "client_ip", lambda _r: "127.0.0.1")
+    source.reponse = certfr.CertFrInjoignableError()
+    ticket, _ = _creer(s, acc)
+    assert _ligne(s, ticket.id).avis_copie is None
+    incomplet = _payload_avis_valide(REF)
+    incomplet.pop("summary", None)
+    source.reponse = incomplet
+
+    rendu = _simuler(s, _assistant(s, acc), ticket.reference)
+    champs_diff = {d["champ"] for d in rendu["differences"]}
+    assert {"cves_total", "produits_total", "champs_manquants"} <= champs_diff
+    recap = {ligne["champ"]: ligne["valeur"] for ligne in confirmations.vue_carte(s, rendu["confirmation"]["id"], acc)["recapitulatif"]}
+    assert recap["cves_total"] == "2" and recap["produits_total"] == "1" and "resume" in recap["champs_manquants"]
+
+
 def test_avis_illisible_au_clic_refuse_sans_rien_ecrire(base, source, ticket):  # noqa: F811
     s, acc, _ = base
     avant = _ligne(s, ticket.id).model_dump()
     conf = _simuler(s, _assistant(s, acc), ticket.reference)["confirmation"]
     source.reponse = certfr.CertFrInjoignableError()
 
-    assert _refus(_cliquer, s, acc, conf)[0] == 409
+    assert _refus(_cliquer, s, acc, conf)[0] == 503
     assert _ligne(s, ticket.id).model_dump() == avant
+    assert s.get(Confirmation, conf["id"]).statut == "en_attente"
+
+    _reviser(source, "ZZ Avis revise")
+    assert _cliquer(s, acc, conf)["statut"] == "validee"
+
+
+def test_trop_d_appels_au_clic_refuse_429_et_garde_la_carte_en_attente(base, source, ticket, monkeypatch):  # noqa: F811
+    s, acc, _ = base
+    avant = _ligne(s, ticket.id).model_dump()
+    conf = _simuler(s, _assistant(s, acc), ticket.reference)["confirmation"]
+    source.appels.clear()
+    monkeypatch.setattr(anti_flood, "consommer", lambda *a, **kw: False)
+
+    assert _refus(_cliquer, s, acc, conf)[0] == 429
+    assert _ligne(s, ticket.id).model_dump() == avant
+    assert s.get(Confirmation, conf["id"]).statut == "en_attente"
+    assert source.appels == []
 
 
 def test_assistant_refuse_hors_simulation_ou_avec_appliquer(base, source, ticket):  # noqa: F811
