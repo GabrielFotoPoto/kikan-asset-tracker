@@ -192,7 +192,7 @@ export const CATALOGUE_DROITS = [
     court: "Créer un ticket",
   },
   actionMixte("correctifs_ecriture", "tickets", INFO,
-    "Modifier la fiche des tickets de correctif de sécurité, dont l'importance qui fixe l'échéance", "Modifier les fiches de correctif"),
+    "Modifier la fiche des tickets de correctif de sécurité, dont l'importance qui fixe l'échéance ; actualiser l'avis CERT-FR copié sur le ticket", "Modifier les fiches de correctif"),
   actionAssistant("correctifs_appareils_ecriture", "tickets", INFO,
     "Ajouter des appareils aux tickets de correctif et mettre à jour leur état (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
     "Suivre les appareils"),

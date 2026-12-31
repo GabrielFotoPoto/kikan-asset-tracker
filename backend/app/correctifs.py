@@ -29,7 +29,7 @@ from .audit import audit, ranger_dans_la_transaction, trace
 from .confirmation_regles import empreinte_etat, invisible
 from .lectures_regles import TICKET_SENSIBLE
 from .models import Account, Ticket, TicketCorrectif, utcnow
-from .resultats import MODIFIE
+from .resultats import INCHANGE, MODIFIE
 from .scope import Scope
 
 APPLICABILITES = ("concerne", "non_concerne", "a_analyser")
@@ -217,6 +217,63 @@ def _actualisable(session: Session, ticket_id: int, *, verrou: bool, securite_re
     return ticket, cor
 
 
+def _differences(ancienne: dict, nouvelle: dict) -> list[dict]:
+    differences = [{"champ": c, "avant": ancienne.get(c), "apres": nouvelle.get(c)}
+                   for c in certfr.CHAMPS_COMPARES if ancienne.get(c) != nouvelle.get(c)]
+    differences.extend(
+        {"champ": c,
+         "avant": None if ancienne.get(c) is None else str(ancienne.get(c)),
+         "apres": None if nouvelle.get(c) is None else str(nouvelle.get(c))}
+        for c in certfr.CHAMPS_TOTAUX if ancienne.get(c) != nouvelle.get(c)
+    )
+    return differences
+
+
+def _etat_copie(ticket_id: int, cor: TicketCorrectif) -> str:
+    return empreinte_etat({"ticket_id": ticket_id, "reference_certfr": cor.reference_certfr, "avis_copie": cor.avis_copie})
+
+
+def _texte_avis(valeur) -> str | None:
+    """Valeur d'un champ de l'avis telle que la carte la montre : un element de liste par ligne logique, sans mise en forme."""
+    if isinstance(valeur, list):
+        return ", ".join(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, sort_keys=True) for v in valeur)
+    return None if valeur is None else str(valeur)
+
+
+def carte_actualisation(session: Session, ticket_id: int, rendu: dict) -> tuple[dict, str] | None:
+    """Contenu de la carte qu'une personne validera pour un assistant, depuis le rendu de `actualiser` (appliquer faux) : les
+    champs de l'avis qui changent, tels qu'ils seront ecrits, et l'empreinte de l'avis relu. None s'il n'y a rien a ecrire.
+    Rend aussi l'etat de la copie du ticket, revu au clic."""
+    if rendu["erreur"] or not rendu["differences"]:
+        return None
+    ticket, cor = _actualisable(session, ticket_id, verrou=False, securite_refusee=True)
+    contenu = {"reference": ticket.reference, "reference_certfr": rendu["reference_certfr"],
+               "empreinte_avis": rendu["empreinte"], "champs_modifies": [d["champ"] for d in rendu["differences"]],
+               **{d["champ"]: _texte_avis(d["apres"]) for d in rendu["differences"]}}
+    return contenu, _etat_copie(ticket.id, cor)
+
+
+def appliquer_avis_relu(session: Session, scope: Scope, contenu: dict, nouvelle: dict | None) -> dict:
+    """Clic sur la carte d'un assistant : ecrit l'avis relu avant les verrous (`nouvelle`, None s'il n'a pas pu l'etre) s'il
+    est toujours celui de la carte. Sans commit ni trace : l'appelant ecrit `traces` avec le clic. Les saisies du technicien
+    ne sont jamais touchees."""
+    ticket = tickets_securite_api._trouver_ticket(session, scope, str(contenu.get("reference") or ""), verrou=True)
+    try:
+        ticket, cor = _actualisable(session, ticket.id, verrou=True, securite_refusee=True)
+    except HTTPException as exc:
+        raise arrivees.Refus(exc.status_code, str(exc.detail)) from exc
+    reference = contenu.get("reference_certfr")
+    if nouvelle is None or cor.reference_certfr != reference or empreinte_etat(nouvelle) != contenu.get("empreinte_avis"):
+        return {"resultat": INCHANGE, "id": ticket.id, "message": AVIS_CHANGE}
+    etat = _etat_copie(ticket.id, cor)
+    cor.avis_copie, cor.avis_copie_le = json.dumps(nouvelle, ensure_ascii=False), utcnow()
+    ticket.maj_le = utcnow()
+    session.add(cor)
+    session.add(ticket)
+    return {"resultat": MODIFIE, "id": ticket.id, "reference": ticket.reference, "etat": etat,
+            "traces": [("ticket_correctif_avis_actualisation", ticket.reference, reference)]}
+
+
 def actualiser(session: Session, ticket_id: int, *, appliquer: bool, empreinte: str | None, acteur: str, cle: str,
                securite_refusee: bool = False) -> dict:
     """Relit l'avis et montre les differences avec la copie ; ne l'ecrit que sur accord, si l'avis est toujours celui montre
@@ -233,16 +290,7 @@ def actualiser(session: Session, ticket_id: int, *, appliquer: bool, empreinte: 
     ticket, cor = _actualisable(session, ticket_id, verrou=appliquer, securite_refusee=securite_refusee)
     ancienne = json.loads(cor.avis_copie) if cor.avis_copie else {}
     rendu["empreinte"] = empreinte_etat(nouvelle)
-    differences = [{"champ": c, "avant": ancienne.get(c), "apres": nouvelle.get(c)}
-                   for c in certfr.CHAMPS_COMPARES if ancienne.get(c) != nouvelle.get(c)]
-    if ancienne and not differences:
-        differences = [
-            {"champ": c,
-             "avant": None if ancienne.get(c) is None else str(ancienne.get(c)),
-             "apres": None if nouvelle.get(c) is None else str(nouvelle.get(c))}
-            for c in certfr.CHAMPS_TOTAUX if ancienne.get(c) != nouvelle.get(c)
-        ]
-    rendu["differences"] = differences
+    rendu["differences"] = _differences(ancienne, nouvelle)
     if not appliquer:
         return rendu
     if cor.reference_certfr != reference or empreinte != rendu["empreinte"]:

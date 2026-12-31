@@ -484,6 +484,7 @@ export default {
   "erreurs.code.confirmation_hors_perimetre": "Élément hors de votre périmètre : rien n'a été écrit",
   "erreurs.code.confirmation_situation_modifiee": "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
   "erreurs.code.confirmation_action_echouee": "L'action a échoué (stockage ou serveur d'e-mails injoignable, par exemple) : vérifiez la configuration à l'écran",
+  "erreurs.code.confirmation_certfr_injoignable": "Service CERT-FR injoignable : rien n'a été écrit, réessayez",
   "erreurs.code.session_navigateur_requise": "Action réservée à la session du navigateur",
   "erreurs.code.session_trop_ancienne": "Session trop ancienne : reconnectez-vous",
 
