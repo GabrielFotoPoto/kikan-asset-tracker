@@ -681,6 +681,8 @@ export default {
   "jetons.edr.aide_duree_max_minutes": "Default: {defaut} min. From {min} to {max} min.",
   "jetons.edr.champ_max_cves_par_machine": "Maximum CVEs per machine",
   "jetons.edr.aide_max_cves_par_machine": "Maximum distinct CVEs kept for a single machine (default: {defaut}, from {min} to {max}).",
+  "jetons.edr.champ_max_cves_total": "Maximum total CVEs",
+  "jetons.edr.aide_max_cves_total": "Maximum CVEs kept across an entire API read or CSV import (default: {defaut}, from {min} to {max}).",
   "jetons.edr.champ_max_logiciels_par_machine": "Maximum software entries per machine",
   "jetons.edr.aide_max_logiciels_par_machine": "Maximum distinct software entries kept for a single machine (default: {defaut}, from {min} to {max}).",
   "jetons.edr.champ_parties_lues": "Data read from API",

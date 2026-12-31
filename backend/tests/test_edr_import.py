@@ -1223,12 +1223,12 @@ def test_plafond_par_machine_cves_et_logiciels_codes_et_valeur(env_test, monkeyp
     assert "(50)" in corps_log_2["detail"]
     assert "ZZ-TEST-PLAF-4" not in corps_log_2["detail"]
 
-    # 5) Les anciens codes globaux restent intacts pour les plafonds totaux du fichier CSV
+    # 5) Les anciens codes globaux restent intacts pour la retrocompatibilite
     assert code_pour_message("Trop de CVE dans le fichier CSV EDR (ligne 11).") == "edr_import_trop_de_cves"
     assert code_pour_message("Trop de logiciels dans le fichier CSV EDR (ligne 13).") == "edr_import_trop_de_logiciels"
 
-    # 6) Depassement du plafond global (MAX_CVES_TOTAL) conserve l'ancien code edr_import_trop_de_cves
-    monkeypatch.setattr(edr_import, "MAX_CVES_TOTAL", 3)
+    # 6) Depassement du plafond global reglable (max_cves_total) renvoie edr_import_plafond_cves_total
+    monkeypatch.setattr(edr_socle, "max_cves_total", lambda _session: 3)
     csv_global = (
         "id_edr;nom_hote;cves\n"
         "ZZ-TEST-G1;ZZ-PC-G1;CVE-2026-50001,CVE-2026-50002\n"
@@ -1236,7 +1236,11 @@ def test_plafond_par_machine_cves_et_logiciels_codes_et_valeur(env_test, monkeyp
     ).encode("utf-8")
     r_glob = client.post("/edr/import/apercu", **_multipart_dict(csv_global, source_nom="ZZ-TEST-PLAF"))
     assert r_glob.status_code == 422, r_glob.text
-    assert r_glob.json()["code"] == "edr_import_trop_de_cves"
+    corps_glob = r_glob.json()
+    assert corps_glob["code"] == "edr_import_plafond_cves_total"
+    assert "(3)" in corps_glob["detail"]
+    assert "ZZ-TEST-G1" not in corps_glob["detail"]
+    assert "ZZ-PC-G1" not in corps_glob["detail"]
 
 
 

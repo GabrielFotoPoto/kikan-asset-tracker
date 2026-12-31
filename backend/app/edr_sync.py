@@ -183,6 +183,7 @@ class ConnecteurEdrApi(Protocol):
         lire_cves: bool,
         lire_logiciels: bool,
         max_cves_par_machine: int = ...,
+        max_cves_total: int = ...,
         max_logiciels_par_machine: int = ...,
     ) -> adaptateur_defaut.CollecteEdrApi: ...
 
@@ -706,6 +707,7 @@ def _collecter_hors_sql(
         lire_cves=bool(reglages["lire_cves"]),
         lire_logiciels=bool(reglages["lire_logiciels"]),
         max_cves_par_machine=int(reglages.get("max_cves_par_machine", edr_socle.MAX_CVES_PAR_MACHINE_DEFAUT)),
+        max_cves_total=int(reglages.get("max_cves_total", edr_socle.MAX_CVES_TOTAL_DEFAUT)),
         max_logiciels_par_machine=int(
             reglages.get("max_logiciels_par_machine", edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT)
         ),

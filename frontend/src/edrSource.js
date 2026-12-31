@@ -30,6 +30,7 @@ export const BORNES_REGLAGES_EDR = {
   conservation_jours: { defaut: 30, min: 7, max: 365 },
   conservation_sans_lecture_jours: { defaut: 30, min: 7, max: 365 },
   max_cves_par_machine: { defaut: 10000, min: 2000, max: 50000 },
+  max_cves_total: { defaut: 200000, min: 10000, max: 1000000 },
   max_logiciels_par_machine: { defaut: 10000, min: 2000, max: 50000 },
 };
 

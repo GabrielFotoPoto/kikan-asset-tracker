@@ -80,6 +80,7 @@ function formDepuisReglages(r) {
     conservation_jours: String(r.conservation_jours),
     conservation_sans_lecture_jours: String(r.conservation_sans_lecture_jours),
     max_cves_par_machine: String(r.max_cves_par_machine ?? BORNES_REGLAGES_EDR.max_cves_par_machine.defaut),
+    max_cves_total: String(r.max_cves_total ?? BORNES_REGLAGES_EDR.max_cves_total.defaut),
     max_logiciels_par_machine: String(r.max_logiciels_par_machine ?? BORNES_REGLAGES_EDR.max_logiciels_par_machine.defaut),
     types_materiel_suivis_ids: [...(r.types_materiel_suivis_ids || [])].map(Number).sort((a, b) => a - b),
   };

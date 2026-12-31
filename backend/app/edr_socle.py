@@ -48,6 +48,7 @@ CLE_CONSERVATION_SANS_LECTURE_JOURS = "edr_conservation_sans_lecture_jours"
 CLE_CONSERVATION_SUIVI_JOURS = "edr_conservation_suivi_jours"
 CLE_DELAI_PLUS_TARD_JOURS = "edr_delai_plus_tard_jours"
 CLE_MAX_CVES_PAR_MACHINE = "edr_max_cves_par_machine"
+CLE_MAX_CVES_TOTAL = "edr_max_cves_total"
 CLE_MAX_LOGICIELS_PAR_MACHINE = "edr_max_logiciels_par_machine"
 CLE_TYPES_SUIVIS = "edr_types_materiel_suivis"
 # Date (UTC) de la derniere coupure de l'EDR ou d'un mode ; ecrite par le serveur, hors CHAMPS_AUTORISES.
@@ -68,6 +69,9 @@ DUREES_CONSERVATION = ("conservation_jours", "conservation_sans_lecture_jours", 
 MAX_CVES_PAR_MACHINE_DEFAUT = 10_000
 MAX_CVES_PAR_MACHINE_MIN = 2_000
 MAX_CVES_PAR_MACHINE_MAX = 50_000
+MAX_CVES_TOTAL_DEFAUT = 200_000
+MAX_CVES_TOTAL_MIN = 10_000
+MAX_CVES_TOTAL_MAX = 1_000_000
 MAX_LOGICIELS_PAR_MACHINE_DEFAUT = 10_000
 MAX_LOGICIELS_PAR_MACHINE_MIN = 2_000
 MAX_LOGICIELS_PAR_MACHINE_MAX = 50_000
@@ -111,6 +115,13 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
         MAX_CVES_PAR_MACHINE_MIN,
         MAX_CVES_PAR_MACHINE_MAX,
         MAX_CVES_PAR_MACHINE_DEFAUT,
+    ),
+    "max_cves_total": (
+        CLE_MAX_CVES_TOTAL,
+        MAX_CVES_TOTAL_DEFAUT,
+        MAX_CVES_TOTAL_MIN,
+        MAX_CVES_TOTAL_MAX,
+        MAX_CVES_TOTAL_DEFAUT,
     ),
     "max_logiciels_par_machine": (
         CLE_MAX_LOGICIELS_PAR_MACHINE,
@@ -280,6 +291,11 @@ def coupure_le(session: Session) -> Optional[datetime]:
 def max_cves_par_machine(session: Session) -> int:
     """Plafond reglable de CVE distinctes retenues pour une meme machine."""
     return _lire_entier_reglage(session, "max_cves_par_machine")
+
+
+def max_cves_total(session: Session) -> int:
+    """Plafond reglable de CVE retenues sur l'ensemble d'une lecture (API ou CSV)."""
+    return _lire_entier_reglage(session, "max_cves_total")
 
 
 def max_logiciels_par_machine(session: Session) -> int:

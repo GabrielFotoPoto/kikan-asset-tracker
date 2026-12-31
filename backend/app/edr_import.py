@@ -66,7 +66,7 @@ MAX_LONGUEUR_ID_EDR = 120
 MAX_LONGUEUR_NOM_HOTE = 200
 MAX_CVES_PAR_MACHINE = edr_socle.MAX_CVES_PAR_MACHINE_DEFAUT
 MAX_LOGICIELS_PAR_MACHINE = edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT
-MAX_CVES_TOTAL = 200_000
+MAX_CVES_TOTAL = edr_socle.MAX_CVES_TOTAL_DEFAUT
 MAX_LOGICIELS_TOTAL = 200_000
 LOT_SUPPRESSION = 500
 LOT_INSERTION = 5_000
@@ -126,6 +126,14 @@ def message_plafond_par_machine(type_element: Literal["cves", "logiciels"], limi
     libelle = "CVE" if type_element == "cves" else "logiciels"
     return (
         f"Plafond de {libelle} par machine atteint ({limite}) : "
+        "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages)."
+    )
+
+
+def message_plafond_total_cves(limite: int) -> str:
+    """Message d'erreur utile pour le plafond global de CVE sans nommer ni identifier de machine."""
+    return (
+        f"Plafond total de CVE atteint ({limite}) : "
         "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages)."
     )
 
@@ -255,6 +263,7 @@ class ReglagesEdrOut(BaseModel):
     conservation_jours: int
     conservation_sans_lecture_jours: int
     max_cves_par_machine: int = edr_socle.MAX_CVES_PAR_MACHINE_DEFAUT
+    max_cves_total: int = edr_socle.MAX_CVES_TOTAL_DEFAUT
     max_logiciels_par_machine: int = edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT
     types_materiel_suivis_ids: list[int] = Field(default_factory=list)
 
@@ -313,6 +322,11 @@ class ReglagesEdrIn(BaseModel):
         default=None,
         ge=_bornes_reglage("max_cves_par_machine")[0],
         le=_bornes_reglage("max_cves_par_machine")[1],
+    )
+    max_cves_total: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("max_cves_total")[0],
+        le=_bornes_reglage("max_cves_total")[1],
     )
     max_logiciels_par_machine: Optional[StrictInt] = Field(
         default=None,
@@ -499,6 +513,7 @@ def lire(
     *,
     max_octets: int = MAX_OCTETS_ECRAN,
     max_cves_par_machine: int = MAX_CVES_PAR_MACHINE,
+    max_cves_total: int = MAX_CVES_TOTAL,
     max_logiciels_par_machine: int = MAX_LOGICIELS_PAR_MACHINE,
 ) -> LectureCsv:
     """Parse et valide un fichier CSV EDR. Leve HTTPException(422) sur tout fichier hostile."""
@@ -676,8 +691,12 @@ def lire(
                             f"Plafond de CVE par machine atteint ({max_cves_par_machine}) : "
                             "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
                         )
-                    if cves_total > MAX_CVES_TOTAL:
-                        raise HTTPException(422, f"Trop de CVE dans le fichier CSV EDR (ligne {num_ligne}).")
+                    if cves_total > max_cves_total:
+                        raise HTTPException(
+                            422,
+                            f"Plafond total de CVE atteint ({max_cves_total}) : "
+                            "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+                        )
 
             for logi in logiciels_ligne:
                 if logi not in acc.logiciels_vus:
@@ -972,6 +991,7 @@ def apercu(
         raw,
         max_octets=max_octets,
         max_cves_par_machine=edr_socle.max_cves_par_machine(session),
+        max_cves_total=edr_socle.max_cves_total(session),
         max_logiciels_par_machine=edr_socle.max_logiciels_par_machine(session),
     )
     source, nom = _resoudre_source(session, demande, ecriture=False)
@@ -1122,6 +1142,7 @@ def importer(
         raw,
         max_octets=max_octets,
         max_cves_par_machine=edr_socle.max_cves_par_machine(session),
+        max_cves_total=edr_socle.max_cves_total(session),
         max_logiciels_par_machine=edr_socle.max_logiciels_par_machine(session),
     )
     _verrouiller_brique(session)
