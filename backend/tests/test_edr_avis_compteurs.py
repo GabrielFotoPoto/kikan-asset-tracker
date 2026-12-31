@@ -699,3 +699,164 @@ def test_lot_b_p7_desactivation_pendant_cycle_et_lire_si_due_tolerant(env_e5, mo
     conserve = session.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == "CERTFR-2026-AVI-9599")).first()
     assert conserve is not None
     assert conserve.statut == certfr_veille.A_VALIDER
+
+
+def test_etats_parties_csv_machine_disparue_ne_rend_pas_lue(env_e5):
+    session = env_e5["session"]
+    now = utcnow()
+    edr_socle.enregistrer_reglages(
+        session,
+        {"actif": True, "mode": "csv", "types_materiel_suivis_ids": [env_e5["type_poste"].id]},
+    )
+    src = EdrSource(nom="ZZ-TEST-SRC-CSV-DISP", mode="csv", derniere_lecture_le=now, dernier_statut="ok")
+    session.add(src)
+    session.flush()
+
+    m_active = EdrMachine(
+        source_id=src.id,
+        id_edr="edr-act-1",
+        nom_hote="ZZ-TEST-PC-ACT-1",
+        numero_serie="ZZ-TEST-SN-ACT-1",
+        derniere_vue_le=now,
+        disparue_le=None,
+    )
+    m_disparue = EdrMachine(
+        source_id=src.id,
+        id_edr="edr-disp-1",
+        nom_hote="ZZ-TEST-PC-DISP-1",
+        numero_serie="ZZ-TEST-SN-DISP-1",
+        derniere_vue_le=now - timedelta(hours=2),
+        disparue_le=now - timedelta(hours=1),
+    )
+    session.add_all([m_active, m_disparue])
+    session.flush()
+
+    session.add_all([
+        EdrMachineCve(machine_id=m_disparue.id, cve_id="CVE-2026-98001"),
+        EdrMachineLogiciel(machine_id=m_active.id, editeur="Demo", produit="Outil Demo", version="1.0"),
+    ])
+    _ajouter_avis(
+        session,
+        "CERTFR-2026-AVI-9601",
+        publie_le=date(2026, 12, 26),
+        cves=["CVE-2026-99999"],
+        produits=["Pare-feu Inexistant Demo"],
+        lue=True,
+    )
+    session.commit()
+
+    res = edr_propositions.compter_avis_edr(
+        session, env_e5["admin"], ["CERTFR-2026-AVI-9601"], scope=Scope(globale=True)
+    )
+    assert res.etat_cves == "non_lue"
+    assert res.etat_logiciels == "lue"
+    assert len(res.compteurs) == 1
+    assert res.compteurs[0].aucune_correspondance_fiable is False
+
+
+def test_etats_parties_csv_deux_sources_une_seule_a_cves(env_e5):
+    session = env_e5["session"]
+    now = utcnow()
+    edr_socle.enregistrer_reglages(
+        session,
+        {"actif": True, "mode": "csv", "types_materiel_suivis_ids": [env_e5["type_poste"].id]},
+    )
+    src1 = EdrSource(nom="ZZ-TEST-SRC-CSV-1", mode="csv", derniere_lecture_le=now, dernier_statut="ok")
+    src2 = EdrSource(nom="ZZ-TEST-SRC-CSV-2", mode="csv", derniere_lecture_le=now, dernier_statut="ok")
+    session.add_all([src1, src2])
+    session.flush()
+
+    m1 = EdrMachine(
+        source_id=src1.id,
+        id_edr="edr-s1-1",
+        nom_hote="ZZ-TEST-PC-S1",
+        numero_serie="ZZ-TEST-SN-S1",
+        derniere_vue_le=now,
+    )
+    m2 = EdrMachine(
+        source_id=src2.id,
+        id_edr="edr-s2-1",
+        nom_hote="ZZ-TEST-PC-S2",
+        numero_serie="ZZ-TEST-SN-S2",
+        derniere_vue_le=now,
+    )
+    session.add_all([m1, m2])
+    session.flush()
+
+    session.add_all([
+        EdrMachineCve(machine_id=m1.id, cve_id="CVE-2026-98001"),
+        EdrMachineLogiciel(machine_id=m1.id, editeur="Demo", produit="Outil Demo A", version="1.0"),
+        EdrMachineLogiciel(machine_id=m2.id, editeur="Demo", produit="Outil Demo B", version="2.0"),
+    ])
+    _ajouter_avis(
+        session,
+        "CERTFR-2026-AVI-9602",
+        publie_le=date(2026, 12, 26),
+        cves=["CVE-2026-99999"],
+        produits=["Pare-feu Inexistant Demo"],
+        lue=True,
+    )
+    session.commit()
+
+    res = edr_propositions.compter_avis_edr(
+        session, env_e5["admin"], ["CERTFR-2026-AVI-9602"], scope=Scope(globale=True)
+    )
+    assert res.etat_cves == "non_lue"
+    assert res.etat_logiciels == "lue"
+    assert len(res.compteurs) == 1
+    assert res.compteurs[0].aucune_correspondance_fiable is False
+
+
+def test_etats_parties_csv_deux_sources_completes_aucune_correspondance_fiable(env_e5):
+    session = env_e5["session"]
+    now = utcnow()
+    edr_socle.enregistrer_reglages(
+        session,
+        {"actif": True, "mode": "csv", "types_materiel_suivis_ids": [env_e5["type_poste"].id]},
+    )
+    src1 = EdrSource(nom="ZZ-TEST-SRC-CSV-C1", mode="csv", derniere_lecture_le=now, dernier_statut="ok")
+    src2 = EdrSource(nom="ZZ-TEST-SRC-CSV-C2", mode="csv", derniere_lecture_le=now, dernier_statut="ok")
+    session.add_all([src1, src2])
+    session.flush()
+
+    m1 = EdrMachine(
+        source_id=src1.id,
+        id_edr="edr-c1-1",
+        nom_hote="ZZ-TEST-PC-C1",
+        numero_serie="ZZ-TEST-SN-C1",
+        derniere_vue_le=now,
+    )
+    m2 = EdrMachine(
+        source_id=src2.id,
+        id_edr="edr-c2-1",
+        nom_hote="ZZ-TEST-PC-C2",
+        numero_serie="ZZ-TEST-SN-C2",
+        derniere_vue_le=now,
+    )
+    session.add_all([m1, m2])
+    session.flush()
+
+    session.add_all([
+        EdrMachineCve(machine_id=m1.id, cve_id="CVE-2026-98001"),
+        EdrMachineCve(machine_id=m2.id, cve_id="CVE-2026-98002"),
+        EdrMachineLogiciel(machine_id=m1.id, editeur="Demo", produit="Outil Demo A", version="1.0"),
+        EdrMachineLogiciel(machine_id=m2.id, editeur="Demo", produit="Outil Demo B", version="2.0"),
+    ])
+    _ajouter_avis(
+        session,
+        "CERTFR-2026-AVI-9603",
+        publie_le=date(2026, 12, 26),
+        cves=["CVE-2026-99999"],
+        produits=["Pare-feu Inexistant Demo"],
+        lue=True,
+    )
+    session.commit()
+
+    res = edr_propositions.compter_avis_edr(
+        session, env_e5["admin"], ["CERTFR-2026-AVI-9603"], scope=Scope(globale=True)
+    )
+    assert res.etat_cves == "lue"
+    assert res.etat_logiciels == "lue"
+    assert len(res.compteurs) == 1
+    assert res.compteurs[0].aucune_correspondance_fiable is True
+

@@ -761,28 +761,44 @@ def _decoder_liste_json(brut: str | None) -> tuple[str, ...] | None:
     return tuple(str(x) for x in obj) if isinstance(obj, list) else None
 
 
-def _etats_parties_csv(session: Session) -> tuple[Literal["lue", "non_lue"], Literal["lue", "non_lue"]]:
-    a_cves = (
-        session.exec(
-            select(EdrMachineCve.id)
-            .join(EdrMachine, EdrMachineCve.machine_id == EdrMachine.id)
+def _etats_parties_csv(
+    session: Session,
+    lignes_visibles: list[tuple[int, int, str, str, str | None, str | None, datetime]],
+) -> tuple[Literal["lue", "non_lue"], Literal["lue", "non_lue"]]:
+    sources_visibles = {int(row[1]) for row in lignes_visibles}
+    if not sources_visibles:
+        return "non_lue", "non_lue"
+    sources_cves = {
+        int(sid)
+        for sid in session.exec(
+            select(EdrMachine.source_id)
+            .distinct()
+            .join(EdrMachineCve, EdrMachineCve.machine_id == EdrMachine.id)
             .join(EdrSource, EdrMachine.source_id == EdrSource.id)
-            .where(EdrSource.mode == "csv")
-            .limit(1)
-        ).first()
-        is not None
-    )
-    a_logiciels = (
-        session.exec(
-            select(EdrMachineLogiciel.id)
-            .join(EdrMachine, EdrMachineLogiciel.machine_id == EdrMachine.id)
+            .where(
+                EdrSource.mode == "csv",
+                col(EdrMachine.source_id).in_(sources_visibles),
+                col(EdrMachine.disparue_le).is_(None),
+            )
+        ).all()
+    }
+    sources_logiciels = {
+        int(sid)
+        for sid in session.exec(
+            select(EdrMachine.source_id)
+            .distinct()
+            .join(EdrMachineLogiciel, EdrMachineLogiciel.machine_id == EdrMachine.id)
             .join(EdrSource, EdrMachine.source_id == EdrSource.id)
-            .where(EdrSource.mode == "csv")
-            .limit(1)
-        ).first()
-        is not None
-    )
-    return ("lue" if a_cves else "non_lue"), ("lue" if a_logiciels else "non_lue")
+            .where(
+                EdrSource.mode == "csv",
+                col(EdrMachine.source_id).in_(sources_visibles),
+                col(EdrMachine.disparue_le).is_(None),
+            )
+        ).all()
+    }
+    etat_cves: Literal["lue", "non_lue"] = "lue" if sources_visibles.issubset(sources_cves) else "non_lue"
+    etat_logiciels: Literal["lue", "non_lue"] = "lue" if sources_visibles.issubset(sources_logiciels) else "non_lue"
+    return etat_cves, etat_logiciels
 
 
 def compter_avis_edr(
@@ -843,7 +859,9 @@ def compter_avis_edr(
     avis_par_ref = {a.reference: a for a in avis_lignes}
 
     etat_cves, etat_logiciels = (
-        _etats_parties_csv(session) if ctx.mode_actif == "csv" else (ctx.etat_cves, ctx.etat_logiciels)
+        _etats_parties_csv(session, ctx.lignes_visibles)
+        if ctx.mode_actif == "csv"
+        else (ctx.etat_cves, ctx.etat_logiciels)
     )
 
     # Preparation des avis ayant une fiche lue + union des CVE de la page (1 seule passe SQL)
