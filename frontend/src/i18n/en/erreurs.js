@@ -484,6 +484,7 @@ export default {
   "erreurs.code.confirmation_hors_perimetre": "Item outside your scope: nothing was written",
   "erreurs.code.confirmation_situation_modifiee": "The situation changed since preparation: nothing was written, ask the assistant to prepare it again",
   "erreurs.code.confirmation_action_echouee": "The action failed (for example, unreachable storage or email server): check the configuration on screen",
+  "erreurs.code.confirmation_certfr_injoignable": "CERT-FR service unreachable: nothing was written, try again",
   "erreurs.code.session_navigateur_requise": "Action restricted to browser sessions",
   "erreurs.code.session_trop_ancienne": "Session too old: sign in again",
 
@@ -754,6 +755,10 @@ export default {
   "erreurs.code.edr_import_machine_conflit": "Conflicting machine fields for the same id_edr in the EDR CSV file.",
   "erreurs.code.edr_import_trop_de_cves": "Too many CVEs in the EDR CSV file.",
   "erreurs.code.edr_import_trop_de_logiciels": "Too many software entries in the EDR CSV file.",
+  "erreurs.code.edr_import_plafond_cves_par_machine": "Per-machine CVE limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages).",
+  "erreurs.code.edr_import_plafond_logiciels_par_machine": "Per-machine software limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages).",
+  "erreurs.detail.edr_import_plafond_cves_par_machine": " (limit: {limite})",
+  "erreurs.detail.edr_import_plafond_logiciels_par_machine": " (limit: {limite})",
   "erreurs.code.edr_import_apercu_perime": "The file or EDR machines changed since preview: run preview again.",
   "erreurs.code.edr_import_confirmation_requise": "The file strongly reduces the EDR snapshot: confirm removals explicitly.",
   "erreurs.code.edr_import_source_requise": "Choose an existing EDR source or provide a source name.",

@@ -764,7 +764,7 @@ Processus (BPMN 2.0) : [processus/correctifs-03-import-avis.drawio](processus/co
 |---|---|
 | `POST /correctifs/apercu` | `{"reference": "..."}` : ce que la création importerait, sans rien écrire |
 | `POST /correctifs` | Crée le ticket |
-| `POST /tickets/{id}/correctif/actualisation` | `{"appliquer": false}` puis `{"appliquer": true, "empreinte": "..."}` |
+| `POST /tickets/{id}/correctif/actualisation` | `{"appliquer": false}` puis `{"appliquer": true, "empreinte": "..."}` ; par `/v1`, un assistant délégué par un compte informatique peut le proposer sous carte de validation (`POST /v1/tickets/{reference}/correctif/actualisation?dry_run=true`) |
 | `POST /correctifs/certfr/tester` | `{"hote": "..."}` : lit un avis sur cette adresse, écran seulement |
 
 L'API `/v1` équivalente est décrite dans [API.md](API.md).

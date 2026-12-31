@@ -640,6 +640,7 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     seuil_obsolescence_jours: 7,
     seuil_alerte_heures: 48,
     conservation_jours: 30,
+    conservation_sans_lecture_jours: 30,
     types_materiel_suivis_ids: [],
   };
   let etatCourant = {
@@ -937,6 +938,7 @@ test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -
     seuil_obsolescence_jours: 7,
     seuil_alerte_heures: 48,
     conservation_jours: 30,
+    conservation_sans_lecture_jours: 30,
     types_materiel_suivis_ids: [],
   };
   const etatBase = {

@@ -46,7 +46,7 @@ const OPERATIONS_BOUTONS = new Set([
   "charte_depot.deposer", "charte_archivage.archiver",
   "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
   "ticket_correctif_creation.creer",
-  "ticket_securite_suspicion.ecarter",
+  "ticket_securite_suspicion.ecarter", "ticket_correctif_avis.actualiser",
   "ticket_statut.modifier", "ticket_commentaire.ajouter",
   "ticket_correctif_appareils_ajout.ajouter", "ticket_correctif_appareil_maj.modifier",
   "stockage_test.tester", "stockage_pj_test.tester", "horodatage_test.lancer",
@@ -254,7 +254,7 @@ export function lienReference(operation, reference) {
   }
   if (genre === "piece_jointe_suppression") return { to: "/tickets", texte: t("exploitation.confirmations.lien.tickets") };
   if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier" || genre === "ticket_securite_suspicion" || genre === "ticket_correctif"
-    || genre === "ticket_correctif_creation"
+    || genre === "ticket_correctif_creation" || genre === "ticket_correctif_avis"
     || genre === "ticket_statut" || genre === "ticket_commentaire"
     || genre === "ticket_correctif_appareils_ajout" || genre === "ticket_correctif_appareil_maj") return { to: `/tickets/${reference}`, texte: t("exploitation.confirmations.lien.ticket") };
   if (GENRES_EXPLOITATION.has(genre) || GENRES_CONNECTEURS.has(genre)) return { to: "/parametres", texte: t("exploitation.confirmations.lien.parametres") };
@@ -278,7 +278,7 @@ const OBJETS_CONNUS = new Set([
   "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
   "fusion_catalogue", "cout_remplacement", "cout_suppression",
   "poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification", "poste_code", "postes_import",
-  "ticket_securite_niveau", "ticket_securite_dossier", "ticket_securite_suspicion", "ticket_correctif", "ticket_correctif_creation", "ticket_statut", "ticket_commentaire",
+  "ticket_securite_niveau", "ticket_securite_dossier", "ticket_securite_suspicion", "ticket_correctif", "ticket_correctif_creation", "ticket_correctif_avis", "ticket_statut", "ticket_commentaire",
   "ticket_correctif_appareils_ajout", "ticket_correctif_appareil_maj",
   "stockage_test", "stockage_pj_test", "horodatage_test", "stockage_sync", "stockage_pj_sync",
   "emails_reglages", "emails_test", "emails_cycle", "import_fichier", "import_annulation",
@@ -302,7 +302,7 @@ const RECUS_CONNUS = new Set([
   "poste_demande_acceptation.accepter", "poste_demande_refus.refuser", "poste_code.changer", "postes_import.importer",
   "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
   "ticket_correctif_creation.creer",
-  "ticket_securite_suspicion.ecarter",
+  "ticket_securite_suspicion.ecarter", "ticket_correctif_avis.actualiser",
   "ticket_statut.modifier", "ticket_commentaire.ajouter",
   "ticket_correctif_appareils_ajout.ajouter", "ticket_correctif_appareil_maj.modifier",
   "stockage_test.tester", "stockage_pj_test.tester", "horodatage_test.lancer", "stockage_sync.lancer", "stockage_pj_sync.lancer",
