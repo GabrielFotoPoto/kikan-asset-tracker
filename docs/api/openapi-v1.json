@@ -43517,7 +43517,7 @@
         "x-kikan-droit": "tickets_lecture"
       },
       "patch": {
-        "description": "Ticket clos, annule ou de securite (signale, incident) refuse (409 / 403). Creation, titre et demandeur hors perimetre (422). Jeton outil : droit tickets_ecriture requis. Jeton assistant : droit dedie tickets_edition, ?dry_run=true obligatoire, puis confirmation dans Kikan.",
+        "description": "Ticket clos, annule ou de securite (signale, incident) refuse (409 / 403). Creation, titre et demandeur hors perimetre (422). Jeton assistant seulement : droit dedie tickets_edition, ?dry_run=true obligatoire, puis confirmation dans Kikan ; jeton outil : 403.",
         "operationId": "patch_ticket_v1_v1_tickets__reference__patch",
         "parameters": [
           {
@@ -43597,7 +43597,7 @@
                 }
               }
             },
-            "description": "Droit insuffisant pour ce jeton ; jeton outil sans tickets_ecriture ; jeton assistant sans tickets_edition ; ou ticket de securite"
+            "description": "Droit insuffisant pour ce jeton ; jeton outil refuse (assistant avec tickets_edition seulement) ; ou ticket de securite"
           },
           "404": {
             "content": {
@@ -43670,10 +43670,7 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": [
-          "tickets_ecriture",
-          "tickets_edition"
-        ]
+        "x-kikan-droit": "tickets_edition"
       }
     },
     "/v1/tickets/{reference}/commentaires": {

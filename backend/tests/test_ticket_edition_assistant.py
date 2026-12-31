@@ -314,13 +314,15 @@ def test_assistant_materiel_hors_affectation_et_outil_direct(base):
                   api_v1.TicketEditionIn(asset_identifiant="DEMO-PC-2"),
                   BackgroundTasks(), dry_run=True, auth=auth, session=s)[0] == 409
 
-    # Jeton outil avec tickets_ecriture peut editer directement sans confirmation
-    outil = _outil(s, {"tickets_ecriture"})
-    res = api_v1.patch_ticket_v1(None, t.reference, api_v1.TicketEditionIn(criticite="haute"),
-                                 BackgroundTasks(), dry_run=False, auth=outil, session=s)
-    assert res["simulation"] is False and res["resultat"] == "modifie"
+    # Jeton outil (meme avec tickets_ecriture ou tickets_edition) -> 403, rien d'ecrit
+    for droit in ("tickets_ecriture", "tickets_edition"):
+        outil = _outil(s, {droit})
+        assert _refus(api_v1.patch_ticket_v1, None, t.reference, api_v1.TicketEditionIn(criticite="haute"),
+                      BackgroundTasks(), dry_run=False, auth=outil, session=s)[0] == 403
+        assert _refus(api_v1.patch_ticket_v1, None, t.reference, api_v1.TicketEditionIn(criticite="haute"),
+                      BackgroundTasks(), dry_run=True, auth=outil, session=s)[0] == 403
     s.refresh(t)
-    assert t.criticite == "haute"
+    assert t.criticite == "moyenne"
 
 
 def test_assistant_refuse_nature_signale_securite_simulation_et_clic(base, monkeypatch):

@@ -2666,12 +2666,11 @@ def _resolve_edition_asset(session: Session, auth: ApiAuth, data: TicketEditionI
               summary="Modifier la nature, la criticite ou le materiel d'un ticket par sa reference",
               description="Ticket clos, annule ou de securite (signale, incident) refuse (409 / 403). "
                           "Creation, titre et demandeur hors perimetre (422). "
-                          "Jeton outil : droit tickets_ecriture requis. "
-                          "Jeton assistant : droit dedie tickets_edition, ?dry_run=true obligatoire, puis confirmation dans Kikan.",
-              responses=_erreurs({403: DROIT_INSUFFISANT + " ; jeton outil sans tickets_ecriture ; jeton assistant sans tickets_edition ; ou ticket de securite", 404: INTROUVABLE,
+                          "Jeton assistant seulement : droit dedie tickets_edition, ?dry_run=true obligatoire, puis confirmation dans Kikan ; jeton outil : 403.",
+              responses=_erreurs({403: DROIT_INSUFFISANT + " ; jeton outil refuse (assistant avec tickets_edition seulement) ; ou ticket de securite", 404: INTROUVABLE,
                                   409: "Ticket ferme ou annule, ou materiel affecte a un autre salarie sans confirmation",
                                   422: "Champ inconnu, nature ou criticite invalide", 429: TROP_EN_ATTENTE}),
-              openapi_extra=_droit("tickets_ecriture", "tickets_edition"))
+              openapi_extra=_droit("tickets_edition"))
 def patch_ticket_v1(
     request: Request,
     reference: str,
@@ -2681,9 +2680,9 @@ def patch_ticket_v1(
     auth: ApiAuth = Depends(api_auth),
     session: Session = Depends(get_session),
 ):
-    auth.need_un("tickets_ecriture", "tickets_edition")
-    if auth.assistant:
-        auth.need("tickets_edition")
+    auth.need("tickets_edition")
+    if not auth.assistant:
+        raise HTTPException(403, "Édition d'un ticket réservée aux assistants sous confirmation")
     _refuser_assistant_hors_simulation(auth, dry_run)
     fournis = data.model_fields_set
     if not (fournis & {"nature_code", "criticite", "asset_identifiant", "asset_id_externe"}):
@@ -2692,7 +2691,7 @@ def patch_ticket_v1(
         if data.nature_code is None:
             raise HTTPException(422, "Nature de ticket inconnue ou inactive")
         nat = session.exec(select(TicketNature).where(TicketNature.code == data.nature_code)).first()
-        if nat is not None and nat.signale_securite and auth.assistant:
+        if nat is not None and nat.signale_securite:
             raise HTTPException(403, "Nature sécurité réservée à l'interface informatique")
     if "criticite" in fournis and data.criticite is None:
         raise HTTPException(422, "Criticité invalide")
@@ -2708,8 +2707,7 @@ def patch_ticket_v1(
     nature_changed = "nature_code" in fournis and data.nature_code != ticket.nature_code
     crit_changed = "criticite" in fournis and data.criticite != ticket.criticite
     if not (nature_changed or crit_changed or asset_changed):
-        return {"simulation": dry_run, "resultat": resultats.INCHANGE, "id": None if dry_run else ticket.id,
-                "reference": ticket.reference}
+        return {"simulation": True, "resultat": resultats.INCHANGE, "id": None, "reference": ticket.reference}
 
     etat = regles.empreinte_etat({"statut": ticket.statut, "niveau_securite": ticket.niveau_securite,
                                   "entite_id": ticket.entite_id, "nature_code": ticket.nature_code,
@@ -2735,15 +2733,8 @@ def patch_ticket_v1(
             contenu["materiel_hors_affectation"] = True
     contenu["champs_modifies"] = champs_modifies
 
-    if auth.assistant:
-        contenu = _normaliser_assistant(session, auth, "ticket_edition", contenu)
+    contenu = _normaliser_assistant(session, auth, "ticket_edition", contenu)
 
-    niveau_avant, suspicion_avant = ticket.niveau_securite, ticket.suspicion_securite
-    hors_aff_upd = False
-    if asset_changed and asset_upd is not None and ticket.user_id is not None:
-        from ..detentions import detenteur_actuel_actif
-        det = detenteur_actuel_actif(session, asset_upd.id)
-        hors_aff_upd = bool(det is not None and det != ticket.user_id and data.materiel_hors_affectation)
     acteur, pour, ip = auth.actor, _pour(auth), client_ip(request)
     audit_out: dict[str, str] = {}
 
@@ -2761,36 +2752,13 @@ def patch_ticket_v1(
                 actor_name=acteur, commit=False, audit_out=audit_out,
             )
 
-    updated = _appliquer(session, appliquer, dry_run)
-    if not dry_run:
-        if suspicion_avant != updated.suspicion_securite:
-            audit_en_file(
-                session, acteur, "ticket_suspicion_effacee", target=updated.reference,
-                detail=tickets_svc.detail_suspicion_effacee(suspicion_avant, updated.suspicion_securite),
-            )
-        session.commit()
-        session.refresh(updated)
-        audit(acteur, "ticket_maj", target=updated.reference, ip=ip, detail=f"champs={','.join(champs_modifies)}" + pour)
-        if audit_out.get("ticket_correctif_importance"):
-            audit(acteur, "ticket_correctif_importance", target=updated.reference,
-                  detail=audit_out["ticket_correctif_importance"])
-        if hors_aff_upd and updated.asset_id is not None and updated.user_id is not None:
-            tickets_svc.auditer_materiel_hors_affectation(acteur, updated.reference, updated.asset_id, updated.user_id)
-        if niveau_avant == "aucun" and updated.niveau_securite == "signale":
-            dests = tickets_svc.destinataires_alerte_securite(session)
-            if dests:
-                background.add_task(
-                    tickets_svc.alerter_securite_en_fond,
-                    updated.id, updated.reference, updated.criticite, "Signalement sécurité (API)", dests,
-                )
-        return {"simulation": False, "resultat": resultats.MODIFIE, "id": updated.id, "reference": updated.reference}
-
+    _appliquer(session, appliquer, True)
     audit(acteur, "api_ticket_edition_simulation", target=ticket.reference, ip=ip,
           detail=f"champs={','.join(champs_modifies)}" + pour)
-    reponse: dict = {"simulation": True, "resultat": resultats.MODIFIE, "id": None, "reference": ticket.reference}
-    if auth.assistant:
-        reponse["confirmation"] = _proposer(session, auth, "ticket_edition", contenu, resultats.MODIFIE, ticket.id, etat)
-    return reponse
+    return {
+        "simulation": True, "resultat": resultats.MODIFIE, "id": None, "reference": ticket.reference,
+        "confirmation": _proposer(session, auth, "ticket_edition", contenu, resultats.MODIFIE, ticket.id, etat),
+    }
 
 
 @router.post("/tickets/{reference}/statut", response_model=TicketOut,
