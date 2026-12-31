@@ -4974,7 +4974,8 @@ def _droit_creation_correctif_assistant(auth: ApiAuth) -> None:
             description="Ticket de la premiere nature active avec suivi, sans entite : portee globale requise. Avis non lu : "
                         "ticket cree avec le lien, avis_importe faux. dry_run : controles seuls, aucun appel sortant. "
                         "Jeton outil : correctifs_ecriture ; jeton assistant : correctifs_creation sous confirmation (?dry_run=true).",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 409: "Aucune nature active avec suivi",
+            responses=_erreurs({403: DROIT_INSUFFISANT + " (jeton outil : correctifs_ecriture requis ; correctifs_creation refuse)",
+                                404: INTROUVABLE, 409: "Aucune nature active avec suivi",
                                 422: "Reference hors format ou autre hote (aucun appel)", 429: PLAFOND_CREATIONS_TICKETS}),
             openapi_extra=_droit("correctifs_ecriture", "correctifs_creation"))
 def put_correctif_certfr_v1(request: Request, id_externe: str, data: CorrectifImportIn, dry_run: bool = False,
