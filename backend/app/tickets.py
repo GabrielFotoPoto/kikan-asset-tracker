@@ -130,7 +130,10 @@ VEILLE_ALERTE_KEY = "correctif_veille_alerte_heures"
 VEILLE_ALERTE_DEFAUT, VEILLE_ALERTE_MIN, VEILLE_ALERTE_MAX = 48, 24, 168
 VEILLE_CONSERVATION_KEY = "correctif_veille_conservation_jours"
 VEILLE_CONSERVATION_DEFAUT, VEILLE_CONSERVATION_MIN, VEILLE_CONSERVATION_MAX = 90, 30, 365
+VEILLE_FICHES_MAX_KEY = "correctif_veille_fiches_max"
+VEILLE_FICHES_MAX_DEFAUT, VEILLE_FICHES_MAX_MIN, VEILLE_FICHES_MAX_MAX = 20, 0, 50
 CLES_DUREES_VEILLE = (VEILLE_INTERVALLE_KEY, VEILLE_ALERTE_KEY, VEILLE_CONSERVATION_KEY)
+FICHES_VEILLE_REFUSEES = "Plafond de fiches CERT-FR refusé : entre 0 (désactivé) et 50 par cycle."
 DUREES_VEILLE_REFUSEES = ("Durées de la veille CERT-FR refusées : lecture de 1 à 24 heures, signalement de 24 à 168 heures "
                           "et supérieur à l'intervalle de lecture, conservation de 30 à 365 jours")
 BAISSE_VEILLE_A_L_ECRAN = "Une baisse de la conservation des avis CERT-FR traités se fait à l'écran (Paramétrage > Support)"
@@ -397,6 +400,12 @@ def veille_conservation_jours(session: Session) -> int:
                                    illisible=VEILLE_CONSERVATION_MAX)
 
 
+def veille_fiches_max(session: Session) -> int:
+    """Plafond de fiches JSON CERT-FR lues par cycle de veille (0 = desactive, 20 par defaut, 50 au plus)."""
+    return appsettings.lire_entier(appsettings.get(session, VEILLE_FICHES_MAX_KEY), VEILLE_FICHES_MAX_DEFAUT,
+                                   VEILLE_FICHES_MAX_MIN, VEILLE_FICHES_MAX_MAX)
+
+
 def durees_veille_a_ecrire(session: Session, intervalle: int | None, alerte: int | None,
                            conservation: int | None) -> dict[str, int]:
     """Durees demandees, par cle de reglage ; ValueError hors bornes ou si le signalement ne depasse pas l'intervalle.
@@ -446,6 +455,7 @@ def charger_parametres(session: Session) -> dict:
         VEILLE_INTERVALLE_KEY: veille_intervalle_heures(session),
         VEILLE_ALERTE_KEY: veille_alerte_heures(session),
         VEILLE_CONSERVATION_KEY: veille_conservation_jours(session),
+        VEILLE_FICHES_MAX_KEY: veille_fiches_max(session),
     }
 
 
@@ -471,6 +481,7 @@ def sauver_parametres(
     correctif_veille_alerte_heures: int | None = None,
     correctif_veille_conservation_jours: int | None = None,
     correctif_veille_conservation_jours_actuelle: int | None = None,
+    correctif_veille_fiches_max: int | None = None,
 ) -> dict:
     from . import attachments as att_svc, campagnes, certfr_veille_service
     hote = None if correctif_certfr_hote is None else valider_hote_certfr(correctif_certfr_hote)
@@ -519,6 +530,7 @@ def sauver_parametres(
             CORRECTIF_VEILLE_KEY,
             CORRECTIF_VEILLE_MOTS_KEY,
             *CLES_DUREES_VEILLE,
+            VEILLE_FICHES_MAX_KEY,
             certfr_veille_service.CLE_ETAT,
         ])
         session.execute(text("SELECT pg_advisory_xact_lock(:cle)"), {"cle": VERROU_PARAMETRES_TICKETS})
@@ -538,6 +550,13 @@ def sauver_parametres(
                                         correctif_veille_conservation_jours)
     except ValueError as exc:
         raise HTTPException(422, DUREES_VEILLE_REFUSEES) from exc
+    if correctif_veille_fiches_max is not None:
+        if (
+            isinstance(correctif_veille_fiches_max, bool)
+            or not isinstance(correctif_veille_fiches_max, int)
+            or not (VEILLE_FICHES_MAX_MIN <= correctif_veille_fiches_max <= VEILLE_FICHES_MAX_MAX)
+        ):
+            raise HTTPException(422, FICHES_VEILLE_REFUSEES)
 
     avant = charger_parametres(session)
     if (
@@ -579,13 +598,16 @@ def sauver_parametres(
         appsettings.put(session, CORRECTIF_VEILLE_MOTS_KEY, mots)
     for cle, valeur in durees.items():
         appsettings.put(session, cle, str(valeur))
+    if correctif_veille_fiches_max is not None:
+        appsettings.put(session, VEILLE_FICHES_MAX_KEY, str(correctif_veille_fiches_max))
     apres = charger_parametres(session)
     diffs: list[str] = []
     for cle in (
         "cloture_auto_jours", "pj_taille_max_mio", "pj_plafond_global_mio", "pj_max_par_ticket",
         "campagne_fenetre_heures", "campagne_seuil",
         "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
-        "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr", *CLES_DUREES_VEILLE,
+        "correctif_import_certfr", "correctif_certfr_hote", "correctif_veille_certfr",
+        *CLES_DUREES_VEILLE, VEILLE_FICHES_MAX_KEY,
     ):
         if avant.get(cle) != apres.get(cle):
             diffs.append(f"{cle}={avant.get(cle)}->{apres.get(cle)}")

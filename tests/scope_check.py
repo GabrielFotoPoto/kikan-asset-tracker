@@ -217,6 +217,8 @@ print("== Veille CERT-FR : avis publics, informatique seule quel que soit le per
 for who, tok in [("RH A", RA), ("lecture A", LA), ("RH sans portee", R0)]:
     s, r = j("GET", "/correctifs/avis", token=tok)
     show("avis proposes %s : 404" % who, s == 404, s)
+    s, r = j("POST", "/correctifs/avis/compteurs-edr", {"references": ["CERTFR-2026-AVI-9999"]}, token=tok)
+    show("compteurs EDR avis %s : 404" % who, s == 404, s)
     s, r = j("POST", "/correctifs/avis/CERTFR-2026-AVI-9999/ticket", token=tok)
     show("ticket depuis un avis %s : 404" % who, s == 404, s)
 

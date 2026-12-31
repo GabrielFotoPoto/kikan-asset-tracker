@@ -951,6 +951,10 @@ routes:
   "GET /correctifs/avis":
     v1: "GET /v1/correctifs/avis"
     note: "Droit correctifs_lecture."
+  "POST /correctifs/avis/compteurs-edr":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Compteurs indicatifs EDR sur la vue Avis a valider pour validation humaine a l'ecran ; rien dans /v1 (lot E5, carte d'attaque)."
   "POST /correctifs/avis/ecarter":
     exclusion:
       categorie: signature-humaine

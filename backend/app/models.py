@@ -1024,6 +1024,11 @@ class CertfrAvisPropose(SQLModel, table=True):
     ticket_id: Optional[int] = Field(
         default=None, sa_column=Column(Integer, ForeignKey("tickets.id", ondelete="SET NULL"), index=True, nullable=True),
     )
+    fiche_cves: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    fiche_produits: Optional[str] = Field(default=None, sa_column=Column(Text, nullable=True))
+    fiche_tronquee: bool = False
+    fiche_lue_le: Optional[NaiveDatetime] = None
+    fiche_essais: int = 0
 
 
 class TicketSecurityDetail(SQLModel, table=True):

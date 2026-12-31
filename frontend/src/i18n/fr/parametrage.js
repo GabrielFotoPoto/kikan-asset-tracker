@@ -656,6 +656,8 @@ export default {
   "parametrage.tickets.veille_alerte_aide": "De 24 à 168 heures, plus que l'intervalle ; 48 par défaut.",
   "parametrage.tickets.veille_conservation": "Conservation des avis traités (jours)",
   "parametrage.tickets.veille_conservation_aide": "De 30 à 365 jours après la décision ; 90 par défaut.",
+  "parametrage.tickets.veille_fiches_max": "Fiches JSON lues par cycle (EDR)",
+  "parametrage.tickets.veille_fiches_max_aide": "De 0 (désactivé) à 50 fiches par cycle lorsque la source EDR est active ; 20 par défaut.",
   "parametrage.tickets.veille_conservation_confirmer_titre": "Réduire la conservation des avis traités ?",
   "parametrage.tickets.veille_conservation_confirmer.one": "Les avis traités depuis plus de {n} jour seront effacés à la prochaine purge. Cet effacement est définitif.",
   "parametrage.tickets.veille_conservation_confirmer.other": "Les avis traités depuis plus de {n} jours seront effacés à la prochaine purge. Cet effacement est définitif.",

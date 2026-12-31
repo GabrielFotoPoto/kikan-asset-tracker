@@ -20,7 +20,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, downloadFile, errorText, fetchDataUrl } from "../../api.js";
-import { DUREES_VEILLE, enregistrerCorrectifsVeille, textePriseEnCompte } from "../../avisVeille.js";
+import { DUREES_VEILLE, PLAFOND_FICHES_VEILLE, enregistrerCorrectifsVeille, textePriseEnCompte } from "../../avisVeille.js";
 import { avecVerrouSynchrone, fusionnerServeurEtSaisie } from "../../baisseConservation.js";
 import { useConfirm } from "../../components/ConfirmDialog.jsx";
 import CarteParametre from "../../components/parametres/CarteParametre.jsx";
@@ -541,6 +541,7 @@ function TicketsSettings({ setErr, setMsg }) {
     correctif_certfr_hote: (cfgCor.correctif_certfr_hote ?? HOTE_CERTFR_DEFAUT).trim().toLowerCase(),
     correctif_veille_mots: cfgCor.correctif_veille_mots ?? "",
     ...Object.fromEntries(DUREES_VEILLE.map(({ cle, defaut }) => [cle, Number(cfgCor[cle] ?? defaut)])),
+    [PLAFOND_FICHES_VEILLE.cle]: Number(cfgCor[PLAFOND_FICHES_VEILLE.cle] ?? PLAFOND_FICHES_VEILLE.defaut),
   });
 
   const extraireClassique = (p) => ({
@@ -561,6 +562,7 @@ function TicketsSettings({ setErr, setMsg }) {
     correctif_certfr_hote: p.correctif_certfr_hote ?? HOTE_CERTFR_DEFAUT,
     correctif_veille_mots: (p.correctif_veille_mots ?? []).join(", "),
     ...Object.fromEntries(DUREES_VEILLE.map(({ cle, defaut }) => [cle, p[cle] ?? defaut])),
+    [PLAFOND_FICHES_VEILLE.cle]: p[PLAFOND_FICHES_VEILLE.cle] ?? PLAFOND_FICHES_VEILLE.defaut,
   });
 
   const lireLecture = () => api.get("/correctifs/avis?limit=1")
@@ -790,6 +792,11 @@ function TicketsSettings({ setErr, setMsg }) {
             <Champ key={cle} {...textesDurees[cle]} type="number" min={min} max={max} required value={cfgCor[cle] ?? defaut}
                    onChange={(e) => setCfgCor({ ...cfgCor, [cle]: e.target.value })} />
           ))}
+          <Champ libelle={t("parametrage.tickets.veille_fiches_max")}
+                 aide={t("parametrage.tickets.veille_fiches_max_aide")}
+                 type="number" min={PLAFOND_FICHES_VEILLE.min} max={PLAFOND_FICHES_VEILLE.max} required
+                 value={cfgCor[PLAFOND_FICHES_VEILLE.cle] ?? PLAFOND_FICHES_VEILLE.defaut}
+                 onChange={(e) => setCfgCor({ ...cfgCor, [PLAFOND_FICHES_VEILLE.cle]: e.target.value })} />
         </div>
         <details className="k-espace-haut" open={motsEnregistres}>
           <summary>{t("parametrage.tickets.veille_mots_titre")}</summary>

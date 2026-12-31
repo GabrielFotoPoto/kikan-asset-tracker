@@ -24,13 +24,14 @@ transport, l'analyse, la selection et le calcul des trous ; correctifs_import cr
 from datetime import date, datetime, timedelta
 import json
 import logging
+import time
 
 from fastapi import HTTPException
 from sqlalchemy import case, delete, func, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
-from . import appsettings, certfr, certfr_veille, correctifs_import, journal_securise, tickets as svc
+from . import appsettings, certfr, certfr_veille, correctifs_import, edr_socle, journal_securise, tickets as svc
 from .certfr_veille import A_VALIDER, ECARTE
 from .db import engine
 from .depot_verrou import verrou_unique
@@ -44,6 +45,8 @@ CLE_ETAT = "certfr_veille_etat"
 VERROU_VEILLE = 4_100_861
 INTERVALLE_APRES_ECHEC = timedelta(hours=1)   # fixe : protege le serveur du CERT-FR
 REFERENCES_PAR_APPEL_MAX = 100
+FICHES_MAX_ESSAIS = 3
+FICHES_DUREE_MAX_SEC = 60.0
 
 AVIS_INTROUVABLE = "Avis introuvable"
 AVIS_DEJA_TRAITE = "Cet avis a déjà été traité"
@@ -180,6 +183,85 @@ def _enregistrer(session: Session, lecture: certfr_veille.ResultatLectureFlux, m
         ).on_conflict_do_nothing(index_elements=["reference"]))
 
 
+def _enrichir_fiches_edr(
+    hote: str,
+    *,
+    maintenant: datetime | None = None,
+    limite_duree_sec: float = FICHES_DUREE_MAX_SEC,
+) -> int:
+    """Telecharge la fiche JSON CERT-FR des avis a_valider sans fiche (les plus recents d'abord).
+
+    Seulement si la source EDR est active et le plafond > 0 ; zero session SQL ouverte pendant
+    le reseau ; duree totale bornee (60 s par defaut) ; 3 essais max par avis ; n'ecrit que si
+    l'avis est encore a_valider.
+    """
+    with Session(engine) as session:
+        if not edr_socle.source_active(session):
+            return 0
+        plafond = svc.veille_fiches_max(session)
+        if plafond <= 0:
+            return 0
+        references = list(
+            session.exec(
+                select(CertfrAvisPropose.reference)
+                .where(
+                    CertfrAvisPropose.statut == A_VALIDER,
+                    col(CertfrAvisPropose.fiche_lue_le).is_(None),
+                    CertfrAvisPropose.fiche_essais < FICHES_MAX_ESSAIS,
+                )
+                .order_by(
+                    CertfrAvisPropose.publie_le.desc(),
+                    func.length(CertfrAvisPropose.reference).desc(),
+                    CertfrAvisPropose.reference.desc(),
+                )
+                .limit(plafond)
+            ).all()
+        )
+
+    if not references:
+        return 0
+
+    echeance = time.monotonic() + max(0.0, float(limite_duree_sec))
+    lues = 0
+    for ref in references:
+        restant = echeance - time.monotonic()
+        if restant <= 0:
+            break
+        timeout_req = min(certfr.TIMEOUT_SEC, restant)
+        fiche: certfr.AvisCertFr | None = None
+        try:
+            fiche = certfr.recuperer_avis(ref, hote=hote, timeout_sec=timeout_req)
+        except Exception as exc:  # noqa: BLE001  (une fiche en echec ne bloque ni la veille ni les autres)
+            log.warning("Fiche CERT-FR %s non lue (%s)", ref, type(exc).__name__)
+
+        with Session(engine) as session:
+            avis = session.exec(
+                select(CertfrAvisPropose)
+                .where(CertfrAvisPropose.reference == ref)
+                .with_for_update()
+            ).first()
+            if avis is None or avis.statut != A_VALIDER or avis.fiche_lue_le is not None:
+                session.rollback()
+                continue
+            if fiche is not None:
+                tronquee = bool(
+                    (fiche.cves_total is not None and fiche.cves_total > len(fiche.cves))
+                    or (fiche.produits_total is not None and fiche.produits_total > len(fiche.produits))
+                )
+                avis.fiche_cves = json.dumps(list(fiche.cves), separators=(",", ":"))
+                avis.fiche_produits = json.dumps(list(fiche.produits), separators=(",", ":"))
+                avis.fiche_tronquee = tronquee
+                avis.fiche_lue_le = maintenant or utcnow()
+                session.add(avis)
+                session.commit()
+                lues += 1
+            else:
+                avis.fiche_essais = min(FICHES_MAX_ESSAIS, int(avis.fiche_essais or 0) + 1)
+                session.add(avis)
+                session.commit()
+    return lues
+
+
 def lire_si_due(maintenant: datetime | None = None) -> bool:
     """Lit les deux flux si la veille est active et la lecture due ; une seule instance a la fois. Aucune session ouverte
     pendant l'appel reseau, et rien n'est ecrit si la veille a ete desactivee, ou reactivee, entre-temps."""
@@ -196,6 +278,10 @@ def lire_si_due(maintenant: datetime | None = None) -> bool:
                 return False
             _enregistrer(session, lecture, maintenant)
             session.commit()
+        try:
+            _enrichir_fiches_edr(hote, maintenant=maintenant)
+        except Exception as exc:  # noqa: BLE001  (la veille reste enregistree)
+            journal_securise.erreur(log, "Echec d'enrichissement des fiches CERT-FR (%s)", type(exc).__name__, exc=exc)
         return True
 
 

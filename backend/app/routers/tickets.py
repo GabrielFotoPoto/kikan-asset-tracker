@@ -135,9 +135,11 @@ class TicketsParametresUpdate(BaseModel):
                                                             le=svc.VEILLE_CONSERVATION_MAX)
     correctif_veille_conservation_jours_actuelle: int | None = Field(default=None, ge=svc.VEILLE_CONSERVATION_MIN,
                                                                      le=svc.VEILLE_CONSERVATION_MAX)
+    correctif_veille_fiches_max: int | None = Field(default=None, ge=svc.VEILLE_FICHES_MAX_MIN,
+                                                    le=svc.VEILLE_FICHES_MAX_MAX)
 
     @field_validator("pj_max_par_ticket", "correctif_delai_court_jours", "correctif_delai_long_jours", "correctif_alerte_avant_jours",
-                     *svc.CLES_DUREES_VEILLE, "correctif_veille_conservation_jours_actuelle", mode="before")
+                     *svc.CLES_DUREES_VEILLE, "correctif_veille_conservation_jours_actuelle", svc.VEILLE_FICHES_MAX_KEY, mode="before")
     @classmethod
     def _refuser_booleen(cls, v):
         if isinstance(v, bool):
@@ -1216,4 +1218,5 @@ def put_tickets_parametres(
         correctif_veille_alerte_heures=data.correctif_veille_alerte_heures,
         correctif_veille_conservation_jours=data.correctif_veille_conservation_jours,
         correctif_veille_conservation_jours_actuelle=data.correctif_veille_conservation_jours_actuelle,
+        correctif_veille_fiches_max=data.correctif_veille_fiches_max,
     )
