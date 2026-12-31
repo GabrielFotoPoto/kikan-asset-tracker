@@ -41,10 +41,13 @@ from .accents import replier
 from .audit import audit_scelle
 from .csv_io import EncodageIllisible, decoder_csv, sans_protection
 from .models import (
+    Asset,
+    EdrDecision,
     EdrMachine,
     EdrMachineCve,
     EdrMachineLogiciel,
     EdrSource,
+    EdrSuivi,
     HorodatageUTC,
     utcnow,
 )
@@ -1020,6 +1023,85 @@ def _ecrire_filles_par_lots(session: Session, paires: list[tuple[int, MachineLue
         _inserer_lot(session, table_logiciels, lot_logiciels)
 
 
+def _synchroniser_suivis_par_serie(session: Session, source_id: int, maintenant: datetime) -> None:
+    """Ecrit ou met a jour edr_suivi au rattachement par serie unique sans modifier aucune fiche Asset (C4).
+
+    Un nom_reference deja enregistre n'est jamais ecrase, sinon 'Nom change' n'apparaitrait jamais.
+    Ne rattache rien en cas de doublon de serie (cote EDR ou cote fiches).
+    """
+    machines = list(
+        session.exec(
+            select(EdrMachine)
+            .where(EdrMachine.source_id == source_id, col(EdrMachine.disparue_le).is_(None))
+            .order_by(EdrMachine.id)
+        ).all()
+    )
+    if not machines:
+        return
+
+    suivis_par_cle: dict[str, EdrSuivi] = {
+        sv.id_edr.casefold(): sv
+        for sv in session.exec(select(EdrSuivi).where(EdrSuivi.source_id == source_id)).all()
+    }
+
+    edr_par_serie: dict[str, list[EdrMachine]] = {}
+    for m in machines:
+        sn = edr_moteur.normaliser_numero_serie(m.numero_serie)
+        if sn:
+            edr_par_serie.setdefault(sn, []).append(m)
+
+    assets_par_serie: dict[str, list[int]] = {}
+    for aid, sn_brut in session.exec(
+        select(Asset.id, Asset.numero_serie).where(col(Asset.numero_serie).is_not(None))
+    ).all():
+        if aid is None:
+            continue
+        sn = edr_moteur.normaliser_numero_serie(sn_brut)
+        if sn:
+            assets_par_serie.setdefault(sn, []).append(int(aid))
+
+    for m in machines:
+        cle = m.id_edr.casefold()
+        sv = suivis_par_cle.get(cle)
+        if sv is not None:
+            sv.derniere_vue_edr_le = m.derniere_vue_le
+            sv.maj_le = maintenant
+
+        sn = edr_moteur.normaliser_numero_serie(m.numero_serie)
+        if not sn:
+            continue
+        if len(edr_par_serie.get(sn, ())) != 1:
+            continue
+        cands = assets_par_serie.get(sn, ())
+        if len(cands) != 1:
+            continue
+        asset_id = cands[0]
+
+        if sv is None:
+            sv = EdrSuivi(
+                source_id=source_id,
+                id_edr=m.id_edr,
+                asset_id=asset_id,
+                nom_reference=m.nom_hote,
+                serie_reference=m.numero_serie,
+                rattache_le=maintenant,
+                derniere_vue_edr_le=m.derniere_vue_le,
+                cree_le=maintenant,
+                maj_le=maintenant,
+            )
+            session.add(sv)
+            suivis_par_cle[cle] = sv
+        else:
+            if sv.asset_id is None:
+                sv.asset_id = asset_id
+                sv.rattache_le = maintenant
+            if not sv.nom_reference:
+                sv.nom_reference = m.nom_hote
+            if not sv.serie_reference:
+                sv.serie_reference = m.numero_serie
+            session.add(sv)
+
+
 def importer(
     session: Session,
     raw: bytes,
@@ -1135,6 +1217,7 @@ def importer(
 
         paires_filles = [(m.id, lue) for m, lue in plan.mises_a_jour if m.id is not None] + nouvelles_ids
         _ecrire_filles_par_lots(session, paires_filles)
+        _synchroniser_suivis_par_serie(session, int(source.id), maintenant)
 
         reponse = _construire_reponse(lecture, plan, source, nom, empreinte, simulation=False)
         session.flush()
@@ -1253,24 +1336,53 @@ def purger_sources_non_lues(session: Session, maintenant: datetime) -> int:
     if coupure is not None and coupure >= limite:
         session.rollback()
         return 0
+    source_ids = list(session.exec(non_lues).all())
+    if not source_ids:
+        session.rollback()
+        return 0
     ids = verrouiller_edr_machines(
         session,
-        col(EdrMachine.source_id).in_(non_lues),
+        col(EdrMachine.source_id).in_(source_ids),
         limite=edr_socle.PURGE_LOT_MAX,
         sans_attente=True,
     )
-    if not ids:
+    effacees, cves, logiciels = (0, 0, 0)
+    if ids:
+        effacees, cves, logiciels = edr_socle.effacer_machines(session, ids)
+    suivi_ids = list(
+        session.exec(
+            select(EdrSuivi.id)
+            .where(col(EdrSuivi.source_id).in_(source_ids))
+            .order_by(EdrSuivi.id)
+            .limit(edr_socle.PURGE_LOT_MAX)
+            .with_for_update(skip_locked=True)
+        ).all()
+    )
+    suivis = int(session.exec(delete(EdrSuivi).where(col(EdrSuivi.id).in_(suivi_ids))).rowcount or 0) if suivi_ids else 0
+    dec_ids = list(
+        session.exec(
+            select(EdrDecision.id)
+            .where(col(EdrDecision.source_id).in_(source_ids))
+            .order_by(EdrDecision.id)
+            .limit(edr_socle.PURGE_LOT_MAX)
+            .with_for_update(skip_locked=True)
+        ).all()
+    )
+    decisions = int(session.exec(delete(EdrDecision).where(col(EdrDecision.id).in_(dec_ids))).rowcount or 0) if dec_ids else 0
+    if effacees == 0 and suivis == 0 and decisions == 0:
         session.rollback()
         return 0
-    effacees, cves, logiciels = edr_socle.effacer_machines(session, ids)
+    detail = f"source non lue ; machines supprimees : {effacees} ; cves : {cves} ; logiciels : {logiciels}"
+    if suivis or decisions:
+        detail += f" ; suivis : {suivis} ; decisions : {decisions}"
     audit_scelle(
         session,
         "systeme",
         "edr_purge",
-        detail=f"source non lue ; machines supprimees : {effacees} ; cves : {cves} ; logiciels : {logiciels}",
+        detail=detail,
     )
     session.commit()
-    return effacees
+    return effacees + suivis + decisions
 
 
 def _parties_vides_valides(valeur: object) -> Optional[set[str]]:
@@ -1488,6 +1600,7 @@ def enregistrer_cliche_api(
 
     paires_filles = [(m.id, lue) for m, lue in plan.mises_a_jour if m.id is not None] + nouvelles_ids
     _ecrire_filles_par_lots(session, paires_filles)
+    _synchroniser_suivis_par_serie(session, int(source.id), maintenant)
 
     session.flush()
     audit_scelle(

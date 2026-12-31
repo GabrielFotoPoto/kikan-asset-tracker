@@ -90,11 +90,11 @@ def test_montee_descente_remontee_et_minimisation_0062():
             assert cols_machines.isdisjoint(COLONNES_INTERDITES)
 
             cols_suivi = _colonnes(c, "edr_suivi")
-            assert cols_suivi == {col.name for col in EdrSuivi.__table__.columns}
+            assert cols_suivi == {col.name for col in EdrSuivi.__table__.columns} - {"derniere_vue_edr_le"}
             assert cols_suivi.isdisjoint(COLONNES_INTERDITES)
 
             cols_decisions = _colonnes(c, "edr_decisions")
-            assert cols_decisions == {col.name for col in EdrDecision.__table__.columns}
+            assert cols_decisions == {col.name for col in EdrDecision.__table__.columns} - {"derniere_vue_edr_le"}
             assert cols_decisions.isdisjoint(COLONNES_INTERDITES)
 
             # Retour arriere

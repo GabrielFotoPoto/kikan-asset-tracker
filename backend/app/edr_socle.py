@@ -25,12 +25,12 @@ import urllib.parse
 from typing import Optional
 
 from fastapi import HTTPException
-from sqlalchemy import and_, delete
+from sqlalchemy import and_, delete, func, update
 from sqlmodel import Session, col, select
 
 from . import appsettings, netguard
 from .audit import audit_scelle
-from .models import AssetType, EdrMachine, EdrMachineCve, EdrMachineLogiciel, utcnow
+from .models import AssetType, EdrDecision, EdrMachine, EdrMachineCve, EdrMachineLogiciel, EdrSuivi, utcnow
 from .ordre_verrous import verrouiller_edr_machines
 
 CLE_ACTIF = "edr_actif"
@@ -45,6 +45,8 @@ CLE_SEUIL_OBSOLESCENCE_JOURS = "edr_seuil_obsolescence_jours"
 CLE_SEUIL_ALERTE_HEURES = "edr_seuil_alerte_heures"
 CLE_CONSERVATION_JOURS = "edr_conservation_jours"
 CLE_CONSERVATION_SANS_LECTURE_JOURS = "edr_conservation_sans_lecture_jours"
+CLE_CONSERVATION_SUIVI_JOURS = "edr_conservation_suivi_jours"
+CLE_DELAI_PLUS_TARD_JOURS = "edr_delai_plus_tard_jours"
 CLE_MAX_CVES_PAR_MACHINE = "edr_max_cves_par_machine"
 CLE_MAX_LOGICIELS_PAR_MACHINE = "edr_max_logiciels_par_machine"
 CLE_TYPES_SUIVIS = "edr_types_materiel_suivis"
@@ -57,8 +59,12 @@ MODE_DEFAUT = "csv"
 CONSERVATION_DEFAUT = 30
 CONSERVATION_MIN = 7
 CONSERVATION_MAX = 365
+CONSERVATION_SUIVI_DEFAUT = 90
+DELAI_PLUS_TARD_DEFAUT = 7
+DELAI_PLUS_TARD_MIN = 1
+DELAI_PLUS_TARD_MAX = 90
 # Durees dont une baisse accelere un effacement definitif : confirmee a l'ecran, refusee par /v1.
-DUREES_CONSERVATION = ("conservation_jours", "conservation_sans_lecture_jours")
+DUREES_CONSERVATION = ("conservation_jours", "conservation_sans_lecture_jours", "conservation_suivi_jours")
 MAX_CVES_PAR_MACHINE_DEFAUT = 10_000
 MAX_CVES_PAR_MACHINE_MIN = 2_000
 MAX_CVES_PAR_MACHINE_MAX = 50_000
@@ -78,6 +84,20 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
     "seuil_alerte_heures": (CLE_SEUIL_ALERTE_HEURES, 48, 6, 168, 48),
     "conservation_jours": (CLE_CONSERVATION_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
     "conservation_sans_lecture_jours": (CLE_CONSERVATION_SANS_LECTURE_JOURS, CONSERVATION_DEFAUT, CONSERVATION_MIN, CONSERVATION_MAX, CONSERVATION_MAX),
+    "conservation_suivi_jours": (
+        CLE_CONSERVATION_SUIVI_JOURS,
+        CONSERVATION_SUIVI_DEFAUT,
+        CONSERVATION_MIN,
+        CONSERVATION_MAX,
+        CONSERVATION_MAX,
+    ),
+    "delai_plus_tard_jours": (
+        CLE_DELAI_PLUS_TARD_JOURS,
+        DELAI_PLUS_TARD_DEFAUT,
+        DELAI_PLUS_TARD_MIN,
+        DELAI_PLUS_TARD_MAX,
+        DELAI_PLUS_TARD_DEFAUT,
+    ),
     "max_cves_par_machine": (
         CLE_MAX_CVES_PAR_MACHINE,
         MAX_CVES_PAR_MACHINE_DEFAUT,
@@ -231,6 +251,16 @@ def conservation_sans_lecture_jours(session: Session) -> int:
     return _lire_entier_reglage(session, "conservation_sans_lecture_jours")
 
 
+def conservation_suivi_jours(session: Session) -> int:
+    """Conservation de edr_suivi et edr_decisions apres la derniere vue par l'EDR ; jamais moins que conservation_jours."""
+    return max(_lire_entier_reglage(session, "conservation_suivi_jours"), conservation_jours(session))
+
+
+def delai_plus_tard_jours(session: Session) -> int:
+    """Delai (en jours) de masquage d'une proposition mise en 'Plus tard' (7 jours par defaut)."""
+    return _lire_entier_reglage(session, "delai_plus_tard_jours")
+
+
 def coupure_le(session: Session) -> Optional[datetime]:
     """Date de la derniere coupure ; None si absente (coupure anterieure a la mise a jour) ou illisible."""
     try:
@@ -298,6 +328,10 @@ def lire_reglages(session: Session) -> dict:
     }
     for champ in REGLAGES_ENTIERS:
         resultat[champ] = _lire_entier_reglage(session, champ)
+    resultat["conservation_suivi_jours"] = max(
+        resultat["conservation_suivi_jours"],
+        resultat["conservation_jours"],
+    )
     return resultat
 
 
@@ -377,6 +411,13 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
             raise HTTPException(422, f"{champ} doit être un entier entre {minimum} et {maximum}")
         ecritures.append((cle, str(val)))
 
+    final_cons = valeurs.get("conservation_jours", conservation_jours(session))
+    if "conservation_suivi_jours" in valeurs and valeurs["conservation_suivi_jours"] < final_cons:
+        raise HTTPException(
+            422,
+            "La conservation du suivi et des décisions EDR ne peut pas être inférieure à la conservation des machines disparues.",
+        )
+
     if "types_materiel_suivis_ids" in valeurs:
         brut_ids = valeurs["types_materiel_suivis_ids"]
         if not isinstance(brut_ids, list) or len(brut_ids) > MAX_TYPES_SUIVIS:
@@ -433,7 +474,29 @@ def purger_disparues(session: Session, maintenant: datetime) -> int:
     if not ids:
         session.rollback()
         return 0
-    effacees, cves, logiciels = effacer_machines(session, ids)
+    cves = int(session.exec(delete(EdrMachineCve).where(col(EdrMachineCve.machine_id).in_(ids))).rowcount or 0)
+    logiciels = int(session.exec(delete(EdrMachineLogiciel).where(col(EdrMachineLogiciel.machine_id).in_(ids))).rowcount or 0)
+    vues = session.execute(
+        delete(EdrMachine)
+        .where(col(EdrMachine.id).in_(ids))
+        .returning(EdrMachine.source_id, EdrMachine.id_edr, EdrMachine.derniere_vue_le)
+    ).all()
+    effacees = len(vues)
+    # Reporter la derniere vue EDR sur edr_suivi et edr_decisions afin que leur conservation (90 j par defaut)
+    # parte bien de la derniere vue par l'EDR apres la purge d'edr_machines.
+    for src_id, id_edr, vue_le in vues:
+        if vue_le is None:
+            continue
+        session.execute(
+            update(EdrSuivi)
+            .where(EdrSuivi.source_id == src_id, func.lower(EdrSuivi.id_edr) == id_edr.casefold())
+            .values(derniere_vue_edr_le=vue_le)
+        )
+        session.execute(
+            update(EdrDecision)
+            .where(EdrDecision.source_id == src_id, func.lower(EdrDecision.id_edr) == id_edr.casefold())
+            .values(derniere_vue_edr_le=vue_le)
+        )
     audit_scelle(
         session,
         "systeme",
@@ -442,3 +505,82 @@ def purger_disparues(session: Session, maintenant: datetime) -> int:
     )
     session.commit()
     return effacees
+
+
+def purger_suivi_et_decisions(session: Session, maintenant: datetime) -> int:
+    """Efface les lignes edr_suivi et edr_decisions au-dela de conservation_suivi_jours apres la derniere vue EDR.
+
+    Tant qu'une ligne edr_machines existe pour (source_id, id_edr), sa colonne derniere_vue_le fait foi ;
+    une fois edr_machines purgee, derniere_vue_edr_le (repli maj_le / decide_le) fait foi.
+    Verrouille par identifiant croissant (FOR UPDATE SKIP LOCKED), lot borne a PURGE_LOT_MAX,
+    trace d'audit scellee avec des nombres uniquement. Ferme sa transaction meme a 0.
+    """
+    limite = maintenant - timedelta(days=conservation_suivi_jours(session))
+    machines_vues: dict[tuple[int, str], datetime] = {
+        (int(sid), id_edr.casefold()): vue_le
+        for sid, id_edr, vue_le in session.exec(
+            select(EdrMachine.source_id, EdrMachine.id_edr, EdrMachine.derniere_vue_le)
+        ).all()
+        if vue_le is not None
+    }
+
+    suivis_candidats = list(
+        session.exec(
+            select(EdrSuivi)
+            .order_by(EdrSuivi.id)
+            .with_for_update(skip_locked=True)
+        ).all()
+    )
+    suivi_ids_a_purger: list[int] = []
+    for sv in suivis_candidats:
+        if sv.id is None:
+            continue
+        ref = machines_vues.get((int(sv.source_id), sv.id_edr.casefold()))
+        if ref is None:
+            ref = sv.derniere_vue_edr_le or sv.maj_le or sv.cree_le
+        if ref is not None and ref < limite:
+            suivi_ids_a_purger.append(int(sv.id))
+            if len(suivi_ids_a_purger) >= PURGE_LOT_MAX:
+                break
+
+    decisions_candidates = list(
+        session.exec(
+            select(EdrDecision)
+            .order_by(EdrDecision.id)
+            .with_for_update(skip_locked=True)
+        ).all()
+    )
+    decision_ids_a_purger: list[int] = []
+    for dec in decisions_candidates:
+        if dec.id is None:
+            continue
+        ref = machines_vues.get((int(dec.source_id), dec.id_edr.casefold()))
+        if ref is None:
+            ref = dec.derniere_vue_edr_le or dec.decide_le
+        if ref is not None and ref < limite:
+            decision_ids_a_purger.append(int(dec.id))
+            if len(decision_ids_a_purger) >= PURGE_LOT_MAX:
+                break
+
+    if not suivi_ids_a_purger and not decision_ids_a_purger:
+        session.rollback()
+        return 0
+
+    suivis_sup = 0
+    decisions_sup = 0
+    if suivi_ids_a_purger:
+        suivis_sup = int(
+            session.exec(delete(EdrSuivi).where(col(EdrSuivi.id).in_(suivi_ids_a_purger))).rowcount or 0
+        )
+    if decision_ids_a_purger:
+        decisions_sup = int(
+            session.exec(delete(EdrDecision).where(col(EdrDecision.id).in_(decision_ids_a_purger))).rowcount or 0
+        )
+    audit_scelle(
+        session,
+        "systeme",
+        "edr_purge",
+        detail=f"suivis supprimes : {suivis_sup} ; decisions supprimees : {decisions_sup}",
+    )
+    session.commit()
+    return suivis_sup + decisions_sup
