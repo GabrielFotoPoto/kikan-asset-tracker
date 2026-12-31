@@ -46,7 +46,21 @@ VERROU_VEILLE = 4_100_861
 INTERVALLE_APRES_ECHEC = timedelta(hours=1)   # fixe : protege le serveur du CERT-FR
 REFERENCES_PAR_APPEL_MAX = 100
 FICHES_MAX_ESSAIS = 3
+FICHES_MAX_ERREURS_RESEAU_SUITE = 2
 FICHES_DUREE_MAX_SEC = 60.0
+
+_CODES_ERREUR_RESEAU_TRANSITOIRE = frozenset({
+    certfr.CODE_DELAI_DEPASSE,
+    certfr.CODE_INJOIGNABLE,
+    certfr.CODE_ERREUR_HTTP,
+})
+
+
+def _est_erreur_reseau_transitoire(exc: Exception) -> bool:
+    return isinstance(
+        exc,
+        (certfr.DelaiCertFrError, certfr.CertFrInjoignableError, certfr.ErreurHttpCertFrError),
+    ) or (isinstance(exc, certfr.ErreurCertFr) and exc.code in _CODES_ERREUR_RESEAU_TRANSITOIRE)
 
 AVIS_INTROUVABLE = "Avis introuvable"
 AVIS_DEJA_TRAITE = "Cet avis a déjà été traité"
@@ -196,7 +210,7 @@ def _enrichir_fiches_edr(
     l'avis est encore a_valider.
     """
     with Session(engine) as session:
-        if not edr_socle.source_active(session):
+        if not veille_active(session) or not edr_socle.source_active(session):
             return 0
         plafond = svc.veille_fiches_max(session)
         if plafond <= 0:
@@ -223,17 +237,30 @@ def _enrichir_fiches_edr(
 
     echeance = time.monotonic() + max(0.0, float(limite_duree_sec))
     lues = 0
+    erreurs_reseau_suite = 0
     for ref in references:
         restant = echeance - time.monotonic()
         if restant <= 0:
             break
+        with Session(engine) as session:
+            if not veille_active(session) or not edr_socle.source_active(session) or svc.veille_fiches_max(session) <= 0:
+                break
         timeout_req = min(certfr.TIMEOUT_SEC, restant)
         fiche: certfr.AvisCertFr | None = None
+        erreur_reseau = False
         try:
             fiche = certfr.recuperer_avis(ref, hote=hote, timeout_sec=timeout_req)
         except Exception as exc:  # noqa: BLE001  (une fiche en echec ne bloque ni la veille ni les autres)
+            erreur_reseau = _est_erreur_reseau_transitoire(exc)
             log.warning("Fiche CERT-FR %s non lue (%s)", ref, type(exc).__name__)
 
+        if erreur_reseau:
+            erreurs_reseau_suite += 1
+            if erreurs_reseau_suite >= FICHES_MAX_ERREURS_RESEAU_SUITE:
+                break
+            continue
+
+        erreurs_reseau_suite = 0
         with Session(engine) as session:
             avis = session.exec(
                 select(CertfrAvisPropose)

@@ -708,6 +708,7 @@ export default {
   "tickets.avis.edr_aucune_correspondance": "No match (EDR)",
   "tickets.avis.edr_fiche_en_attente": "Advisory sheet not yet read (EDR)",
   "tickets.avis.edr_fiche_echec": "Advisory sheet unreadable (EDR)",
+  "tickets.avis.edr_fiche_vide": "Advisory sheet without CVE or product (EDR)",
   "tickets.avis.edr_calcul_partiel": "Partial calculation (EDR)",
   "tickets.avis.edr_dont_hors_inventaire.one": "Including {n} outside Kikan inventory",
   "tickets.avis.edr_dont_hors_inventaire.other": "Including {n} outside Kikan inventory",

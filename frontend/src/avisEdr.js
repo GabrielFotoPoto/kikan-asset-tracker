@@ -28,6 +28,9 @@ export function badgesCompteurAvisEdr(compteur, metaEdr = null) {
   if (compteur.etat_fiche === "echec") {
     return [{ ton: "attention", texte: t("tickets.avis.edr_fiche_echec") }];
   }
+  if (compteur.etat_fiche === "vide") {
+    return [{ ton: "neutre", texte: t("tickets.avis.edr_fiche_vide") }];
+  }
   const badges = [];
   const nbCve = Number(compteur.nb_concerne_cve || 0);
   const nbProd = Number(compteur.nb_a_verifier_produit || 0);
@@ -44,19 +47,15 @@ export function badgesCompteurAvisEdr(compteur, metaEdr = null) {
         : tn("tickets.avis.edr_a_verifier_produit", nbProd),
     });
   }
-  if (badges.length > 0) {
-    if (tronque && nbProd === 0) {
-      badges.push({ ton: "attention", texte: t("tickets.avis.edr_calcul_partiel") });
-    }
-    return badges;
-  }
 
   // "Aucune correspondance (EDR)" uniquement si fiche lue, CVE et logiciels lus, et calcul complet.
   if (
-    compteur.aucune_correspondance_fiable
+    nbCve === 0
+    && nbProd === 0
+    && compteur.aucune_correspondance_fiable
     && !tronque
-    && metaEdr?.etat_cves !== "non_lue"
-    && metaEdr?.etat_logiciels !== "non_lue"
+    && metaEdr?.etat_cves === "lue"
+    && metaEdr?.etat_logiciels === "lue"
   ) {
     return [{ ton: "neutre", texte: t("tickets.avis.edr_aucune_correspondance") }];
   }
@@ -84,11 +83,20 @@ export function detailsCompteurAvisEdr(compteur, metaEdr = null) {
     morceaux.push(tn("tickets.avis.edr_dont_hors_inventaire", horsInv));
   }
   const sans = Number(compteur.nb_sans_correspondance || 0);
-  if (sans > 0) {
+  const calculComplet = !compteur.tronque && metaEdr?.etat_cves === "lue" && metaEdr?.etat_logiciels === "lue";
+  if (sans > 0 && calculComplet) {
     morceaux.push(tn("tickets.avis.edr_sans_correspondance", sans));
   }
   if (metaEdr?.couverture_configuree && Number(metaEdr.nb_hors_couverture || 0) > 0) {
     morceaux.push(tn("tickets.avis.edr_hors_couverture", Number(metaEdr.nb_hors_couverture)));
   }
   return morceaux.join(" - ");
+}
+
+export function doitChargerCompteursAvisEdr(refs, edrEtat, cacheRefs) {
+  if (!Array.isArray(refs) || refs.length === 0) return false;
+  if (!edrEtat) return true;
+  if (edrEtat.source_active === false) return false;
+  if (!(cacheRefs instanceof Map)) return true;
+  return refs.some((ref) => !cacheRefs.has(ref));
 }

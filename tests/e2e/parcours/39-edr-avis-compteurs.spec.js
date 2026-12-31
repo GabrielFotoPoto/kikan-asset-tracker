@@ -86,14 +86,16 @@ const AVIS_ECARTES = [
   },
 ];
 
-test("E5 : cas normal (E5-01/E5-02 + axe clair/sombre), fiche non lue, source desactivee, erreur 503 non bloquante", async ({ page }) => {
+test("E5 : cas normal (E5-01/E5-02 + axe clair/sombre), CVE non lue + produit, fiche non lue, cache apres ecarter, source desactivee, erreur 503 non bloquante", async ({ page }) => {
   let modeEdr = "normal";
   let appelsEcarter = 0;
+  let appelsCompteurs = 0;
+  let avisCourants = [...AVIS_A_VALIDER];
 
   await page.route("**/api/correctifs/avis?*", (route) => {
     const url = new URL(route.request().url());
     const statut = url.searchParams.get("statut");
-    const lignes = statut === "ecarte" ? AVIS_ECARTES : AVIS_A_VALIDER;
+    const lignes = statut === "ecarte" ? AVIS_ECARTES : avisCourants;
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -103,16 +105,65 @@ test("E5 : cas normal (E5-01/E5-02 + axe clair/sombre), fiche non lue, source de
 
   await page.route("**/api/correctifs/avis/ecarter", (route) => {
     appelsEcarter += 1;
+    const corps = route.request().postDataJSON();
+    const aRetirer = new Set(corps?.references || []);
+    avisCourants = avisCourants.filter((a) => !aRetirer.has(a.reference));
     return route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ ecartes: 1 }),
+      body: JSON.stringify({ ecartes: aRetirer.size }),
     });
   });
 
   await page.route("**/api/correctifs/avis/compteurs-edr", (route) => {
+    appelsCompteurs += 1;
     if (modeEdr === "erreur") {
       return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ detail: "indisponible" }) });
+    }
+    if (modeEdr === "cve_non_lue_produit") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          source_active: true,
+          couverture_configuree: true,
+          derniere_lecture_le: "2026-12-30T06:15:00Z",
+          donnees_anciennes: false,
+          sources_anciennes: [],
+          seuil_alerte_heures: 48,
+          seuil_obsolescence_jours: 7,
+          etat_cves: "non_lue",
+          etat_logiciels: "lue",
+          machines_kikan_total: 48,
+          machines_kikan_couvertes: 42,
+          nb_hors_couverture: 6,
+          nb_hors_inventaire: 1,
+          compteurs: [
+            {
+              reference: "CERTFR-2026-ALE-901",
+              etat_fiche: "lue",
+              nb_concerne_cve: 0,
+              nb_a_verifier_produit: 2,
+              nb_hors_inventaire: 0,
+              nb_sans_correspondance: 40,
+              tronque: false,
+              motifs_troncature: [],
+              aucune_correspondance_fiable: false,
+            },
+            {
+              reference: "CERTFR-2026-AVI-9015",
+              etat_fiche: "vide",
+              nb_concerne_cve: 0,
+              nb_a_verifier_produit: 0,
+              nb_hors_inventaire: 0,
+              nb_sans_correspondance: 0,
+              tronque: false,
+              motifs_troncature: [],
+              aucune_correspondance_fiable: false,
+            },
+          ],
+        }),
+      });
     }
     if (modeEdr === "desactivee") {
       return route.fulfill({
@@ -252,6 +303,23 @@ test("E5 : cas normal (E5-01/E5-02 + axe clair/sombre), fiche non lue, source de
     }
     await page.emulateMedia({ colorScheme: "light" });
 
+    // 1b. Lot B : CVE non lue a cote d'un resultat produit + fiche vide + pas de recalcul apres ecarter
+    modeEdr = "cve_non_lue_produit";
+    avisCourants = [...AVIS_A_VALIDER];
+    await page.reload();
+    await expect(page.getByText("2 à vérifier (produit présent)")).toBeVisible();
+    await expect(page.getByText("CVE : Non lue")).toBeVisible();
+    await expect(page.getByText("Fiche sans CVE ni produit (EDR)")).toBeVisible();
+    await expect(page.getByText(/machines lues sans correspondance/)).toHaveCount(0);
+    await capturer(page, "edr-avis-cve-non-lue-produit");
+
+    const appelsAvantEcarter = appelsCompteurs;
+    await page.getByRole("button", { name: /Écarter : CERTFR-2026-ALE-901/i }).click();
+    await expect.poll(() => appelsEcarter).toBe(1);
+    await expect(page.getByText("Fiche sans CVE ni produit (EDR)")).toBeVisible();
+    expect(appelsCompteurs, "ecarter un avis ne doit pas relancer /compteurs-edr").toBe(appelsAvantEcarter);
+    avisCourants = [...AVIS_A_VALIDER];
+
     // 2. Cas fiche non lue / illisible : jamais "Aucune correspondance (EDR)"
     modeEdr = "fiche_non_lue";
     await page.reload();
@@ -272,8 +340,9 @@ test("E5 : cas normal (E5-01/E5-02 + axe clair/sombre), fiche non lue, source de
     await page.reload();
     await expect(page.getByText(/Compteurs EDR indisponibles/i)).toBeVisible();
     await expect(page.getByText("ZZ-TEST Vulnerabilite critique Navigateur Demo")).toBeVisible();
+    const ecarterAvant503 = appelsEcarter;
     await page.getByRole("button", { name: /Écarter : CERTFR-2026-ALE-901/i }).click();
-    await expect.poll(() => appelsEcarter).toBe(1);
+    await expect.poll(() => appelsEcarter).toBe(ecarterAvant503 + 1);
   } finally {
     await page.unroute("**/api/correctifs/avis?*");
     await page.unroute("**/api/correctifs/avis/ecarter");

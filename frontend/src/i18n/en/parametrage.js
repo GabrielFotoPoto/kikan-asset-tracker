@@ -656,7 +656,7 @@ export default {
   "parametrage.tickets.veille_alerte_aide": "24 to 168 hours, more than the interval; 48 by default.",
   "parametrage.tickets.veille_conservation": "Retention of handled advisories (days)",
   "parametrage.tickets.veille_conservation_aide": "30 to 365 days after the decision; 90 by default.",
-  "parametrage.tickets.veille_fiches_max": "JSON sheets read per cycle (EDR)",
+  "parametrage.tickets.veille_fiches_max": "CERT-FR sheets read on each fetch (EDR)",
   "parametrage.tickets.veille_fiches_max_aide": "0 (disabled) to 50 sheets per cycle when the EDR source is enabled; 20 by default.",
   "parametrage.tickets.veille_conservation_confirmer_titre": "Shorten the retention of handled advisories?",
   "parametrage.tickets.veille_conservation_confirmer.one": "Advisories handled more than {n} day ago will be erased at the next purge. This cannot be undone.",

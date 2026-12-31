@@ -241,10 +241,18 @@ def test_reglage_veille_fiches_max_defaut_et_bornes(env_e5):
     assert exc_trop.value.status_code == 422
 
 
+def _activer_veille(session: Session, active: bool = True) -> None:
+    from app import appsettings
+
+    appsettings.put(session, svc_tickets.CORRECTIF_IMPORT_KEY, "1")
+    appsettings.put(session, veille_svc.CLE_VEILLE, "1" if active else "0")
+
+
 def test_veille_plafond_20_puis_5_et_desactive(env_e5, monkeypatch):
     session = env_e5["session"]
     engine = env_e5["engine"]
     monkeypatch.setattr(veille_svc, "engine", engine)
+    _activer_veille(session, True)
     edr_socle.enregistrer_reglages(session, {"actif": True, "mode": "csv"})
     base_date = date(2026, 12, 1)
     for i in range(1, 26):
@@ -282,6 +290,7 @@ def test_veille_serveur_lent_rend_la_main_et_echec_3_essais(env_e5, monkeypatch)
     session = env_e5["session"]
     engine = env_e5["engine"]
     monkeypatch.setattr(veille_svc, "engine", engine)
+    _activer_veille(session, True)
     edr_socle.enregistrer_reglages(session, {"actif": True, "mode": "csv"})
     _ajouter_avis(session, "CERTFR-2026-AVI-9101", publie_le=date(2026, 12, 26))
     _ajouter_avis(session, "CERTFR-2026-AVI-9102", publie_le=date(2026, 12, 25))
@@ -299,14 +308,14 @@ def test_veille_serveur_lent_rend_la_main_et_echec_3_essais(env_e5, monkeypatch)
     assert lus == 1
     assert duree < 0.5
 
-    # Echec 3 fois sur 9102 -> ne la redemande plus au 4e cycle, tandis que 9103 reussit
+    # Echec 3 fois (404) sur 9102 -> ne la redemande plus au 4e cycle, tandis que 9103 reussit
     appels_9102 = 0
 
     def mixte(ref, *, hote="www.cert.ssi.gouv.fr", timeout_sec=10.0, max_octets=512 * 1024):
         nonlocal appels_9102
         if ref == "CERTFR-2026-AVI-9102":
             appels_9102 += 1
-            raise certfr.ErreurCertFr("injoignable", "timeout")
+            raise certfr.AvisIntrouvableCertFrError()
         return _faux_avis(ref)
 
     monkeypatch.setattr(certfr, "recuperer_avis", mixte)
@@ -325,6 +334,7 @@ def test_veille_avis_ecarte_pendant_lecture_ne_rien_ecrire(env_e5, monkeypatch):
     session = env_e5["session"]
     engine = env_e5["engine"]
     monkeypatch.setattr(veille_svc, "engine", engine)
+    _activer_veille(session, True)
     edr_socle.enregistrer_reglages(session, {"actif": True, "mode": "csv"})
     _ajouter_avis(session, "CERTFR-2026-AVI-9201", publie_le=date(2026, 12, 26))
     session.commit()
@@ -489,3 +499,203 @@ def test_route_compteurs_edr_roles_non_informatique_404_neutre(env_e5, cle_compt
         _post_asgi(test_app, "/correctifs/avis/compteurs-edr", {"references": ["CERTFR-2026-AVI-9999"]})
     )
     assert status == 404
+
+
+def test_lot_b_p1_csv_sans_donnees_et_zero_machine_visible_jamais_fiable(env_e5):
+    session = env_e5["session"]
+    edr_socle.enregistrer_reglages(session, {"actif": True, "mode": "csv"})
+    _ajouter_avis(
+        session,
+        "CERTFR-2026-AVI-9301",
+        publie_le=date(2026, 12, 25),
+        cves=["CVE-2026-99001"],
+        produits=["Produit Inconnu 1"],
+        lue=True,
+    )
+    session.commit()
+
+    # 1. Mode CSV sans aucun import : etat_cves=non_lue, etat_logiciels=non_lue, jamais fiable
+    res_vide = edr_propositions.compter_avis_edr(
+        session, env_e5["admin"], ["CERTFR-2026-AVI-9301"], scope=Scope(globale=True)
+    )
+    assert res_vide.etat_cves == "non_lue"
+    assert res_vide.etat_logiciels == "non_lue"
+    assert res_vide.compteurs[0].aucune_correspondance_fiable is False
+
+    # 2. Mode CSV avec machine et CVE mais aucun logiciel -> etat_cves=lue, etat_logiciels=non_lue, pas fiable
+    src = EdrSource(nom="ZZ-TEST-CSV-SANS-LOG", mode="csv", derniere_lecture_le=utcnow())
+    session.add(src)
+    session.flush()
+    mach = EdrMachine(source_id=src.id, id_edr="ZZ-TEST-CSV-M1", nom_hote="ZZ-TEST-CSV-PC1", derniere_vue_le=utcnow())
+    session.add(mach)
+    session.flush()
+    session.add(EdrMachineCve(machine_id=mach.id, cve_id="CVE-2026-90099"))
+    session.commit()
+
+    res_partiel = edr_propositions.compter_avis_edr(
+        session, env_e5["admin"], ["CERTFR-2026-AVI-9301"], scope=Scope(globale=True)
+    )
+    assert res_partiel.etat_cves == "lue"
+    assert res_partiel.etat_logiciels == "non_lue"
+    assert res_partiel.compteurs[0].aucune_correspondance_fiable is False
+
+    # 3. Ajout d'un logiciel -> etat_cves=lue, etat_logiciels=lue ; mais sur une portee sans machine visible -> jamais fiable
+    session.add(EdrMachineLogiciel(machine_id=mach.id, produit="Autre App", version="1.0"))
+    session.commit()
+
+    res_global = edr_propositions.compter_avis_edr(
+        session, env_e5["admin"], ["CERTFR-2026-AVI-9301"], scope=Scope(globale=True)
+    )
+    assert res_global.etat_cves == "lue"
+    assert res_global.etat_logiciels == "lue"
+    assert res_global.compteurs[0].aucune_correspondance_fiable is True
+
+    res_portee_vide = edr_propositions.compter_avis_edr(
+        session,
+        env_e5["admin"],
+        ["CERTFR-2026-AVI-9301"],
+        scope=Scope(globale=False, ids=frozenset({env_e5["ent_b"].id})),
+    )
+    assert res_portee_vide.compteurs[0].aucune_correspondance_fiable is False
+
+
+def test_lot_b_p2_fiche_vide_et_json_illisible(env_e5):
+    session = env_e5["session"]
+    _creer_cliche_edr(session, env_e5, actif=True)
+    _ajouter_avis(session, "CERTFR-2026-AVI-9311", publie_le=date(2026, 12, 25), cves=[], produits=[], lue=True)
+    avis_corrompu = CertfrAvisPropose(
+        reference="CERTFR-2026-AVI-9312",
+        type="avis",
+        titre="ZZ-TEST JSON casse",
+        resume="Resume fictif",
+        publie_le=date(2026, 12, 25),
+        lu_le=utcnow(),
+        statut=certfr_veille.A_VALIDER,
+        fiche_lue_le=utcnow(),
+        fiche_cves="{json-invalide",
+        fiche_produits="[]",
+        fiche_tronquee=False,
+        fiche_essais=0,
+    )
+    session.add(avis_corrompu)
+    session.commit()
+
+    res = edr_propositions.compter_avis_edr(
+        session,
+        env_e5["admin"],
+        ["CERTFR-2026-AVI-9311", "CERTFR-2026-AVI-9312"],
+        scope=Scope(globale=True),
+    )
+    par_ref = {c.reference: c for c in res.compteurs}
+    assert par_ref["CERTFR-2026-AVI-9311"].etat_fiche == "vide"
+    assert par_ref["CERTFR-2026-AVI-9311"].aucune_correspondance_fiable is False
+    assert par_ref["CERTFR-2026-AVI-9312"].etat_fiche == "echec"
+    assert par_ref["CERTFR-2026-AVI-9312"].aucune_correspondance_fiable is False
+
+
+def test_lot_b_p5_panne_reseau_ne_compte_pas_et_arrete_apres_2_de_suite(env_e5, monkeypatch):
+    session = env_e5["session"]
+    engine = env_e5["engine"]
+    monkeypatch.setattr(veille_svc, "engine", engine)
+    _activer_veille(session, True)
+    edr_socle.enregistrer_reglages(session, {"actif": True, "mode": "csv"})
+    for i in range(1, 5):
+        _ajouter_avis(session, f"CERTFR-2026-AVI-940{i}", publie_le=date(2026, 12, 20 + i))
+    session.commit()
+
+    appels: list[str] = []
+
+    def panne(ref, *, hote="www.cert.ssi.gouv.fr", timeout_sec=10.0, max_octets=512 * 1024):
+        appels.append(ref)
+        if len(appels) == 1:
+            raise certfr.DelaiCertFrError()
+        raise certfr.ErreurHttpCertFrError()
+
+    monkeypatch.setattr(certfr, "recuperer_avis", panne)
+    lus = veille_svc._enrichir_fiches_edr("www.cert.ssi.gouv.fr", maintenant=utcnow())
+    assert lus == 0
+    assert len(appels) == 2
+
+    session.expire_all()
+    for i in range(1, 5):
+        a = session.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == f"CERTFR-2026-AVI-940{i}")).one()
+        assert a.fiche_essais == 0
+        assert a.fiche_lue_le is None
+
+
+def test_lot_b_p7_desactivation_pendant_cycle_et_lire_si_due_tolerant(env_e5, monkeypatch):
+    from contextlib import contextmanager
+
+    session = env_e5["session"]
+    engine = env_e5["engine"]
+    monkeypatch.setattr(veille_svc, "engine", engine)
+    _activer_veille(session, True)
+    edr_socle.enregistrer_reglages(session, {"actif": True, "mode": "csv"})
+    _ajouter_avis(session, "CERTFR-2026-AVI-9501", publie_le=date(2026, 12, 26))
+    _ajouter_avis(session, "CERTFR-2026-AVI-9502", publie_le=date(2026, 12, 25))
+    session.commit()
+
+    appels: list[str] = []
+
+    def coupe_edr_apres_premiere(ref, *, hote="www.cert.ssi.gouv.fr", timeout_sec=10.0, max_octets=512 * 1024):
+        appels.append(ref)
+        with Session(engine) as s2:
+            edr_socle.enregistrer_reglages(s2, {"actif": False})
+            s2.commit()
+        return _faux_avis(ref)
+
+    monkeypatch.setattr(certfr, "recuperer_avis", coupe_edr_apres_premiere)
+    lus = veille_svc._enrichir_fiches_edr("www.cert.ssi.gouv.fr", maintenant=utcnow())
+    assert lus == 1
+    assert appels == ["CERTFR-2026-AVI-9501"]
+
+    # Reactiver EDR et couper la veille apres 1 fiche (avec 2 avis sans fiche)
+    _ajouter_avis(session, "CERTFR-2026-AVI-9503", publie_le=date(2026, 12, 24))
+    edr_socle.enregistrer_reglages(session, {"actif": True})
+    session.commit()
+    appels.clear()
+
+    def coupe_veille_apres_premiere(ref, *, hote="www.cert.ssi.gouv.fr", timeout_sec=10.0, max_octets=512 * 1024):
+        appels.append(ref)
+        with Session(engine) as s2:
+            _activer_veille(s2, False)
+            s2.commit()
+        return _faux_avis(ref)
+
+    monkeypatch.setattr(certfr, "recuperer_avis", coupe_veille_apres_premiere)
+    lus2 = veille_svc._enrichir_fiches_edr("www.cert.ssi.gouv.fr", maintenant=utcnow())
+    assert lus2 == 1
+    assert appels == ["CERTFR-2026-AVI-9502"]
+
+    # Passage par lire_si_due : une erreur dans _enrichir_fiches_edr laisse les avis enregistres
+    _activer_veille(session, True)
+    veille_svc._ecrire_etat(session, {"activee_le": "2026-12-01T00:00:00Z"})
+    session.commit()
+
+    @contextmanager
+    def faux_verrou(_cle):
+        yield True
+
+    entree = certfr_veille.EntreeFluxCertFr(
+        reference="CERTFR-2026-AVI-9599",
+        type_doc="avis",
+        annee=2026,
+        numero=9599,
+        titre="ZZ-TEST Avis conserve malgre panne fiches",
+        resume="Resume fictif",
+        publie_le=date(2026, 12, 29),
+        url_source="https://www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-9599/",
+    )
+    lecture = certfr_veille.ResultatLectureFlux(
+        avis=certfr_veille.ResultatFluxCertFr(type_doc="avis", entrees=(entree,)),
+        alertes=certfr_veille.ResultatFluxCertFr(type_doc="alerte", entrees=()),
+    )
+    monkeypatch.setattr(veille_svc, "verrou_unique", faux_verrou)
+    monkeypatch.setattr(certfr_veille, "lire_deux_flux", lambda hote: lecture)
+    monkeypatch.setattr(veille_svc, "_enrichir_fiches_edr", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("panne fiches")))
+
+    assert veille_svc.lire_si_due(utcnow()) is True
+    session.expire_all()
+    conserve = session.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == "CERTFR-2026-AVI-9599")).first()
+    assert conserve is not None
+    assert conserve.statut == certfr_veille.A_VALIDER

@@ -21,7 +21,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
-import { badgesCompteurAvisEdr, detailsCompteurAvisEdr } from "../avisEdr.js";
+import { badgesCompteurAvisEdr, detailsCompteurAvisEdr, doitChargerCompteursAvisEdr } from "../avisEdr.js";
 import { alerteLecture, enteteLecture, messageTicket, rangApresRetrait, texteNonLus } from "../avisVeille.js";
 import Feuille from "../components/charte/Feuille.jsx";
 import ImportAvisCertFr from "../components/ImportAvisCertFr.jsx";
@@ -64,6 +64,8 @@ export default function TicketsAvis() {
   const focus = useRef(null);
   const demande = useRef(0);
   const demandeEdr = useRef(0);
+  const edrEtatRef = useRef(null);
+  const edrCacheRef = useRef(new Map());
 
   const charger = useCallback(async () => {
     const numero = ++demande.current;
@@ -99,20 +101,36 @@ export default function TicketsAvis() {
   const refsAValiderCle = (donnees?.aValider?.lignes || []).map((a) => a.reference).join(",");
   useEffect(() => {
     const refs = refsAValiderCle ? refsAValiderCle.split(",") : [];
-    const numero = ++demandeEdr.current;
     if (refs.length === 0) {
+      demandeEdr.current += 1;
+      edrEtatRef.current = null;
+      edrCacheRef.current.clear();
       setEdrEtat(null);
       setEdrErr(false);
       return;
     }
+    if (!doitChargerCompteursAvisEdr(refs, edrEtatRef.current, edrCacheRef.current)) {
+      return;
+    }
+    const numero = ++demandeEdr.current;
     setEdrErr(false);
     api.post("/correctifs/avis/compteurs-edr", { references: refs })
       .then((res) => {
         if (numero !== demandeEdr.current) return;
+        if (res?.source_active === false) {
+          edrCacheRef.current.clear();
+        } else {
+          for (const c of (res?.compteurs || [])) {
+            edrCacheRef.current.set(c.reference, c);
+          }
+        }
+        edrEtatRef.current = res;
         setEdrEtat(res);
       })
       .catch(() => {
         if (numero !== demandeEdr.current) return;
+        edrEtatRef.current = null;
+        edrCacheRef.current.clear();
         setEdrEtat(null);
         setEdrErr(true);
       });
@@ -198,10 +216,9 @@ export default function TicketsAvis() {
   const nonLus = texteNonLus(veille.non_lus);
   const listeOfficielle = lienHttps(veille.non_lus.url_liste);
   const tousChoisis = aValider.lignes.length > 0 && choisis.size === aValider.lignes.length;
-  const compteursEdrParRef = new Map((edrEtat?.compteurs || []).map((c) => [c.reference, c]));
 
   const ligne = (avis, ecarte) => {
-    const compteurEdr = !ecarte && edrEtat?.source_active ? compteursEdrParRef.get(avis.reference) : null;
+    const compteurEdr = !ecarte && edrEtat?.source_active ? edrCacheRef.current.get(avis.reference) : null;
     const badgesEdr = compteurEdr ? badgesCompteurAvisEdr(compteurEdr, edrEtat) : [];
     const detailsEdr = compteurEdr ? detailsCompteurAvisEdr(compteurEdr, edrEtat) : "";
     return (

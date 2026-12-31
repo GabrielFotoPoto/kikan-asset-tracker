@@ -708,6 +708,7 @@ export default {
   "tickets.avis.edr_aucune_correspondance": "Aucune correspondance (EDR)",
   "tickets.avis.edr_fiche_en_attente": "Fiche pas encore lue (EDR)",
   "tickets.avis.edr_fiche_echec": "Fiche illisible (EDR)",
+  "tickets.avis.edr_fiche_vide": "Fiche sans CVE ni produit (EDR)",
   "tickets.avis.edr_calcul_partiel": "Calcul partiel (EDR)",
   "tickets.avis.edr_dont_hors_inventaire.one": "Dont {n} hors inventaire Kikan",
   "tickets.avis.edr_dont_hors_inventaire.other": "Dont {n} hors inventaire Kikan",

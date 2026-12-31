@@ -132,7 +132,7 @@ class AjoutPropositionsEdrOut(BaseModel):
 
 class CompteurAvisEdrOut(BaseModel):
     reference: str
-    etat_fiche: Literal["lue", "en_attente", "echec"]
+    etat_fiche: Literal["lue", "en_attente", "echec", "vide"]
     nb_concerne_cve: int
     nb_a_verifier_produit: int
     nb_hors_inventaire: int
@@ -749,14 +749,40 @@ def lister_propositions(
     )
 
 
-def _decoder_liste_json(brut: str | None) -> tuple[str, ...]:
-    if not brut:
+def _decoder_liste_json(brut: str | None) -> tuple[str, ...] | None:
+    if brut is None:
         return ()
+    if not brut:
+        return None
     try:
         obj = json.loads(brut)
     except (TypeError, ValueError):
-        return ()
-    return tuple(str(x) for x in obj) if isinstance(obj, list) else ()
+        return None
+    return tuple(str(x) for x in obj) if isinstance(obj, list) else None
+
+
+def _etats_parties_csv(session: Session) -> tuple[Literal["lue", "non_lue"], Literal["lue", "non_lue"]]:
+    a_cves = (
+        session.exec(
+            select(EdrMachineCve.id)
+            .join(EdrMachine, EdrMachineCve.machine_id == EdrMachine.id)
+            .join(EdrSource, EdrMachine.source_id == EdrSource.id)
+            .where(EdrSource.mode == "csv")
+            .limit(1)
+        ).first()
+        is not None
+    )
+    a_logiciels = (
+        session.exec(
+            select(EdrMachineLogiciel.id)
+            .join(EdrMachine, EdrMachineLogiciel.machine_id == EdrMachine.id)
+            .join(EdrSource, EdrMachine.source_id == EdrSource.id)
+            .where(EdrSource.mode == "csv")
+            .limit(1)
+        ).first()
+        is not None
+    )
+    return ("lue" if a_cves else "non_lue"), ("lue" if a_logiciels else "non_lue")
 
 
 def compter_avis_edr(
@@ -816,8 +842,14 @@ def compter_avis_edr(
     )
     avis_par_ref = {a.reference: a for a in avis_lignes}
 
+    etat_cves, etat_logiciels = (
+        _etats_parties_csv(session) if ctx.mode_actif == "csv" else (ctx.etat_cves, ctx.etat_logiciels)
+    )
+
     # Preparation des avis ayant une fiche lue + union des CVE de la page (1 seule passe SQL)
     prepares: dict[str, edr_moteur.AvisPrepare] = {}
+    fiches_echec: set[str] = set()
+    fiches_vides: set[str] = set()
     toutes_cves: set[str] = set()
     besoin_logiciels = False
     for ref in refs_uniques:
@@ -826,7 +858,13 @@ def compter_avis_edr(
             continue
         cves_brut = _decoder_liste_json(avis_db.fiche_cves)
         prods_brut = _decoder_liste_json(avis_db.fiche_produits)
+        if cves_brut is None or prods_brut is None:
+            fiches_echec.add(ref)
+            continue
         prep = edr_moteur.preparer_avis(cves_brut, prods_brut, avis_tronque=bool(avis_db.fiche_tronquee))
+        if not prep.cves and not prep.produits:
+            fiches_vides.add(ref)
+            continue
         prepares[ref] = prep
         toutes_cves.update(prep.cves)
         if prep.produits:
@@ -834,12 +872,12 @@ def compter_avis_edr(
 
     cves_par_machine = (
         _charger_cves_correspondantes_sql(session, frozenset(toutes_cves), ctx.ids_visibles)
-        if (toutes_cves and ctx.ids_visibles and ctx.etat_cves != "non_lue")
+        if (toutes_cves and ctx.ids_visibles and etat_cves != "non_lue")
         else {}
     )
     logiciels_par_machine = (
         _charger_logiciels_pour_machines(session, ctx.ids_visibles)
-        if (besoin_logiciels and ctx.ids_visibles and ctx.etat_logiciels != "non_lue")
+        if (besoin_logiciels and ctx.ids_visibles and etat_logiciels != "non_lue")
         else {}
     )
 
@@ -867,10 +905,17 @@ def compter_avis_edr(
         avis_db = avis_par_ref.get(ref)
         if avis_db is None:
             continue
-        if avis_db.fiche_lue_le is None:
-            etat_fiche: Literal["lue", "en_attente", "echec"] = (
-                "echec" if int(avis_db.fiche_essais or 0) >= certfr_veille_service.FICHES_MAX_ESSAIS else "en_attente"
-            )
+        if avis_db.fiche_lue_le is None or ref in fiches_echec or ref in fiches_vides:
+            if ref in fiches_echec:
+                etat_fiche: Literal["lue", "en_attente", "echec", "vide"] = "echec"
+            elif ref in fiches_vides:
+                etat_fiche = "vide"
+            else:
+                etat_fiche = (
+                    "echec"
+                    if int(avis_db.fiche_essais or 0) >= certfr_veille_service.FICHES_MAX_ESSAIS
+                    else "en_attente"
+                )
             compteurs.append(
                 CompteurAvisEdrOut(
                     reference=ref,
@@ -933,11 +978,12 @@ def compter_avis_edr(
             nb_tronques += 1
 
         fiable = (
-            nb_cve == 0
+            len(ctx.lignes_visibles) > 0
+            and nb_cve == 0
             and nb_prod == 0
             and not tronque
-            and ctx.etat_cves != "non_lue"
-            and ctx.etat_logiciels != "non_lue"
+            and etat_cves == "lue"
+            and etat_logiciels == "lue"
         )
         compteurs.append(
             CompteurAvisEdrOut(
@@ -974,8 +1020,8 @@ def compter_avis_edr(
         sources_anciennes=ctx.sources_anciennes,
         seuil_alerte_heures=ctx.seuil_alerte,
         seuil_obsolescence_jours=ctx.seuil_obsolescence,
-        etat_cves=ctx.etat_cves,
-        etat_logiciels=ctx.etat_logiciels,
+        etat_cves=etat_cves,
+        etat_logiciels=etat_logiciels,
         machines_kikan_total=ctx.machines_kikan_total,
         machines_kikan_couvertes=ctx.machines_kikan_couvertes,
         nb_hors_couverture=ctx.nb_hors_couverture,
