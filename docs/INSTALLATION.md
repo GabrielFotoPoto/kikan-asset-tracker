@@ -487,6 +487,14 @@ Désactivé par défaut (`edr_actif = 0`, aucun appel sortant). Pour utiliser le
 
 Une fois ces variables en place, l'écran *Paramétrage > Intégrations > Source EDR* affiche leur état (Oui/Non, sans jamais saisir ni exposer de secret), permet de basculer en mode API, de tester la connexion en lecture seule et de lancer une synchronisation manuelle.
 
+**Droits minimaux du compte API (lecture seule)** : donnez au compte API uniquement les droits de lecture couvrant les 4 domaines interrogés par la liste blanche du connecteur : authentification par jeton, inventaire des machines, vulnérabilités (CVE) et logiciels installés. Les droits sur les vulnérabilités (CVE) ne sont pas nécessaires si `lire_cves` est décoché, et ceux sur les logiciels installés ne sont pas nécessaires si `lire_logiciels` est décoché. Aucune permission d'écriture, de remédiation ou d'administration n'est requise.
+
+**Désactiver après activation** :
+1. Dans *Paramétrage > Intégrations > Source EDR*, décochez **Activer la source EDR** puis enregistrez : les appels réseau et la synchronisation planifiée s'arrêtent.
+2. Retirez `KIKAN_EDR_CLIENT_ID`, `KIKAN_EDR_CLIENT_SECRET`, `KIKAN_EDR_ACCOUNT_ID` et `KIKAN_EDR_HOTE_AUTORISE` (ainsi que `KIKAN_EDR_RESEAU_PRIVE` s'il était défini) de `.env`, puis relancez `docker compose up -d`.
+3. Révoquez le compte API côté solution EDR.
+4. **Données déjà lues** : la désactivation seule conserve les données déjà importées ; la purge automatique des machines disparues continue selon la durée de conservation réglée. Pour effacer immédiatement les données locales, cliquez sur **Supprimer…** puis **Supprimer définitivement** sur la source concernée (la source, ses machines, CVE et logiciels enregistrés sont supprimés).
+
 ## 12. Aller plus loin
 
 - [SECURITY.md](../SECURITY.md) : modèle de sécurité, liste de contrôle de mise en production, risques acceptés.
