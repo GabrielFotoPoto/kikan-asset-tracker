@@ -29,6 +29,8 @@ Couvre :
 - perimetre : 404 identique pour un ticket hors perimetre et un ticket inexistant (GET, PUT, POST) ;
 - concurrence et integrite 0c : changement d'etat entre la simulation et le clic (TOCTOU -> 409 situation_modifiee),
   rejeu du clic -> 409, journal d'audit sans nom ni contenu libre (cause_racine et actions_correctives absents de l'audit).
+- DELETE /v1/tickets/{reference}/securite/suspicion (ecarter une suspicion, droit tickets_securite_ecriture, 0c) : refus de
+  droits (403 sans carte), 404 hors perimetre, carte exacte, clic trace et scelle, 409 si la suspicion a deja ete ecartee.
 
 Donnees fictives ZZ1CS* uniquement, nettoyees en fin d'execution. Ce fichier reste en ASCII.
 """
@@ -123,6 +125,126 @@ def valider_confirmation(cookie, conf_id):
     s, carte = call("GET", "/confirmations/" + conf_id, cookie=cookie)
     assert s == 200, (s, carte)
     return call("POST", "/confirmations/" + conf_id + "/valider", {"empreinte": carte["empreinte"]}, cookie=cookie)
+
+
+def poser_suspicion(ticket_id, valeur):
+    """La suspicion ne se pose que par le canal e-mail : les tickets fictifs la recoivent directement en base."""
+    with Session(engine) as s:
+        ticket = s.get(Ticket, ticket_id)
+        ticket.suspicion_securite = valeur
+        s.add(ticket)
+        s.commit()
+
+
+def suspicion_en_base(ticket_id):
+    with Session(engine) as s:
+        ticket = s.get(Ticket, ticket_id)
+        return ticket.suspicion_securite, ticket.niveau_securite
+
+
+def nb_cartes(*token_ids):
+    with Session(engine) as s:
+        return len(s.exec(select(Confirmation).where(Confirmation.token_id.in_(token_ids))).all())
+
+
+def traces(reference, action):
+    with Session(engine) as s:
+        return s.exec(select(AuditLog).where(AuditLog.target == reference, AuditLog.action == action)).all()
+
+
+def ecarter(reference, suffixe="?dry_run=true", **qui):
+    return call("DELETE", f"/v1/tickets/{reference}/securite/suspicion{suffixe}", **qui)
+
+
+def verifier_suspicion(adm, it_a_cookie, usr_a, usr_b, jetons):
+    """Ecarter une suspicion par /v1 (DELETE /v1/tickets/{reference}/securite/suspicion), sous carte."""
+    def ouvrir(titre, user, suspicion):
+        s, ticket = call("POST", "/tickets", {"nature_code": "autre", "titre": "ZZ1CS " + titre,
+                                              "description": "ZZ1CS Description confidentielle",
+                                              "criticite": "moyenne", "user_id": user["id"]}, cookie=adm)
+        assert s == 201, (s, ticket)
+        poser_suspicion(ticket["id"], suspicion)
+        return ticket
+
+    t1, t2 = ouvrir("Suspicion A1", usr_a, "phishing"), ouvrir("Suspicion A2", usr_a, "vol")
+    t_b = ouvrir("Suspicion B", usr_b, "phishing")
+    ref1, ref2 = t1["reference"], t2["reference"]
+    asst, asst_a = jetons["asst"], jetons["asst_a"]
+    ia_a = {"bearer": asst_a["jeton"], "delegation": asst_a["dlg_it"]}
+    ia_rh = {"bearer": asst["jeton"], "delegation": asst["dlg_rh"]}
+    avant = nb_cartes(asst["id"], asst_a["id"])
+
+    # --- 8a. Droits : sans le droit, 403 identique que le ticket existe ou non ; jamais de carte ---
+    refus = {
+        "outil sans droit securite": ecarter(ref1, bearer=jetons["outil_std"]),
+        "outil en lecture securite": ecarter(ref1, bearer=jetons["outil_sec"]),
+        "delegant rh": ecarter(ref1, **ia_rh),
+    }
+    for nom, (s, b) in refus.items():
+        show("Suspicion : 403 - " + nom, s == 403, (s, b))
+    show("Suspicion : le 403 du delegant rh ne dit pas si le ticket existe",
+         refus["delegant rh"] == ecarter("TKT-1999-9999", **ia_rh), refus["delegant rh"])
+    s, b = ecarter(ref1, suffixe="", **ia_a)
+    show("Suspicion : assistant sans dry_run=true -> 403 confirmation_requise",
+         s == 403 and "confirmation_requise" in str(b), (s, b))
+
+    # --- 8b. Perimetre : 404 identique a un ticket inexistant ---
+    hors, inexistant = ecarter(t_b["reference"], **ia_a), ecarter("TKT-1999-9999", **ia_a)
+    show("Suspicion : ticket hors perimetre -> 404 identique a un ticket inexistant",
+         hors[0] == 404 and hors == inexistant, (hors, inexistant))
+    show("Suspicion : aucune carte apres les refus, rien d'ecrit",
+         nb_cartes(asst["id"], asst_a["id"]) == avant and suspicion_en_base(t1["id"])[0] == "phishing"
+         and suspicion_en_base(t_b["id"])[0] == "phishing")
+
+    # --- 8c. Simulation : une carte, rien d'ecrit ; la carte dit exactement ce qui sera ecrit ---
+    s, sim = ecarter(ref1, **ia_a)
+    conf = ((sim or {}).get("confirmation") or {}).get("id") if s == 200 else None
+    show("Suspicion : simulation -> carte creee, rien d'ecrit",
+         s == 200 and sim["simulation"] is True and sim["resultat"] == "modifie" and conf
+         and sim["suspicion_precedente"] == "phishing" and sim["suspicion_securite"] == "ecartee"
+         and suspicion_en_base(t1["id"]) == ("phishing", "aucun") and not traces(ref1, "ticket_suspicion_effacee"), (s, sim))
+    if not conf:
+        return
+    s, carte = call("GET", "/confirmations/" + conf, cookie=it_a_cookie)
+    recap = {ligne["champ"]: ligne["valeur"] for ligne in (carte.get("recapitulatif") or [])} if s == 200 else {}
+    show("Suspicion : la carte montre la reference, la suspicion actuelle et la valeur ecrite",
+         carte.get("operation") == "ticket_securite_suspicion.ecarter"
+         and recap == {"reference": ref1, "suspicion_precedente": "phishing", "suspicion_securite": "ecartee"}, (s, recap))
+    s, autre = call("POST", f"/confirmations/{conf}/valider", {"empreinte": carte["empreinte"]}, cookie=jetons["rh_cookie"])
+    show("Suspicion : un autre compte ne valide pas la carte, rien d'ecrit",
+         s in (403, 404) and suspicion_en_base(t1["id"])[0] == "phishing", (s, autre))
+
+    # --- 8d. Validation : suspicion ecartee, niveau inchange, traces scellees ---
+    s, val = valider_confirmation(it_a_cookie, conf)
+    effacees, clics = traces(ref1, "ticket_suspicion_effacee"), traces(ref1, "api_ticket_securite_suspicion")
+    show("Suspicion : clic -> ecartee, niveau de securite inchange",
+         s == 200 and val["statut"] == "validee" and suspicion_en_base(t1["id"]) == ("ecartee", "aucun"), (s, val))
+    show("Suspicion : demande et validation tracees et scellees, sans texte du ticket",
+         len(traces(ref1, "api_ticket_securite_suspicion_simulation")) == 1 and len(effacees) == 1 and len(clics) == 1
+         and effacees[0].detail.startswith("suspicion=phishing->ecartee") and effacees[0].chaine_empreinte
+         and effacees[0].confirme_par == "zz1cs_it_a"
+         and clics[0].confirme_par == "zz1cs_it_a" and clics[0].chaine_empreinte
+         and "Description" not in (clics[0].detail or "") and "Suspicion A1" not in (clics[0].detail or ""),
+         [(t.action, t.detail, t.confirme_par) for t in effacees + clics])
+    s, _ = call("POST", f"/confirmations/{conf}/valider", {"empreinte": val["empreinte"]}, cookie=it_a_cookie)
+    show("Suspicion : rejeu du clic -> 409", s == 409, s)
+    avant = nb_cartes(asst["id"], asst_a["id"])
+    s, rien = ecarter(ref1, **ia_a)
+    show("Suspicion : plus rien a ecarter -> inchange, sans carte",
+         s == 200 and rien["resultat"] == "inchange" and rien.get("confirmation") is None
+         and nb_cartes(asst["id"], asst_a["id"]) == avant, (s, rien))
+
+    # --- 8e. Suspicion ecartee a l'ecran entre la carte et le clic -> 409, rien d'ecrit ---
+    s, sim2 = ecarter(ref2, **ia_a)
+    conf2 = sim2["confirmation"]["id"]
+    s, _ = call("DELETE", f"/tickets/{t2['id']}/securite/suspicion", cookie=adm)
+    assert s == 200, s
+    s, clic = valider_confirmation(it_a_cookie, conf2)
+    _, etat = call("GET", f"/v1/confirmations/{conf2}", **ia_a)
+    show("Suspicion : deja ecartee avant le clic -> 409 situation_modifiee, aucune seconde trace",
+         s == 409 and etat["statut"] == "annulee" and etat["motif"] == "situation_modifiee"
+         and len(traces(ref2, "ticket_suspicion_effacee")) == 1
+         and not traces(ref2, "api_ticket_securite_suspicion"), (s, clic, etat))
 
 
 def cleanup():
@@ -440,6 +562,11 @@ def main():
         show("TOCTOU sur POST /securite/niveau : changement de niveau avant clic -> 409 situation_modifiee",
              s_clic_toctou_p == 409 and st_conf_p["statut"] == "annulee"
              and st_conf_p["motif"] == "situation_modifiee", (b_clic_toctou_p, st_conf_p))
+
+        verifier_suspicion(adm, it_a_cookie, usr_a, usr_b, {
+            "outil_std": tok_outil_std, "outil_sec": tok_outil_sec, "rh_cookie": rh_cookie,
+            "asst": {"id": id_asst, "jeton": tok_asst, "dlg_rh": dlg_rh},
+            "asst_a": {"id": id_asst_a, "jeton": tok_asst_a, "dlg_it": dlg_it_a}})
 
         # --- 7. Journal d'audit : actions tracees sur la reference du ticket, jamais de contenu libre ---
         with Session(engine) as s:

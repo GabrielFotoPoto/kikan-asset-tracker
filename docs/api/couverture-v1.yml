@@ -313,8 +313,8 @@ routes:
     v1: "POST /v1/tickets/{reference}/correctif/deploiement"
     note: "Droits correctifs_ecriture et correctifs_lecture : jeton outil ou personne, jeton assistant refuse (403, meme en simulation : route non confirmable)."
   "DELETE /tickets/{ticket_id}/securite/suspicion":
-    v1: "POST /v1/tickets/{reference}/securite/niveau"
-    note: "Equivalent PARTIEL : qualifier le ticket (signale, puis sans_suite si fausse alerte) remplace la suspicion, jeton assistant sous confirmation prouvee. L'effacement seul de la suspicion n'a pas de route /v1 (limite connue : un jeton outil ne l'efface jamais) ; a couvrir avec un genre de confirmation dedie si le besoin se confirme."
+    v1: "DELETE /v1/tickets/{reference}/securite/suspicion"
+    note: "Droit tickets_securite_ecriture : informatique, jeton assistant sous confirmation prouvee (carte, ?dry_run=true) ; jeton outil refuse (403). Sans suspicion active : inchange, sans carte."
   "GET /parametres/tickets":
     v1: "GET /v1/parametres/tickets"
     note: "Droit parametrage_lecture, portee globale (1a) ; inclut les trois reglages de correctifs."

@@ -129,6 +129,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/chartes/{policy_id}/archiver"): "charte_archivage",
                 ("PUT", "/v1/tickets/{reference}/securite"): "ticket_securite_dossier",
                 ("POST", "/v1/tickets/{reference}/securite/niveau"): "ticket_securite_niveau",
+                ("DELETE", "/v1/tickets/{reference}/securite/suspicion"): "ticket_securite_suspicion",
                 ("PUT", "/v1/tickets/{reference}/correctif"): "ticket_correctif",
                 ("POST", "/v1/tickets/{reference}/statut"): "ticket_statut",
                 ("POST", "/v1/tickets/{reference}/commentaires"): "ticket_commentaire",
@@ -198,6 +199,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "charte_depot": "chartes_ecriture", "charte_archivage": "chartes_ecriture",
                   "ticket_securite_dossier": "tickets_securite_ecriture",
                   "ticket_securite_niveau": "tickets_securite_ecriture",
+                  "ticket_securite_suspicion": "tickets_securite_ecriture",
                   "ticket_correctif": "correctifs_ecriture",
                   "ticket_statut": "tickets_suivi_ecriture", "ticket_commentaire": "tickets_suivi_ecriture",
                   "ticket_correctif_appareils_ajout": "correctifs_appareils_ecriture",
@@ -214,7 +216,7 @@ GENRES_POSTES = ("poste_demande_acceptation", "poste_demande_refus", "poste_crea
 GENRES_APPARENCE_CHARTES = ("icone_modification", "icone_suppression", "langue_modification", "pdf_modele",
                             "pdf_logo_modification",
                             "pdf_logo_suppression", "charte_depot", "charte_archivage")
-GENRES_TICKETS_SECURITE = ("ticket_securite_niveau", "ticket_securite_dossier")
+GENRES_TICKETS_SECURITE = ("ticket_securite_niveau", "ticket_securite_dossier", "ticket_securite_suspicion")
 GENRES_TICKETS_SUIVI = ("ticket_statut", "ticket_commentaire")
 GENRES_CORRECTIF_APPAREILS = ("ticket_correctif_appareils_ajout", "ticket_correctif_appareil_maj")
 GENRES_EXPLOITATION = exploitation.GENRES
@@ -310,6 +312,7 @@ OPERATIONS = {
     "charte_archivage.archiver": "Archivage d'une charte informatique",
     "ticket_securite_niveau.qualifier": "Qualification du niveau de sécurité d'un ticket",
     "ticket_securite_dossier.modifier": "Mise à jour du dossier de sécurité d'un ticket",
+    "ticket_securite_suspicion.ecarter": "Suspicion de sécurité d'un ticket écartée (rien à qualifier)",
     "ticket_correctif.modifier": "Mise à jour de la fiche du correctif d'un ticket",
     "ticket_statut.modifier": "Changement de statut d'un ticket",
     "ticket_commentaire.ajouter": "Commentaire public sur un ticket (visible par le salarié)",
@@ -438,6 +441,8 @@ CHAMPS = {
     "ticket_securite_niveau": (("reference", "Référence du ticket"), ("niveau_precedent", "Niveau actuel"),
                                ("niveau_securite", "Nouveau niveau"), ("sous_categorie_precedente", "Sous-catégorie actuelle"),
                                ("sous_categorie", "Sous-catégorie")),
+    "ticket_securite_suspicion": (("reference", "Référence du ticket"), ("suspicion_precedente", "Suspicion actuelle"),
+                                  ("suspicion_securite", "Suspicion après validation")),
     "ticket_securite_dossier": (("reference", "Référence du ticket"), ("niveau_securite", "Niveau de sécurité"),
                                 ("sous_categorie", "Sous-catégorie"),
                                 ("violation_donnees_potentielle", "Violation de données potentielle"),
@@ -612,6 +617,7 @@ _OPERATIONS_FIXES = {
     "charte_archivage": "charte_archivage.archiver",
     "ticket_securite_niveau": "ticket_securite_niveau.qualifier",
     "ticket_securite_dossier": "ticket_securite_dossier.modifier",
+    "ticket_securite_suspicion": "ticket_securite_suspicion.ecarter",
     "ticket_correctif": "ticket_correctif.modifier",
     "ticket_statut": "ticket_statut.modifier",
     "ticket_commentaire": "ticket_commentaire.ajouter",
@@ -683,6 +689,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "pdf_logo_suppression": "parametres_pdf_logo",
                 "charte_depot": "charte_depot", "charte_archivage": "charte",
                 "ticket_securite_niveau": "ticket_securite_niveau",
+                "ticket_securite_suspicion": "ticket_securite_suspicion",
                 "ticket_securite_dossier": "ticket_securite_dossier", "ticket_correctif": "ticket_correctif",
                 "ticket_statut": "ticket_statut", "ticket_commentaire": "ticket_commentaire",
                 "materiel_duplication": "materiel_duplication",
@@ -715,6 +722,7 @@ ACTION_CLIC = {"materiel_correction": "api_materiel_correction", "besoins_correc
                "pdf_logo_suppression": "api_pdf_logo_suppression",
                "charte_depot": "api_charte_depot", "charte_archivage": "api_charte_archivage",
                "ticket_securite_niveau": "api_ticket_securite_niveau",
+               "ticket_securite_suspicion": "api_ticket_securite_suspicion",
                "ticket_securite_dossier": "api_ticket_securite_maj", "ticket_correctif": "api_ticket_correctif_maj",
                "ticket_statut": "api_ticket_statut", "ticket_commentaire": "api_ticket_commentaire",
                "ticket_correctif_appareils_ajout": "api_ticket_correctif_appareils_ajout",
@@ -806,6 +814,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"chartes/{contenu['policy_id']}"
     if genre == "ticket_securite_niveau":
         return f"tickets/{str(contenu['reference']).upper()}/securite/niveau"
+    if genre == "ticket_securite_suspicion":
+        return f"tickets/{str(contenu['reference']).upper()}/securite/suspicion"
     if genre == "ticket_securite_dossier":
         return f"tickets/{str(contenu['reference']).upper()}/securite"
     if genre == "ticket_correctif":

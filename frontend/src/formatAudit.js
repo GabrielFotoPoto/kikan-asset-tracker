@@ -203,6 +203,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   api_ticket_securite_lecture: "Dossier de sécurité d'un ticket lu",
   api_ticket_securite_maj: "Dossier de sécurité d'un ticket modifié",
   api_ticket_securite_niveau: "Niveau de sécurité d'un ticket modifié",
+  api_ticket_securite_suspicion: "Suspicion de sécurité d'un ticket écartée par un assistant",
   api_ticket_statut: "Statut de ticket proposé par un assistant",
   api_tickets_lus: "Tickets lus",
   api_user_correction: "Salarié corrigé",

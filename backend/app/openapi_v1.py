@@ -138,7 +138,10 @@ REGLES_LLM = (
     "Tickets de securite (`niveau_securite` signale ou incident) : sur `/v1/tickets*`, texte masque en lecture et ecritures "
     "courantes refusees (403) ; dossier de securite sur `GET/PUT /v1/tickets/{reference}/securite` et "
     "`POST /v1/tickets/{reference}/securite/niveau` (droits dedies `tickets_securite_lecture` et `tickets_securite_ecriture`, "
-    "ecritures reservees a un assistant informatique sous validation humaine).",
+    "ecritures reservees a un assistant informatique sous validation humaine). Suspicion posee par l'analyse d'un mail "
+    "(`suspicion_securite` phishing ou vol, ticket non qualifie) : `DELETE /v1/tickets/{reference}/securite/suspicion?dry_run=true` "
+    "propose de l'ecarter sans qualifier le ticket (meme droit `tickets_securite_ecriture`, carte validee par la personne ; "
+    "`resultat: inchange` et `confirmation: null` s'il n'y a rien a ecarter).",
     "Correctif de securite : fiche d'un ticket en suivi (`correctif` non null) sur `GET/PUT /v1/tickets/{reference}/correctif` "
     "(droits dedies `correctifs_lecture` et `correctifs_ecriture`) ; `non_concerne` exige `analyse` (motif), `lien` en https "
     "seulement ; aucun nom de personne ni d'appareil dans les textes.",
