@@ -36,19 +36,23 @@ import {
   CHAMPS_REGLAGES_CSV,
   MAX_LONGUEUR_URL_API_EDR,
   NOUVELLE_SOURCE,
+  afficherBadgesCompteApi,
   avecVerrouSynchrone,
   champsImportEdr,
   derniereLectureSources,
+  doitDemarrerSondageApi,
   enregistrerReglagesEdr,
   executerAvecRechargementSources,
-  libelleEtatPartieEdr,
+  libelleBadgePartieEdr,
   messageAlerteReductionApi,
   messageErreurActionApiEdr,
+  messageFinSynchroApi,
   peutLancerApercuEdr,
   peutTesterOuSynchroniserApi,
   peutValiderImportEdr,
   sonderEtatApiEdr,
   sourcesAnciennes,
+  sourcesDuModeEdr,
   totauxSources,
   typesMaterielAffichablesEdr,
   validerReglagesEdr,
@@ -125,7 +129,7 @@ export default function SourceEdr({ setErr, setMsg }) {
     }
   };
 
-  const demarrerSondageEtatApi = (avecMessageFin = false) => {
+  const demarrerSondageEtatApi = ({ avecMessageFin = false, dernierEssaiAvant = null } = {}) => {
     arreterSondage();
     const ctrl = new AbortController();
     sondageCtrlRef.current = ctrl;
@@ -139,22 +143,25 @@ export default function SourceEdr({ setErr, setMsg }) {
         } catch (ex) {
           setErrRechargementSources(errorText(ex));
         }
-        if (avecMessageFin && maj) {
-          if (maj.dernier_statut === "ok") {
+        if (avecMessageFin) {
+          const retour = messageFinSynchroApi(maj, dernierEssaiAvant);
+          if (retour?.type === "ok") {
             setErrApi(null);
-            setMsgApi(t("jetons.edr.api_sync_ok"));
-          } else if (maj.dernier_statut === "a_confirmer") {
-            setErrApi(null);
-            setMsgApi(t("jetons.edr.api_sync_a_confirmer"));
-          } else if (maj.dernier_statut === "erreur") {
+            setMsgApi(retour.texte);
+          } else if (retour?.type === "erreur") {
             setMsgApi(null);
-            setErrApi(t("jetons.edr.api_sync_echec", { motif: maj.dernier_motif || "" }));
+            setErrApi(retour.texte);
+          } else {
+            setMsgApi(null);
+            setErrApi(null);
           }
         }
       },
-      onErreur: (ex) => {
+      onErreur: () => {
         if (sondageCtrlRef.current === ctrl) sondageCtrlRef.current = null;
-        setErrApi(errorText(ex));
+        setEtatApi((prev) => (prev ? { ...prev, en_cours: false } : prev));
+        setMsgApi(null);
+        setErrApi(t("jetons.edr.api_sondage_interrompu"));
       },
       signal: ctrl.signal,
     });
@@ -182,8 +189,8 @@ export default function SourceEdr({ setErr, setMsg }) {
       setErrRechargementSources(null);
       setImportCfg((cur) => ({ ...cur, source: sourceParDefaut(srcs) }));
       setEtat("pret");
-      if (apiEtat?.en_cours) {
-        demarrerSondageEtatApi(false);
+      if (doitDemarrerSondageApi({ etatApi: apiEtat })) {
+        demarrerSondageEtatApi({ avecMessageFin: false });
       }
     } catch (ex) {
       setErrChargement(errorText(ex));
@@ -313,6 +320,9 @@ export default function SourceEdr({ setErr, setMsg }) {
         try {
           const apiEtat = await api.get("/edr/api/etat");
           setEtatApi(apiEtat);
+          if (doitDemarrerSondageApi({ etatApi })) {
+            demarrerSondageEtatApi({ avecMessageFin: false });
+          }
         } catch {
           // Etat API rafraichi au prochain chargement ou clic.
         }
@@ -459,12 +469,17 @@ export default function SourceEdr({ setErr, setMsg }) {
       setErrApi(null);
       setMsgApi(null);
       setActionApiOccupe(true);
+      const dernierEssaiAvant = etatApi?.dernier_essai_le ?? null;
       try {
         await api.post("/edr/api/synchroniser", { confirmer_disparitions: Boolean(confirmerDisparitions) });
         setEtatApi((prev) => (prev ? { ...prev, en_cours: true } : prev));
-        demarrerSondageEtatApi(true);
+        demarrerSondageEtatApi({ avecMessageFin: true, dernierEssaiAvant });
       } catch (ex) {
         setErrApi(messageErreurActionApiEdr(ex, "synchroniser"));
+        if (doitDemarrerSondageApi({ erreur: ex })) {
+          setEtatApi((prev) => (prev ? { ...prev, en_cours: true } : prev));
+          demarrerSondageEtatApi({ avecMessageFin: false });
+        }
       } finally {
         setActionApiOccupe(false);
       }
@@ -485,6 +500,7 @@ export default function SourceEdr({ setErr, setMsg }) {
   };
 
   const modeApi = form.mode === "api";
+  const modeEnregistre = reglagesServeur.mode === "api" ? "api" : "csv";
   const reglagesModifies = estModifie(refReglages, form);
   const varsManquantes = variablesEnvManquantesEdr(etatApi);
   const peutActionsApi = peutTesterOuSynchroniserApi(reglagesServeur, etatApi, {
@@ -493,9 +509,11 @@ export default function SourceEdr({ setErr, setMsg }) {
   });
 
   const sourcesCsv = sources.filter((s) => s.mode === "csv");
-  const derniereLecture = derniereLectureSources(sources) || etatApi?.derniere_lecture_le || null;
-  const anciennes = sourcesAnciennes(sources, reglagesServeur.seuil_alerte_heures);
-  const totaux = totauxSources(sources);
+  const sourcesMode = sourcesDuModeEdr(sources, modeEnregistre);
+  const derniereLecture = derniereLectureSources(sourcesMode)
+    || (modeEnregistre === "api" ? etatApi?.derniere_lecture_le || null : null);
+  const anciennes = sourcesAnciennes(sourcesMode, reglagesServeur.seuil_alerte_heures);
+  const totaux = totauxSources(sourcesMode);
   const actives = Math.max(0, totaux.nb_machines - totaux.nb_disparues);
   const c = apercu?.compte;
   const peutApercu = peutLancerApercuEdr(fichier, { occupe: importOccupe, listeDesynchronisee });
@@ -550,8 +568,12 @@ export default function SourceEdr({ setErr, setMsg }) {
   ];
 
   const badgeApi = statutApiBadge();
-  const cvesTuile = modeApi && etatApi?.etat_cves === "non_lue" ? t("jetons.edr.api_non_lue") : totaux.nb_cves;
-  const logicielsTuile = modeApi && etatApi?.etat_logiciels === "non_lue" ? t("jetons.edr.api_non_lue") : totaux.nb_logiciels;
+  const cvesTuile = modeEnregistre === "api" && etatApi?.etat_cves === "non_lue"
+    ? t("jetons.edr.api_non_lue")
+    : totaux.nb_cves;
+  const logicielsTuile = modeEnregistre === "api" && etatApi?.etat_logiciels === "non_lue"
+    ? t("jetons.edr.api_non_lue")
+    : totaux.nb_logiciels;
 
   return (
     <>
@@ -780,49 +802,42 @@ export default function SourceEdr({ setErr, setMsg }) {
                 <BadgeStatut ton={badgeApi.ton}>{badgeApi.libelle}</BadgeStatut>
               </div>
 
-              <div className="k-edr-tuiles">
-                <div className="k-edr-tuile">
-                  <span className="k-edr-tuile-valeur">
-                    {etatApi.derniere_lecture_le ? formaterDateHeure(etatApi.derniere_lecture_le) : t("jetons.edr.api_statut_aucun")}
-                  </span>
-                  <span className="k-edr-tuile-libelle">{t("jetons.edr.api_derniere_lecture")}</span>
-                </div>
-                <div className="k-edr-tuile">
-                  <span className="k-edr-tuile-valeur">{etatApi.compte ? etatApi.compte.lues : "-"}</span>
-                  <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_actives")}</span>
-                </div>
-                <div className="k-edr-tuile">
-                  <span className="k-edr-tuile-valeur">
-                    {libelleEtatPartieEdr(etatApi.etat_cves, etatApi.compte?.cves)}
-                  </span>
-                  <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_cves")}</span>
-                </div>
-                <div className="k-edr-tuile">
-                  <span className="k-edr-tuile-valeur">
-                    {libelleEtatPartieEdr(etatApi.etat_logiciels, etatApi.compte?.logiciels)}
-                  </span>
-                  <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_logiciels")}</span>
-                </div>
-              </div>
+              <p className="k-aide k-edr-prop-p">
+                {t("jetons.edr.api_derniere_lecture")} :{" "}
+                {etatApi.derniere_lecture_le ? formaterDateHeure(etatApi.derniere_lecture_le) : t("jetons.edr.api_statut_aucun")}
+              </p>
 
-              {etatApi.compte && (
-                <div className="k-badges k-espace-haut" role="status">
-                  <BadgeStatut ton="info">{tn("jetons.edr.nb_lues", etatApi.compte.lues)}</BadgeStatut>
-                  <BadgeStatut ton="ok">{tn("jetons.edr.nb_nouvelles", etatApi.compte.nouvelles)}</BadgeStatut>
-                  <BadgeStatut ton="neutre">{tn("jetons.edr.nb_maj", etatApi.compte.mises_a_jour)}</BadgeStatut>
-                  <BadgeStatut ton={etatApi.compte.disparues > 0 ? "attention" : "neutre"}>
-                    {tn("jetons.edr.nb_disparues", etatApi.compte.disparues)}
-                  </BadgeStatut>
-                  {etatApi.compte.reapparues > 0 && (
-                    <BadgeStatut ton="ok">{tn("jetons.edr.nb_reapparues", etatApi.compte.reapparues)}</BadgeStatut>
+              {afficherBadgesCompteApi(etatApi) && (
+                <>
+                  {etatApi.dernier_statut === "a_confirmer" && (
+                    <p className="k-aide k-edr-prop-p k-espace-haut">
+                      <strong>{t("jetons.edr.api_lecture_recue_non_enregistree")}</strong>
+                    </p>
                   )}
-                  {etatApi.compte.cves_ignorees > 0 && (
-                    <BadgeStatut ton="attention">{tn("jetons.edr.nb_cves_ignorees", etatApi.compte.cves_ignorees)}</BadgeStatut>
-                  )}
-                  {etatApi.compte.sans_date > 0 && (
-                    <BadgeStatut ton="attention">{tn("jetons.edr.nb_sans_date", etatApi.compte.sans_date)}</BadgeStatut>
-                  )}
-                </div>
+                  <div className="k-badges k-espace-haut" role="status">
+                    <BadgeStatut ton="info">{tn("jetons.edr.nb_lues", etatApi.compte.lues)}</BadgeStatut>
+                    <BadgeStatut ton="ok">{tn("jetons.edr.nb_nouvelles", etatApi.compte.nouvelles)}</BadgeStatut>
+                    <BadgeStatut ton="neutre">{tn("jetons.edr.nb_maj", etatApi.compte.mises_a_jour)}</BadgeStatut>
+                    <BadgeStatut ton={etatApi.compte.disparues > 0 ? "attention" : "neutre"}>
+                      {tn("jetons.edr.nb_disparues", etatApi.compte.disparues)}
+                    </BadgeStatut>
+                    {etatApi.compte.reapparues > 0 && (
+                      <BadgeStatut ton="ok">{tn("jetons.edr.nb_reapparues", etatApi.compte.reapparues)}</BadgeStatut>
+                    )}
+                    <BadgeStatut ton={etatApi.etat_cves === "non_lue" ? "neutre" : "info"}>
+                      {libelleBadgePartieEdr("cves", etatApi.etat_cves, etatApi.compte.cves)}
+                    </BadgeStatut>
+                    {etatApi.compte.cves_ignorees > 0 && (
+                      <BadgeStatut ton="attention">{tn("jetons.edr.nb_cves_ignorees", etatApi.compte.cves_ignorees)}</BadgeStatut>
+                    )}
+                    <BadgeStatut ton="neutre">
+                      {libelleBadgePartieEdr("logiciels", etatApi.etat_logiciels, etatApi.compte.logiciels)}
+                    </BadgeStatut>
+                    {etatApi.compte.sans_date > 0 && (
+                      <BadgeStatut ton="attention">{tn("jetons.edr.nb_sans_date", etatApi.compte.sans_date)}</BadgeStatut>
+                    )}
+                  </div>
+                </>
               )}
 
               <div className="k-edr-api-details">

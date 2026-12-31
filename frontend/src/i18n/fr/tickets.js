@@ -741,6 +741,8 @@ export default {
   "tickets.edr.selectionner_nom": "Sélectionner {nom}",
   "tickets.edr.legende": "Propositions de la source EDR à valider",
   "tickets.edr.vide": "Aucune proposition EDR pour ce filtre.",
+  "tickets.edr.vide_cves_non_lues": "Les CVE n'ont pas été lues lors de la dernière synchronisation.",
+  "tickets.edr.vide_logiciels_non_lus": "Les logiciels n'ont pas été lus lors de la dernière synchronisation.",
   "tickets.edr.niveau_cve": "Concerné (CVE trouvée)",
   "tickets.edr.niveau_produit": "À vérifier (produit présent)",
   "tickets.edr.correspondance_approx": "Correspondance approximative à confirmer",

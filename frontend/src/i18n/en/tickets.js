@@ -741,6 +741,8 @@ export default {
   "tickets.edr.selectionner_nom": "Select {nom}",
   "tickets.edr.legende": "EDR source suggestions to review",
   "tickets.edr.vide": "No EDR suggestion for this filter.",
+  "tickets.edr.vide_cves_non_lues": "CVEs were not read during the last sync.",
+  "tickets.edr.vide_logiciels_non_lus": "Software inventory was not read during the last sync.",
   "tickets.edr.niveau_cve": "Affected (CVE found)",
   "tickets.edr.niveau_produit": "To check (product present)",
   "tickets.edr.correspondance_approx": "Approximate match to confirm",

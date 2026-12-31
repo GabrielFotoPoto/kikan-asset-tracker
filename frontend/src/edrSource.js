@@ -19,7 +19,7 @@
 
 import { errorText } from "./api.js";
 import { avecVerrouSynchrone, enregistrerAvecBaisseConservation } from "./baisseConservation.js";
-import { t } from "./i18n.js";
+import { t, tn } from "./i18n.js";
 
 export { avecVerrouSynchrone };
 
@@ -205,6 +205,38 @@ export function libelleEtatPartieEdr(etatPartie, compte = null) {
   return t("jetons.edr.api_lue");
 }
 
+export function afficherBadgesCompteApi(etatApi) {
+  return Boolean(etatApi?.compte && etatApi.dernier_statut !== "erreur");
+}
+
+export function libelleBadgePartieEdr(partie, etatPartie, compte = 0) {
+  if (etatPartie === "non_lue") {
+    return t(partie === "cves" ? "jetons.edr.api_badge_cves_non_lue" : "jetons.edr.api_badge_logiciels_non_lue");
+  }
+  return tn(partie === "cves" ? "jetons.edr.nb_cves" : "jetons.edr.nb_logiciels", Number(compte || 0));
+}
+
+export function sourcesDuModeEdr(sources, mode) {
+  if (!Array.isArray(sources)) return [];
+  const cible = mode === "api" ? "api" : "csv";
+  return sources.filter((s) => s?.mode === cible);
+}
+
+export function messageFinSynchroApi(etatApres, dernierEssaiAvant = null) {
+  if (!etatApres) return null;
+  if ((etatApres.dernier_essai_le ?? null) === (dernierEssaiAvant ?? null)) {
+    return { type: "erreur", texte: t("jetons.edr.api_sync_rien_enregistre") };
+  }
+  if (etatApres.dernier_statut === "ok") {
+    return { type: "ok", texte: t("jetons.edr.api_sync_ok") };
+  }
+  return null;
+}
+
+export function doitDemarrerSondageApi({ etatApi = null, erreur = null } = {}) {
+  return Boolean(etatApi?.en_cours) || Number(erreur?.status) === 409;
+}
+
 function attendreMs(ms, signal) {
   return new Promise((resolve) => {
     if (signal?.aborted) {
@@ -224,15 +256,32 @@ function attendreMs(ms, signal) {
 }
 
 // Relit /edr/api/etat jusqu'a la fin de la synchronisation (en_cours === false),
+// tolere jusqu'a maxErreursConsecutives erreurs reseau/serveur d'affilee avant d'arreter,
 // avec arret propre si l'utilisateur quitte la page (signal.aborted).
-export async function sonderEtatApiEdr({ lireEtat, onEtat, onTermine, onErreur, intervalleMs = 2000, signal } = {}) {
+export async function sonderEtatApiEdr({
+  lireEtat,
+  onEtat,
+  onTermine,
+  onErreur,
+  intervalleMs = 2000,
+  maxErreursConsecutives = 5,
+  signal,
+} = {}) {
+  let erreursConsecutives = 0;
   while (!signal?.aborted) {
     let etat = null;
     try {
       etat = await lireEtat();
+      erreursConsecutives = 0;
     } catch (ex) {
-      if (!signal?.aborted && typeof onErreur === "function") onErreur(ex);
-      return null;
+      if (signal?.aborted) return null;
+      erreursConsecutives += 1;
+      if (erreursConsecutives > maxErreursConsecutives) {
+        if (typeof onErreur === "function") onErreur(ex);
+        return null;
+      }
+      await attendreMs(intervalleMs, signal);
+      continue;
     }
     if (signal?.aborted) return null;
     if (typeof onEtat === "function") onEtat(etat);

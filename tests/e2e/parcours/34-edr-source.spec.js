@@ -683,19 +683,34 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
   await page.route("**/api/edr/sources", (route) => route.fulfill({
     status: 200,
     contentType: "application/json",
-    body: JSON.stringify([{
-      id: 901,
-      nom: "ZZ-TEST-API-EDR",
-      mode: "api",
-      cree_le: "2026-12-30T08:00:00Z",
-      derniere_lecture_le: "2026-12-30T10:15:00Z",
-      dernier_statut: "ok",
-      dernier_motif: null,
-      nb_machines: 14,
-      nb_disparues: 0,
-      nb_cves: etatCourant.etat_cves === "non_lue" ? 0 : 19,
-      nb_logiciels: etatCourant.etat_logiciels === "non_lue" ? 0 : 42,
-    }]),
+    body: JSON.stringify([
+      {
+        id: 900,
+        nom: "ZZ-TEST-CSV-ANCIEN",
+        mode: "csv",
+        cree_le: "2026-12-15T08:00:00Z",
+        derniere_lecture_le: "2026-12-20T08:00:00Z",
+        dernier_statut: "ok",
+        dernier_motif: null,
+        nb_machines: 10,
+        nb_disparues: 0,
+        nb_cves: 5,
+        nb_logiciels: 8,
+      },
+      {
+        id: 901,
+        nom: "ZZ-TEST-API-EDR",
+        mode: "api",
+        cree_le: "2026-12-30T08:00:00Z",
+        derniere_lecture_le: "2026-12-30T10:15:00Z",
+        dernier_statut: "ok",
+        dernier_motif: null,
+        nb_machines: 14,
+        nb_disparues: 0,
+        nb_cves: etatCourant.etat_cves === "non_lue" ? 0 : 19,
+        nb_logiciels: etatCourant.etat_logiciels === "non_lue" ? 0 : 42,
+      },
+    ]),
   }));
   await page.route("**/api/edr/api/etat", (route) => {
     if (appelsSync > 0 && etatCourant.en_cours) {
@@ -705,6 +720,7 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
           ...etatCourant,
           en_cours: false,
           dernier_statut: "ok",
+          dernier_essai_le: "2026-12-30T10:20:00Z",
           compte: { ...etatCourant.compte, lues: 15, nouvelles: 1 },
         };
       }
@@ -728,9 +744,35 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
   try {
     await page.reload();
     await expect(carteApi).toBeVisible();
+    await expect(carteApi.locator(".k-edr-tuile")).toHaveCount(0);
     await expect(carteApi.getByRole("button", { name: "Tester la connexion" })).toBeEnabled();
     await expect(carteApi.getByRole("button", { name: "Synchroniser maintenant" })).toBeEnabled();
     await expect(page.getByText("L'absence de correspondance ne veut pas dire que la machine est à l'abri.")).toHaveCount(1);
+
+    // Point 2 : mode API enregistre -> pas d'addition avec CSV, pas d'alerte import ancien sur le CSV,
+    // mais les deux sources restent listees dans le tableau.
+    await expect(page.getByText(/Import ancien/)).toHaveCount(0);
+    const tuilesEtat = carteEtat(page).locator(".k-edr-tuile-valeur");
+    await expect(tuilesEtat.nth(1)).toHaveText("14");
+    await expect(tuilesEtat.nth(3)).toHaveText("19");
+    await expect(tuilesEtat.nth(4)).toHaveText("42");
+    await expect(carteEtat(page).getByText("ZZ-TEST-CSV-ANCIEN")).toBeVisible();
+    await expect(carteEtat(page).getByText("ZZ-TEST-API-EDR")).toBeVisible();
+
+    // Point 8 : a 1280 px, le badge "Oui" des identifiants reste a droite du texte (pas a la ligne).
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const badgesADroite = await carteApi.evaluate((el) => {
+      const lignes = Array.from(el.querySelectorAll(".k-edr-api-config-ligne"));
+      return lignes.every((l) => {
+        const span = l.querySelector("span:first-child");
+        const badge = l.querySelector(".k-badge");
+        if (!span || !badge) return false;
+        const sr = span.getBoundingClientRect();
+        const br = badge.getBoundingClientRect();
+        return br.left >= sr.right - 2;
+      });
+    });
+    expect(badgesADroite, "badges Oui alignes a droite du libelle a 1280 px").toBe(true);
 
     // Capture 1 : mode API configure
     await capturer(page, "edr-api-configure", 1280, page.locator("#source-edr"), 1350);
@@ -748,18 +790,24 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     await expect(carteApi).toContainText("15 machines lues", { timeout: 10000 });
     await expect(carteApi).toContainText("Synchronisation API EDR terminée.");
 
-    // Critere 3 : Etat "a confirmer" (double chute CVE+logiciels) -> annuler n'envoie aucune requete
+    // Critere 3 et point 1 : Etat "a confirmer" (double chute CVE+logiciels : 0/0 dans compte, 19/42 dans la source)
     const syncAvant = appelsSync;
     etatCourant = {
       ...etatCourant,
       en_cours: false,
       dernier_statut: "a_confirmer",
       alerte_reduction: { code: "cves_et_logiciels_vides", disparues: 12, actives: 12 },
+      compte: { ...etatCourant.compte, cves: 0, logiciels: 0 },
     };
     await page.reload();
+    await expect(carteApi).toContainText("Lecture reçue, non enregistrée");
+    await expect(carteApi).toContainText("0 CVE");
+    await expect(carteApi).toContainText("0 logiciel");
     await expect(carteApi).toContainText("Chute détectée : confirmation requise");
     await expect(carteApi).toContainText("CVE et les logiciels");
-    await capturer(page, "edr-api-a-confirmer", 1280, carteApi, 950);
+    await expect(carteEtat(page).locator(".k-edr-tuile-valeur").nth(3)).toHaveText("19");
+    await expect(carteEtat(page).locator(".k-edr-tuile-valeur").nth(4)).toHaveText("42");
+    await capturer(page, "edr-api-a-confirmer", 1280, carteApi, 1200);
 
     await carteApi.getByRole("button", { name: "Confirmer et remplacer la copie…" }).click();
     const dlg = page.getByRole("alertdialog");
@@ -779,7 +827,8 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
       compte: { ...etatCourant.compte, cves: 0, logiciels: 42 },
     };
     await page.reload();
-    await expect(carteApi).toContainText("Non lue");
+    await expect(carteApi).toContainText("CVE : Non lue");
+    await expect(carteEtat(page).locator(".k-edr-tuile-valeur").nth(3)).toHaveText("Non lue");
     await capturer(page, "edr-api-non-lue", 1280, carteApi, 950);
   } finally {
     await page.unroute("**/api/edr/reglages");

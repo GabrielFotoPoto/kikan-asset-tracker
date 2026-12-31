@@ -25,6 +25,7 @@ import {
   PAR_PAGE_DEFAUT,
   basculerSelectionLigne,
   basculerSelectionVisible,
+  cleVidePropositionsEdr,
   construireUrlPropositions,
   estPremierChargementPropositions,
   estPropositionCochable,
@@ -447,7 +448,7 @@ export default function PropositionsEdr({ ticketId, clos, onAppareilsAjoutes }) 
                 lignes={propositions}
                 cleLigne={(p) => p.machine_edr_id}
                 empilable
-                vide={t("tickets.edr.vide")}
+                vide={t(cleVidePropositionsEdr(donnees, niveau))}
               />
 
               {donnees.total_pages > 1 && (

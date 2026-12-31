@@ -31,16 +31,20 @@ import {
   CHAMPS_REGLAGES_API,
   CHAMPS_REGLAGES_CSV,
   NOUVELLE_SOURCE,
+  afficherBadgesCompteApi,
   avecVerrouSynchrone,
   champsImportEdr,
   conservationEdrReduite,
   derniereLectureSources,
+  doitDemarrerSondageApi,
   enregistrerReglagesEdr,
   estImportAncien,
   executerAvecRechargementSources,
+  libelleBadgePartieEdr,
   libelleEtatPartieEdr,
   messageAlerteReductionApi,
   messageErreurActionApiEdr,
+  messageFinSynchroApi,
   normaliserIdsTypesEdr,
   peutLancerApercuEdr,
   peutTesterOuSynchroniserApi,
@@ -48,6 +52,7 @@ import {
   sansReglagesEdrInchanges,
   sonderEtatApiEdr,
   sourcesAnciennes,
+  sourcesDuModeEdr,
   totauxSources,
   typesMaterielAffichablesEdr,
   validerReglagesEdr,
@@ -658,6 +663,123 @@ test("E4b critere 3 et erreurs HTTP : messages clairs 409/422/429/503, alertes r
   assert.equal(libelleEtatPartieEdr("lue", 0), "0");
   definirLangue("en");
   assert.equal(libelleEtatPartieEdr("non_lue", 0), "Not read");
+});
+
+test("E4b point 1 : badges de compte API masques en erreur, CVE et logiciels avec Non lue si besoin", () => {
+  const compte = { lues: 14, nouvelles: 0, mises_a_jour: 14, disparues: 0, cves: 0, logiciels: 0 };
+  assert.equal(afficherBadgesCompteApi({ dernier_statut: "ok", compte }), true);
+  assert.equal(afficherBadgesCompteApi({ dernier_statut: "a_confirmer", compte }), true);
+  assert.equal(afficherBadgesCompteApi({ dernier_statut: "erreur", compte }), false);
+  assert.equal(afficherBadgesCompteApi({ dernier_statut: "ok", compte: null }), false);
+  assert.equal(afficherBadgesCompteApi(null), false);
+
+  assert.equal(libelleBadgePartieEdr("cves", "lue", 0), "0 CVE");
+  assert.equal(libelleBadgePartieEdr("logiciels", "lue", 0), "0 logiciel");
+  assert.equal(libelleBadgePartieEdr("cves", "non_lue", 0), "CVE : Non lue");
+  assert.equal(libelleBadgePartieEdr("logiciels", "non_lue", 0), "Logiciels : Non lue");
+
+  definirLangue("en");
+  assert.equal(libelleBadgePartieEdr("cves", "non_lue", 0), "CVEs: Not read");
+  assert.equal(libelleBadgePartieEdr("logiciels", "non_lue", 0), "Software: Not read");
+});
+
+test("E4b point 2 : sourcesDuModeEdr isole le mode enregistre pour les totaux, derniere lecture et alerte ancien", () => {
+  const maintenant = Date.parse("2026-12-30T12:00:00Z");
+  const sources = [
+    { id: 1, nom: "ZZ-TEST-CSV", mode: "csv", derniere_lecture_le: "2026-12-20T10:00:00Z", nb_machines: 10, nb_disparues: 1, nb_cves: 5, nb_logiciels: 8 },
+    { id: 2, nom: "ZZ-TEST-API", mode: "api", derniere_lecture_le: "2026-12-30T10:00:00Z", nb_machines: 14, nb_disparues: 0, nb_cves: 19, nb_logiciels: 42 },
+  ];
+  const apiSeules = sourcesDuModeEdr(sources, "api");
+  assert.deepEqual(apiSeules.map((s) => s.id), [2]);
+  assert.deepEqual(totauxSources(apiSeules), { nb_machines: 14, nb_disparues: 0, nb_cves: 19, nb_logiciels: 42 });
+  assert.equal(derniereLectureSources(apiSeules), "2026-12-30T10:00:00Z");
+  assert.deepEqual(sourcesAnciennes(apiSeules, 48, maintenant), []);
+
+  const csvSeules = sourcesDuModeEdr(sources, "csv");
+  assert.deepEqual(csvSeules.map((s) => s.id), [1]);
+  assert.deepEqual(sourcesAnciennes(csvSeules, 48, maintenant).map((s) => s.nom), ["ZZ-TEST-CSV"]);
+});
+
+test("E4b points 3 et 7 : messageFinSynchroApi detecte rien enregistre et evite les doublons erreur/a_confirmer", () => {
+  // Meme dernier_essai_le (ou null -> null) : rien n'a ete enregistre, meme si ancien statut etait ok.
+  const rien = messageFinSynchroApi(
+    { dernier_statut: "ok", dernier_essai_le: "2026-12-30T10:00:00Z" },
+    "2026-12-30T10:00:00Z",
+  );
+  assert.equal(rien?.type, "erreur");
+  assert.equal(rien?.texte, "La synchronisation n'a rien enregistré : relancez-la.");
+
+  const rienNull = messageFinSynchroApi({ dernier_statut: null, dernier_essai_le: null }, null);
+  assert.equal(rienNull?.type, "erreur");
+
+  // Nouvel essai ok : message de succes.
+  const ok = messageFinSynchroApi(
+    { dernier_statut: "ok", dernier_essai_le: "2026-12-30T10:05:00Z" },
+    "2026-12-30T10:00:00Z",
+  );
+  assert.equal(ok?.type, "ok");
+  assert.match(ok?.texte, /terminée/i);
+
+  // Nouvel essai a_confirmer ou erreur : aucun message en double (l'encadre d'etat suffit).
+  assert.equal(
+    messageFinSynchroApi(
+      { dernier_statut: "a_confirmer", dernier_essai_le: "2026-12-30T10:05:00Z" },
+      "2026-12-30T10:00:00Z",
+    ),
+    null,
+  );
+  assert.equal(
+    messageFinSynchroApi(
+      { dernier_statut: "erreur", dernier_motif: "delai depasse", dernier_essai_le: "2026-12-30T10:05:00Z" },
+      "2026-12-30T10:00:00Z",
+    ),
+    null,
+  );
+});
+
+test("E4b point 4 : sonderEtatApiEdr tolere 5 erreurs consecutives puis echoue a la 6e", async () => {
+  // 5 erreurs de suite puis succes -> pas d'echec
+  let tentative = 0;
+  let erreurRecue = null;
+  let fini = null;
+  await sonderEtatApiEdr({
+    lireEtat: async () => {
+      tentative += 1;
+      if (tentative <= 5) throw new Error(`coupure ${tentative}`);
+      return { en_cours: false, dernier_statut: "ok" };
+    },
+    onTermine: (e) => { fini = e; },
+    onErreur: (e) => { erreurRecue = e; },
+    intervalleMs: 1,
+  });
+  assert.equal(erreurRecue, null);
+  assert.equal(fini?.dernier_statut, "ok");
+  assert.equal(tentative, 6);
+
+  // 6 erreurs de suite -> onErreur appele apres 5 erreurs tolerees
+  let nbAppels = 0;
+  let errFinale = null;
+  let finiKo = false;
+  await sonderEtatApiEdr({
+    lireEtat: async () => {
+      nbAppels += 1;
+      throw new Error(`panne ${nbAppels}`);
+    },
+    onTermine: () => { finiKo = true; },
+    onErreur: (e) => { errFinale = e; },
+    intervalleMs: 1,
+  });
+  assert.equal(nbAppels, 6);
+  assert.equal(finiKo, false);
+  assert.match(errFinale?.message || "", /panne 6/);
+});
+
+test("E4b point 5 : doitDemarrerSondageApi demarre apres 409 ou si etatApi.en_cours est vrai", () => {
+  assert.equal(doitDemarrerSondageApi({ erreur: { status: 409 } }), true);
+  assert.equal(doitDemarrerSondageApi({ erreur: { status: 503 } }), false);
+  assert.equal(doitDemarrerSondageApi({ etatApi: { en_cours: true } }), true);
+  assert.equal(doitDemarrerSondageApi({ etatApi: { en_cours: false } }), false);
+  assert.equal(doitDemarrerSondageApi({}), false);
 });
 
 test("modele-source-edr.csv : BOM UTF-8, separateur point-virgule, donnees fictives ZZ-TEST uniquement", () => {

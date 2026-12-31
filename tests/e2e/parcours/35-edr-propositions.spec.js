@@ -619,9 +619,13 @@ test("E4b critere 4 : PropositionsEdr affiche non lue quand etat_cves vaut non_l
     await page.goto(`/tickets/${ticketId}`);
     const encadre = page.locator(".k-edr-prop-carte");
     await encadre.locator("summary").click();
-    await expect(encadre.getByRole("button", { name: "CVE trouvée (non lue)" })).toBeVisible();
+    const btnCveNonLue = encadre.getByRole("button", { name: "CVE trouvée (non lue)" });
+    await expect(btnCveNonLue).toBeVisible();
     await expect(encadre.getByText("CVE : non lues")).toBeVisible();
     await expect(encadre.getByRole("button", { name: "CVE trouvée (0)" })).toHaveCount(0);
+    await btnCveNonLue.click();
+    await expect(encadre.getByText("Les CVE n'ont pas été lues lors de la dernière synchronisation.")).toBeVisible();
+    await expect(encadre.getByText("Aucune proposition EDR pour ce filtre.")).toHaveCount(0);
   } finally {
     await page.unroute(`**/tickets/${ticketId}/correctif/propositions-edr*`);
   }
