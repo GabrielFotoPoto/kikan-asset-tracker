@@ -392,7 +392,11 @@ def _parser_cves(
             vues.add(norm)
             valides.append(norm)
     if len(valides) > max_cves_par_machine:
-        raise HTTPException(422, message_plafond_par_machine("cves", max_cves_par_machine))
+        raise HTTPException(
+            422,
+            f"Plafond de CVE par machine atteint ({max_cves_par_machine}) : "
+            "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+        )
     return tuple(valides), ignorees
 
 
@@ -439,7 +443,11 @@ def _parser_logiciels(
             )
         )
     if len(resultat) > max_logiciels_par_machine:
-        raise HTTPException(422, message_plafond_par_machine("logiciels", max_logiciels_par_machine))
+        raise HTTPException(
+            422,
+            f"Plafond de logiciels par machine atteint ({max_logiciels_par_machine}) : "
+            "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+        )
     return tuple(resultat)
 
 
@@ -641,7 +649,11 @@ def lire(
                     acc.cves.append(cve)
                     cves_total += 1
                     if len(acc.cves) > max_cves_par_machine:
-                        raise HTTPException(422, message_plafond_par_machine("cves", max_cves_par_machine))
+                        raise HTTPException(
+                            422,
+                            f"Plafond de CVE par machine atteint ({max_cves_par_machine}) : "
+                            "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+                        )
                     if cves_total > MAX_CVES_TOTAL:
                         raise HTTPException(422, f"Trop de CVE dans le fichier CSV EDR (ligne {num_ligne}).")
 
@@ -651,7 +663,11 @@ def lire(
                     acc.logiciels.append(logi)
                     logiciels_total += 1
                     if len(acc.logiciels) > max_logiciels_par_machine:
-                        raise HTTPException(422, message_plafond_par_machine("logiciels", max_logiciels_par_machine))
+                        raise HTTPException(
+                            422,
+                            f"Plafond de logiciels par machine atteint ({max_logiciels_par_machine}) : "
+                            "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+                        )
                     if logiciels_total > MAX_LOGICIELS_TOTAL:
                         raise HTTPException(422, f"Trop de logiciels dans le fichier CSV EDR (ligne {num_ligne}).")
     except csv.Error as exc:
