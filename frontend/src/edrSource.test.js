@@ -791,6 +791,73 @@ test("Lot A point 1 : corpsSynchroApiEdr joint code et disparues de l'alerte vue
   assert.equal(corpsSynchroApiEdr(true, { code: "cves_vides", disparues: -1 }), null);
 });
 
+test("Lot A point 1b : corpsSynchroApiEdr transmet parties_vides et messageAlerteReductionApi les nomme", () => {
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, {
+      code: "chute_importante",
+      disparues: 4,
+      actives: 6,
+      parties_vides: ["cves"],
+    }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4, parties_vides: ["cves"] },
+    },
+  );
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, {
+      code: "chute_importante",
+      disparues: 4,
+      actives: 6,
+      parties_vides: ["cves", "logiciels"],
+    }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4, parties_vides: ["cves", "logiciels"] },
+    },
+  );
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, {
+      code: "chute_importante",
+      disparues: 4,
+      actives: 6,
+      parties_vides: [],
+    }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4 },
+    },
+  );
+
+  const msgCves = messageAlerteReductionApi({
+    code: "chute_importante",
+    disparues: 4,
+    actives: 6,
+    parties_vides: ["cves"],
+  });
+  assert.match(msgCves, /4 sur 6/);
+  assert.match(msgCves, /CVE/);
+
+  const msgLogs = messageAlerteReductionApi({
+    code: "chute_importante",
+    disparues: 4,
+    actives: 6,
+    parties_vides: ["logiciels"],
+  });
+  assert.match(msgLogs, /4 sur 6/);
+  assert.match(msgLogs, /logiciels/);
+
+  const msgDeux = messageAlerteReductionApi({
+    code: "chute_importante",
+    disparues: 4,
+    actives: 6,
+    parties_vides: ["cves", "logiciels"],
+  });
+  assert.match(msgDeux, /4 sur 6/);
+  assert.match(msgDeux, /CVE/);
+  assert.match(msgDeux, /logiciels/);
+});
+
 test("Lot A point 2 : etatPartieCompteApi utilise l'etat de la lecture refusee en a_confirmer (Non lue, pas 0 CVE)", () => {
   const etatRefusee = {
     dernier_statut: "a_confirmer",

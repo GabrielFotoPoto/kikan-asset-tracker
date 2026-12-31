@@ -691,6 +691,18 @@
             "minimum": 0.0,
             "title": "Disparues",
             "type": "integer"
+          },
+          "parties_vides": {
+            "items": {
+              "enum": [
+                "cves",
+                "logiciels"
+              ],
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Parties Vides",
+            "type": "array"
           }
         },
         "required": [
@@ -713,6 +725,17 @@
           "disparues": {
             "title": "Disparues",
             "type": "integer"
+          },
+          "parties_vides": {
+            "items": {
+              "enum": [
+                "cves",
+                "logiciels"
+              ],
+              "type": "string"
+            },
+            "title": "Parties Vides",
+            "type": "array"
           }
         },
         "required": [

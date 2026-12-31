@@ -2216,3 +2216,94 @@ def test_lot_a_p2_lecture_refusee_lire_cves_desactive_puis_reactive_garde_non_lu
         assert etat["etat_logiciels_recue"] == "lue"
         assert etat["etat_cves"] == "lue"
         assert etat["etat_logiciels"] == "lue"
+
+
+def test_lot_a_p1_chute_importante_sans_parties_vides_refuse_chute_avec_cves_vides(
+    tmp_path, session_memoire, env_edr, monkeypatch
+):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    _peupler_cliche_api_complet(session_memoire, nb=6)
+
+    machines_2 = [_machine_spec(f"ZZ-TEST-H1-{i:03d}", f"ZZ-TEST-H1-PC-{i:03d}") for i in range(1, 3)]
+    logs_2 = [
+        {"machine_id": f"ZZ-TEST-H1-{i:03d}", "normalized_product": f"Prod-{i}", "normalized_installed_version": "1.0"}
+        for i in range(1, 3)
+    ]
+
+    scenario = {"logs": logs_2}
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": machines_2, "total_count": 2, "next_cursor": None})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": [], "total_count": 0, "next_cursor": None})
+        return _json_rep({"assets": scenario["logs"], "total_count": len(scenario["logs"]), "next_cursor": None})
+
+    # Validation d'entree : partie inconnue refusee (422)
+    with pytest.raises(ValidationError):
+        edr_sync.SynchroniserEdrIn(
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "parties_vides": ["autre"]},
+        )
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=True)
+
+        # GIVEN chute_importante (4) confirmee sans partie vide
+        # WHEN la lecture perd 4 machines ET toutes les CVE
+        # THEN rien n'est ecrit et l'etat repasse a_confirmer en nommant cves
+        res_refus = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4},
+            ssl_context=ctx_cli,
+        )
+        assert res_refus["statut"] == "a_confirmer"
+        assert res_refus["alerte_reduction"] == {
+            "code": "chute_importante",
+            "disparues": 4,
+            "actives": 6,
+            "parties_vides": ["cves"],
+        }
+        assert len(session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()) == 6
+        assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 6
+
+        # Si les logiciels tombent aussi a zero, confirmer seulement ["cves"] ne suffit pas
+        scenario["logs"] = []
+        res_refus_2 = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "parties_vides": ["cves"]},
+            ssl_context=ctx_cli,
+        )
+        assert res_refus_2["statut"] == "a_confirmer"
+        assert res_refus_2["alerte_reduction"] == {
+            "code": "chute_importante",
+            "disparues": 4,
+            "actives": 6,
+            "parties_vides": ["cves", "logiciels"],
+        }
+        assert len(session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()) == 6
+
+        # Confirmer ["cves"] quand seules les CVE sont vides -> accepte
+        scenario["logs"] = logs_2
+        res_ok = _executer_cycle(
+            session_memoire,
+            monkeypatch,
+            confirmer_disparitions=True,
+            alerte_confirmee={"code": "chute_importante", "disparues": 4, "parties_vides": ["cves"]},
+            ssl_context=ctx_cli,
+        )
+        assert res_ok["statut"] == "ok"
+        assert len(session_memoire.exec(select(EdrMachine).where(EdrMachine.disparue_le.is_(None))).all()) == 2
+        cves_actives_apres = session_memoire.exec(
+            select(EdrMachineCve)
+            .join(EdrMachine, EdrMachineCve.machine_id == EdrMachine.id)
+            .where(EdrMachine.disparue_le.is_(None))
+        ).all()
+        assert len(cves_actives_apres) == 0

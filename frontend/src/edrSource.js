@@ -187,12 +187,33 @@ export function messageErreurActionApiEdr(err, action = "synchroniser") {
   return errorText(err);
 }
 
+function normaliserPartiesVidesEdr(valeur) {
+  if (!Array.isArray(valeur)) return [];
+  const vues = new Set();
+  const res = [];
+  for (const partie of valeur) {
+    if ((partie === "cves" || partie === "logiciels") && !vues.has(partie)) {
+      vues.add(partie);
+      res.push(partie);
+    }
+  }
+  return res;
+}
+
 export function messageAlerteReductionApi(alerte) {
   if (!alerte) return "";
   const disparues = alerte.disparues ?? 0;
   const actives = alerte.actives ?? 0;
   if (alerte.code === "fichier_vide") return t("jetons.edr.api_chute_fichier_vide", { disparues, actives });
-  if (alerte.code === "chute_importante") return t("jetons.edr.api_chute_machines", { disparues, actives });
+  if (alerte.code === "chute_importante") {
+    const parties = normaliserPartiesVidesEdr(alerte.parties_vides);
+    const aCves = parties.includes("cves");
+    const aLogiciels = parties.includes("logiciels");
+    if (aCves && aLogiciels) return t("jetons.edr.api_chute_machines_et_cves_logiciels", { disparues, actives });
+    if (aCves) return t("jetons.edr.api_chute_machines_et_cves", { disparues, actives });
+    if (aLogiciels) return t("jetons.edr.api_chute_machines_et_logiciels", { disparues, actives });
+    return t("jetons.edr.api_chute_machines", { disparues, actives });
+  }
   if (alerte.code === "cves_vides") return t("jetons.edr.api_chute_cves", { actives });
   if (alerte.code === "logiciels_vides") return t("jetons.edr.api_chute_logiciels", { actives });
   if (alerte.code === "cves_et_logiciels_vides") return t("jetons.edr.api_chute_cves_et_logiciels", { actives });
@@ -216,12 +237,17 @@ export function corpsSynchroApiEdr(confirmerDisparitions = false, alerte = null)
   ) {
     return null;
   }
+  const alerteConfirmee = {
+    code: alerte.code,
+    disparues: alerte.disparues,
+  };
+  const parties = normaliserPartiesVidesEdr(alerte.parties_vides);
+  if (parties.length > 0) {
+    alerteConfirmee.parties_vides = parties;
+  }
   return {
     confirmer_disparitions: true,
-    alerte_confirmee: {
-      code: alerte.code,
-      disparues: alerte.disparues,
-    },
+    alerte_confirmee: alerteConfirmee,
   };
 }
 

@@ -828,6 +828,27 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
       alerte_confirmee: { code: "cves_et_logiciels_vides", disparues: 61 },
     });
 
+    // Lot A point 1b : chute_importante avec parties_vides=["cves"] -> message nomme les CVE et confirmation renvoie parties_vides
+    const syncAvantChute = appelsSync;
+    etatCourant = {
+      ...etatCourant,
+      en_cours: false,
+      dernier_statut: "a_confirmer",
+      alerte_reduction: { code: "chute_importante", disparues: 4, actives: 6, parties_vides: ["cves"] },
+    };
+    await page.reload();
+    await expect(carteApi).toContainText("4 sur 6");
+    await expect(carteApi).toContainText("CVE tombent aussi à zéro");
+    await carteApi.getByRole("button", { name: "Confirmer et remplacer la copie…" }).click();
+    await expect(dlg).toBeVisible();
+    await expect(dlg).toContainText("CVE tombent aussi à zéro");
+    await dlg.getByRole("button", { name: "Confirmer et remplacer" }).click();
+    await expect.poll(() => appelsSync).toBe(syncAvantChute + 1);
+    expect(dernierCorpsSync).toEqual({
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "chute_importante", disparues: 4, parties_vides: ["cves"] },
+    });
+
     // Lot A point 2 : en a_confirmer, lecture refusee faite avec lire_cves desactive puis reactive
     // -> badge sous "Lecture recue, non enregistree" dit "CVE : Non lue", tuile conserve 19.
     etatCourant = {

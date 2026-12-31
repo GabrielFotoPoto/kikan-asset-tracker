@@ -192,11 +192,14 @@ CodeAlerteReduction = Literal[
     "cves_et_logiciels_vides",
 ]
 
+PartieVideEdr = Literal["cves", "logiciels"]
+
 
 class AlerteReductionEdrOut(BaseModel):
     code: str
     disparues: int
     actives: int
+    parties_vides: list[PartieVideEdr] = Field(default_factory=list)
 
 
 class CompteImportEdrOut(BaseModel):
@@ -784,6 +787,13 @@ def _comparer(
 
     nb_actives = len(actives)
     nb_disp = len(disparues)
+    cves_vides = verifier_cves_vide and lecture.cves_total == 0 and cves_actives > MIN_DISPARUES
+    logiciels_vides = verifier_logiciels_vide and lecture.logiciels_total == 0 and logiciels_actifs > MIN_DISPARUES
+    parties_vides = [
+        nom
+        for nom, vide in (("cves", cves_vides), ("logiciels", logiciels_vides))
+        if vide
+    ]
     alerte: Optional[dict] = None
     confirmation = False
     if nb_actives > 0:
@@ -793,9 +803,9 @@ def _comparer(
         elif nb_disp > max(MIN_DISPARUES, PART_DISPARUES * nb_actives) or (nb_actives >= 2 and nb_disp * 2 >= nb_actives):
             confirmation = True
             alerte = {"code": "chute_importante", "disparues": nb_disp, "actives": nb_actives}
+            if parties_vides:
+                alerte["parties_vides"] = parties_vides
     if not confirmation:
-        cves_vides = verifier_cves_vide and lecture.cves_total == 0 and cves_actives > MIN_DISPARUES
-        logiciels_vides = verifier_logiciels_vide and lecture.logiciels_total == 0 and logiciels_actifs > MIN_DISPARUES
         if cves_vides and logiciels_vides:
             confirmation = True
             alerte = {
@@ -1134,6 +1144,19 @@ def supprimer_source(
     return effacees
 
 
+def _parties_vides_valides(valeur: object) -> Optional[set[str]]:
+    if valeur is None:
+        return set()
+    if not isinstance(valeur, (list, tuple, set)):
+        return None
+    ensemble: set[str] = set()
+    for item in valeur:
+        if item not in ("cves", "logiciels"):
+            return None
+        ensemble.add(item)
+    return ensemble
+
+
 def _alerte_couverte_par_confirmation(
     alerte: Optional[dict],
     alerte_confirmee: Optional[dict],
@@ -1157,7 +1180,13 @@ def _alerte_couverte_par_confirmation(
         or disp_confirme < 0
     ):
         return False
-    return disp_actuel <= disp_confirme
+    if disp_actuel > disp_confirme:
+        return False
+    parties_actuelles = _parties_vides_valides(alerte.get("parties_vides"))
+    parties_confirmees = _parties_vides_valides(alerte_confirmee.get("parties_vides"))
+    if parties_actuelles is None or parties_confirmees is None:
+        return False
+    return parties_actuelles.issubset(parties_confirmees)
 
 
 def enregistrer_cliche_api(

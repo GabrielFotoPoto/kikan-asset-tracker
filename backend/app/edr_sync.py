@@ -184,6 +184,7 @@ class AlerteConfirmationEdrIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     code: edr_import.CodeAlerteReduction
     disparues: StrictInt = Field(ge=0)
+    parties_vides: list[edr_import.PartieVideEdr] = Field(default_factory=list, max_length=2)
 
 
 class SynchroniserEdrIn(BaseModel):

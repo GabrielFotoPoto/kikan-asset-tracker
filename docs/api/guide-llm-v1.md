@@ -48,7 +48,7 @@ Entrees (* = requis, =valeur par defaut) :
 - AccesIn : application_id*:int, acces:bool=true, note:str?
 - ActualisationIn : appliquer:bool, empreinte:str?
 - AjoutAppareils : asset_ids:[int], identifiants:str?, libelle:str?, pilote:bool
-- AlerteConfirmationEdrIn : code*:fichier_vide|chute_importante|cves_vides|logiciels_vides|cves_et_logiciels_vides, disparues*:int
+- AlerteConfirmationEdrIn : code*:fichier_vide|chute_importante|cves_vides|logiciels_vides|cves_et_logiciels_vides, disparues*:int, parties_vides:[cves|logiciels]
 - ApercuCorrectifIn : reference*:str
 - ApplicationIn : nom*:str, description:str?, entite_code:str?, actif:bool=true
 - ApplicationModificationIn : nom*:str, description:str?, entite_code:str?, actif:bool?
@@ -138,7 +138,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - ActionExploitationOut : simulation:bool, resultat:str, operation:str, apercu:{str:int|str|bool?}, confirmation:ConfirmationProposeeOut?
 - ActiviteTicketsOut : crees:int, resolus:int, fermes:int, annules:int, stock_ouvert:StockTicketsOut, evolution_mensuelle:[EvolutionTicketsOut], par_canal:[CanalTotalOut]
 - ActualisationAvisOut : reference_certfr:str, differences:[DifferenceAvisOut], empreinte:str?, applique:bool, erreur:str?
-- AlerteReductionEdrOut : code:str, disparues:int, actives:int
+- AlerteReductionEdrOut : code:str, disparues:int, actives:int, parties_vides:[cves|logiciels]
 - AnnulationImportOut : annulable:bool, statut:str, a_supprimer:{str:int}, deja_absents:int, bloquants:[str]
 - AnomalieOut : user_id:int, matricule:str?, salarie:str, entite:str?, application:str, anomalie:str, acces_id:int
 - AnomaliesOut : count:int, anomalies:[AnomalieOut]
