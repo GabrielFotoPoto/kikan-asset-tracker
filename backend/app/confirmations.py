@@ -39,7 +39,8 @@ from sqlalchemy.orm import Session as SessionOrm
 from sqlmodel import Session, select
 
 from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_api, arrivees, besoins_api, besoins_service, depart_api,
-               confirmation_regles as regles, correctifs, duplication_materiel, durees_jetons_assistant, echeance_api, resultats,
+               confirmation_regles as regles, correctifs, correctifs_import, duplication_materiel, durees_jetons_assistant, echeance_api,
+               plafond_tickets, resultats,
                integration, mailer, parametrage_api, postes, postes_api, postes_demandes, remise_api,
                tickets as tickets_svc, tickets_securite_api, tickets_suivi_api, correctifs_appareils_api)
 from .asset_catalog import AssetCatalog
@@ -48,8 +49,8 @@ from .catalogs import nom_actif
 from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
-                     Confirmation, CoutRemplacement, Entite, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service, Ticket,
-                     TicketNature, User, UserApplication, utcnow)
+                     Confirmation, CoutRemplacement, Entite, ExternalLink, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service,
+                     Ticket, TicketNature, User, UserApplication, utcnow)
 from .scope import Scope, compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -86,6 +87,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
          "charte_depot": "charte", "charte_archivage": "charte",
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket", "ticket_correctif": "ticket",
+         "ticket_correctif_creation": "ticket",
          "ticket_securite_suspicion": "ticket",
          "ticket_statut": "ticket", "ticket_commentaire": "ticket",
          **{g: "ticket" for g in regles.GENRES_CORRECTIF_APPAREILS},
@@ -110,6 +112,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket, "ticket_correctif": Ticket,
+          "ticket_correctif_creation": Ticket,
           "ticket_securite_suspicion": Ticket,
           "ticket_statut": Ticket, "ticket_commentaire": Ticket,
           **{g: Ticket for g in regles.GENRES_CORRECTIF_APPAREILS},
@@ -419,6 +422,8 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_securite_dossier": {"reference": 40, "sous_categorie": 50, "notification_cnil_requise": 30,
                                       "cause_racine": 3000, "actions_correctives": 3000},
           "ticket_correctif": {"reference": 40, "lien": correctifs.LIEN_MAX, **correctifs.TEXTES_MAX},
+          "ticket_correctif_creation": {"id_externe": 100, "reference": 40, "lien": correctifs.LIEN_MAX,
+                                        "titre": correctifs_import.TITRE_TICKET_MAX},
           "ticket_statut": {"reference": 40, "statut_precedent": 20, "statut": 20},
           "ticket_commentaire": {"reference": 40},   # le commentaire garde ses sauts de ligne : traite a part
           "ticket_correctif_appareils_ajout": {"reference": 40, "libelle": 200},
@@ -1176,6 +1181,27 @@ def _ecrire_ticket_correctif(session: Session, contenu: dict, portee, account: A
                                              account=account, acteur=acteur)
 
 
+def _ecrire_ticket_correctif_creation(session: Session, systeme: str, contenu: dict, portee, token: ApiToken,
+                                      account: Account, acteur: str, preparation) -> dict:
+    if not portee.allows(None):
+        raise arrivees.Refus(404, "hors perimetre")
+    ext_id = contenu["id_externe"]
+    if preparation is None or integration.get_link(session, systeme, "ticket", ext_id) is not None:
+        return {"resultat": resultats.INCHANGE, "id": None}
+    identite = plafond_tickets.Identite(systeme=systeme, actor=acteur, token_id=token.id)
+    plafond_tickets.controler(session, identite, "api")
+    ticket = correctifs_import.creer_ticket_certfr(session, account, preparation, titre=contenu.get("titre"),
+                                                   canal="api", actor_name=acteur)
+    session.add(ExternalLink(systeme=systeme, objet="ticket", externe_id=ext_id, kikan_id=ticket.id))
+    session.flush()
+    plafond_tickets.controler(session, identite, "api", creation_en_cours=True)
+    traces = [("ticket_creation", ticket.reference,
+               f"nature={ticket.nature_code} criticite={ticket.criticite} avis={preparation.reference}")]
+    if preparation.copie:
+        traces.append(("ticket_correctif_avis_import", ticket.reference, preparation.reference))
+    return {"resultat": resultats.CREE, "id": ticket.id, "reference": ticket.reference, "traces": traces}
+
+
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
@@ -1192,6 +1218,9 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
         return _ecrire_tickets_securite(session, genre, contenu, portee, account, _role(account), acteur)
     if genre == "ticket_correctif":
         return _ecrire_ticket_correctif(session, contenu, portee, account, acteur)
+    if genre == "ticket_correctif_creation":
+        return _ecrire_ticket_correctif_creation(session, systeme, contenu, portee, token, account, acteur,
+                                                 session.info.pop("preparation_correctif", None))
     if genre in regles.GENRES_TICKETS_SUIVI:
         return tickets_suivi_api.ecrire(session, genre, contenu, portee, account)
     if genre in regles.GENRES_CORRECTIF_APPAREILS:
@@ -1364,6 +1393,9 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
                 f"violation={bool(contenu_avant.get('violation_donnees_potentielle'))} ; {base}")
     if genre == "ticket_correctif":
         return regles.action_clic(genre), str(contenu_avant.get("reference")), f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
+    if genre == "ticket_correctif_creation":
+        return (regles.action_clic(genre), str(resultat.get("reference") or contenu_avant.get("id_externe")),
+                f"avis={contenu_avant.get('reference')} ; {base}")
     if genre == "besoins_correction":
         return regles.action_clic(genre), regles.cible_de(genre, contenu_avant), f"champs={','.join(resultat.get('champs') or [])} ; {base}"
     if genre in regles.GENRES_ACTIONS or genre in regles.GENRES_SUPPRESSIONS:
@@ -1485,8 +1517,8 @@ def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirma
         comptes_entites_actions.verrouiller_avant_clic(session, genre, conf.contenu, account)
         return
     # Commentaire, qualification ou decision signes : le compte se prend avant la confirmation et la ligne ecrite.
-    if genre in ("ticket_correctif", "ticket_securite_niveau", "poste_demande_acceptation", "poste_demande_refus",
-                 *regles.GENRES_TICKETS_SUIVI, "ticket_correctif_appareil_maj"):
+    if genre in ("ticket_correctif", "ticket_correctif_creation", "ticket_securite_niveau", "poste_demande_acceptation",
+                 "poste_demande_refus", *regles.GENRES_TICKETS_SUIVI, "ticket_correctif_appareil_maj"):
         tickets_svc.retenir_comptes(session, account.id)
         return
     salaries = _salaries_vises(session, genre, conf)
@@ -1555,6 +1587,29 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     conf_initiale = _de_ce_compte(session, conf_id, account, verrou=False)
     porter_jeton(conf_initiale.token_id)   # la requete est une session de personne : les traces `api:` sont celles de ce jeton
     genre = regles.genre_de(conf_initiale.operation)
+    preparation = None
+    if genre == "ticket_correctif_creation":
+        from .apitoken import token_scope
+        token_init = session.get(ApiToken, conf_initiale.token_id)
+        deleg_init = session.get(ApiDelegation, conf_initiale.delegation_id)
+        maintenant_init = utcnow()
+        droits_init = regles.droits_effectifs(token_init.droits, _role(account), token_init.roles_delegants) \
+            if jeton_assistant_utilisable(token_init, account) else frozenset()
+        verdict_init = regles.verdict_clic(
+            statut=conf_initiale.statut, expire_le=conf_initiale.expire_le, maintenant=maintenant_init,
+            jti_confirmation=conf_initiale.jti, jti_session=clic.jti,
+            delegation_active=deleg_init is not None and delegation_active(session, deleg_init, maintenant_init),
+            empreinte_stockee=conf_initiale.empreinte, empreinte_envoyee=clic.empreinte,
+            empreinte_recalculee=regles.empreinte(conf_initiale.operation, conf_initiale.cible,
+                                                  conf_initiale.contenu or {}, conf_initiale.version_contrat),
+            droit_present=regles.DROIT_ECRITURE[genre] in droits_init)
+        contenu_init = dict(conf_initiale.contenu or {})
+        portee_init = regles.intersection_portee(token_scope(session, token_init), compute_scope(session, account))
+        if (verdict_init.code == 200 and portee_init.allows(None)
+                and integration.get_link(session, _systeme(token_init, conf_initiale), "ticket",
+                                         contenu_init["id_externe"]) is None):
+            preparation = correctifs_import.preparer(session, contenu_init["reference"],
+                                                     cle=f"jeton:{conf_initiale.token_id}")
     _verrouiller_avant_confirmation(session, genre, conf_initiale, account)
     conf = _de_ce_compte(session, conf_id, account, verrou=True)
     token = session.get(ApiToken, conf.token_id)
@@ -1575,7 +1630,17 @@ def valider(session: Session, conf_id: str, clic: Clic, taches=None) -> dict:
     with _verrou_du_clic(genre) as seul:
         if not seul:   # meme ecriture deja en cours ailleurs (ecran ou /v1) : refus immediat, rien d'ecrit ni de trace
             _refuser(session, conf, regles.Verdict(409, "annulee", "situation_modifiee"))
-        resultat = _executer_et_valider(session, conf, token, account, contenu_avant, clic.ip)
+        if preparation is not None:
+            session.info["preparation_correctif"] = preparation
+        try:
+            resultat = _executer_et_valider(session, conf, token, account, contenu_avant, clic.ip)
+        except plafond_tickets.PlafondCreationsAtteint as refus:
+            session.rollback()
+            plafond_tickets.tracer(plafond_tickets.Identite(systeme=_systeme(token, conf), actor=f"api:{token.nom}",
+                                                            token_id=token.id), refus)
+            raise
+        finally:
+            session.info.pop("preparation_correctif", None)
     session.info.pop("refs_stockees_confirmation", None)
     if resultat.get("piece_jointe_a_supprimer"):
         from . import attachments as att_svc

@@ -54,7 +54,7 @@ ROLE_DROITS = {
         "parametrage_lecture", "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
         "postes_validation", "postes_code_ecriture", "chartes_lecture", "chartes_ecriture",
         "tickets_securite_lecture", "tickets_securite_ecriture", "correctifs_lecture", "correctifs_ecriture",
-        "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
+        "tickets_suivi_ecriture", "correctifs_appareils_ecriture", "correctifs_creation",
         "vm_lecture",
     }) | lectures_regles.DROITS_LECTURES | audit_revues_regles.DROITS | exploitation_regles.DROITS | connecteurs_regles.DROITS
     | exploitation.DROITS | connecteurs.DROITS | revues_rgpd.DROITS | comptes_entites.DROITS | suppressions.DROITS,
@@ -131,6 +131,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
                 ("POST", "/v1/tickets/{reference}/securite/niveau"): "ticket_securite_niveau",
                 ("DELETE", "/v1/tickets/{reference}/securite/suspicion"): "ticket_securite_suspicion",
                 ("PUT", "/v1/tickets/{reference}/correctif"): "ticket_correctif",
+                ("PUT", "/v1/correctifs/{id_externe}"): "ticket_correctif_creation",
                 ("POST", "/v1/tickets/{reference}/statut"): "ticket_statut",
                 ("POST", "/v1/tickets/{reference}/commentaires"): "ticket_commentaire",
                 ("POST", "/v1/tickets/{reference}/correctif/appareils"): "ticket_correctif_appareils_ajout",
@@ -171,6 +172,7 @@ CONFIRMABLES = {("PUT", "/v1/users/{id_externe}"): "users", ("PUT", "/v1/assets/
 # Ecritures /v1 permises a un assistant sans confirmation : une demande que l'informatique valide elle-meme ensuite.
 SANS_CONFIRMATION = {("POST", "/v1/referentiels/postes/demandes")}
 LECTURES_PAR_POST = {("POST", lectures_regles.RECHERCHE_V1), ("POST", audit_revues_regles.RECHERCHE_LIGNES_V1),
+                     ("POST", "/v1/correctifs/apercu"),
                      *(("POST", chemin) for chemin in connecteurs.APERCUS_GLPI_V1)}
 DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arrivees": "arrivees_ecriture",
                   "corrections": "users_correction", "materiel_correction": "materiel_correction",
@@ -201,6 +203,7 @@ DROIT_ECRITURE = {"users": "users_ecriture", "assets": "assets_ecriture", "arriv
                   "ticket_securite_niveau": "tickets_securite_ecriture",
                   "ticket_securite_suspicion": "tickets_securite_ecriture",
                   "ticket_correctif": "correctifs_ecriture",
+                  "ticket_correctif_creation": "correctifs_creation",
                   "ticket_statut": "tickets_suivi_ecriture", "ticket_commentaire": "tickets_suivi_ecriture",
                   "ticket_correctif_appareils_ajout": "correctifs_appareils_ecriture",
                   "ticket_correctif_appareil_maj": "correctifs_appareils_ecriture",
@@ -314,6 +317,7 @@ OPERATIONS = {
     "ticket_securite_dossier.modifier": "Mise à jour du dossier de sécurité d'un ticket",
     "ticket_securite_suspicion.ecarter": "Suspicion de sécurité d'un ticket écartée (rien à qualifier)",
     "ticket_correctif.modifier": "Mise à jour de la fiche du correctif d'un ticket",
+    "ticket_correctif_creation.creer": "Création d'un ticket de correctif depuis un avis CERT-FR",
     "ticket_statut.modifier": "Changement de statut d'un ticket",
     "ticket_commentaire.ajouter": "Commentaire public sur un ticket (visible par le salarié)",
     "ticket_correctif_appareils_ajout.ajouter": "Ajout d'appareils à un ticket de correctif",
@@ -457,6 +461,8 @@ CHAMPS = {
                          ("importance_choisie", "Importance (recalcule l'échéance)"), ("analyse", "Analyse d'applicabilité"),
                          ("contournement", "Contournement"), ("correctif_disponible", "Correctif publié par l'éditeur"),
                          ("exploitation", "Exploitation de la faille")),
+    "ticket_correctif_creation": (("id_externe", "Identifiant externe"), ("reference", "Référence CERT-FR"),
+                                  ("lien", "Lien de l'avis"), ("titre", "Titre du ticket")),
     "ticket_statut": (("reference", "Référence du ticket"), ("statut_precedent", "Statut actuel"),
                       ("statut", "Nouveau statut")),
     "ticket_commentaire": (("reference", "Référence du ticket"), ("contenu", "Commentaire public")),
@@ -514,7 +520,7 @@ DROITS_RESERVES_ASSISTANT = frozenset({
     "parametrage_ecriture", "parametrage_suppression", "parametrage_fusion",
     "postes_validation", "postes_code_ecriture", "chartes_ecriture",
     "tickets_securite_ecriture",
-    "tickets_suivi_ecriture", "correctifs_appareils_ecriture",
+    "tickets_suivi_ecriture", "correctifs_appareils_ecriture", "correctifs_creation",
     "materiel_duplication",
 }) | frozenset(exploitation.DROIT_DU_GENRE.values()) \
    | frozenset(connecteurs.DROIT_DU_GENRE.values()) \
@@ -619,6 +625,7 @@ _OPERATIONS_FIXES = {
     "ticket_securite_dossier": "ticket_securite_dossier.modifier",
     "ticket_securite_suspicion": "ticket_securite_suspicion.ecarter",
     "ticket_correctif": "ticket_correctif.modifier",
+    "ticket_correctif_creation": "ticket_correctif_creation.creer",
     "ticket_statut": "ticket_statut.modifier",
     "ticket_commentaire": "ticket_commentaire.ajouter",
     "ticket_correctif_appareils_ajout": "ticket_correctif_appareils_ajout.ajouter",
@@ -691,6 +698,7 @@ ESPACE_CIBLE = {"users": "user", "arrivees": "user", "corrections": "user", "ass
                 "ticket_securite_niveau": "ticket_securite_niveau",
                 "ticket_securite_suspicion": "ticket_securite_suspicion",
                 "ticket_securite_dossier": "ticket_securite_dossier", "ticket_correctif": "ticket_correctif",
+                "ticket_correctif_creation": "ticket_correctif_creation",
                 "ticket_statut": "ticket_statut", "ticket_commentaire": "ticket_commentaire",
                 "materiel_duplication": "materiel_duplication",
                 **{g: g for g in GENRES_CORRECTIF_APPAREILS},
@@ -724,6 +732,7 @@ ACTION_CLIC = {"materiel_correction": "api_materiel_correction", "besoins_correc
                "ticket_securite_niveau": "api_ticket_securite_niveau",
                "ticket_securite_suspicion": "api_ticket_securite_suspicion",
                "ticket_securite_dossier": "api_ticket_securite_maj", "ticket_correctif": "api_ticket_correctif_maj",
+               "ticket_correctif_creation": "api_ticket_correctif_creation",
                "ticket_statut": "api_ticket_statut", "ticket_commentaire": "api_ticket_commentaire",
                "ticket_correctif_appareils_ajout": "api_ticket_correctif_appareils_ajout",
                "ticket_correctif_appareil_maj": "api_ticket_correctif_appareil_maj",
@@ -820,6 +829,8 @@ def cible_de(genre: str, contenu: dict) -> str:
         return f"tickets/{str(contenu['reference']).upper()}/securite"
     if genre == "ticket_correctif":
         return f"tickets/{str(contenu['reference']).upper()}/correctif"
+    if genre == "ticket_correctif_creation":
+        return f"correctifs/{contenu['id_externe']}"
     if genre in GENRES_TICKETS_SUIVI:
         return cible_suivi(contenu["reference"], genre)
     if genre == "ticket_correctif_appareils_ajout":   # empreinte du lot : la cible ne nomme aucun materiel

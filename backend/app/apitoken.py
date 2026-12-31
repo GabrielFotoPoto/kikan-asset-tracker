@@ -54,7 +54,7 @@ PREFIX = "kik_"
 DROITS = (
     "assets_lecture", "assets_ecriture", "materiel_correction", "materiel_duplication", "users_lecture", "users_ecriture",
     "tickets_lecture", "tickets_ecriture", "tickets_creation", "tickets_proposition", "tickets_interne", "tickets_suivi_ecriture",
-    "correctifs_appareils_ecriture",
+    "correctifs_appareils_ecriture", "correctifs_creation",
     "referentiels_lecture", "postes_demande", "arrivees_ecriture", "users_correction",
     "besoins_lecture", "besoins_ecriture", "besoins_statut", "depart_ecriture",
     "remises_lecture", "remises_ecriture", "documents_lecture", "applications_lecture", "applications_ecriture",

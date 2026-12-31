@@ -242,6 +242,9 @@ describe("recu", () => {
     assert.equal(libelleBouton("ticket_correctif.modifier"), "Valider et modifier la fiche du correctif");
     assert.equal(texteRecu("ticket_correctif.modifier", "modifie", "42"), "Fiche du correctif modifiée : référence Kikan 42.");
     assert.deepEqual(lienReference("ticket_correctif.modifier", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
+    assert.equal(libelleBouton("ticket_correctif_creation.creer"), "Valider et créer le ticket de correctif");
+    assert.equal(texteRecu("ticket_correctif_creation.creer", "cree", "42"), "Ticket de correctif créé : référence Kikan 42.");
+    assert.deepEqual(lienReference("ticket_correctif_creation.creer", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
   });
   it("actions d'exploitation (lot 1h) : boutons, recus, lien vers le parametrage et motif d'echec", () => {
     assert.equal(libelleBouton("emails_test.envoyer"), "Valider et m'envoyer un e-mail de test");
