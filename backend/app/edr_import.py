@@ -184,6 +184,15 @@ class SourceEdrOut(BaseModel):
     nb_logiciels: int
 
 
+CodeAlerteReduction = Literal[
+    "fichier_vide",
+    "chute_importante",
+    "cves_vides",
+    "logiciels_vides",
+    "cves_et_logiciels_vides",
+]
+
+
 class AlerteReductionEdrOut(BaseModel):
     code: str
     disparues: int
@@ -1125,6 +1134,32 @@ def supprimer_source(
     return effacees
 
 
+def _alerte_couverte_par_confirmation(
+    alerte: Optional[dict],
+    alerte_confirmee: Optional[dict],
+) -> bool:
+    """Vrai si aucune alerte n'est active ou si l'alerte confirmee couvre exactement celle-ci."""
+    if alerte is None:
+        return True
+    if not isinstance(alerte_confirmee, dict):
+        return False
+    code_actuel = alerte.get("code")
+    code_confirme = alerte_confirmee.get("code")
+    disp_actuel = alerte.get("disparues")
+    disp_confirme = alerte_confirmee.get("disparues")
+    if (
+        not isinstance(code_actuel, str)
+        or code_actuel != code_confirme
+        or isinstance(disp_actuel, bool)
+        or isinstance(disp_confirme, bool)
+        or not isinstance(disp_actuel, int)
+        or not isinstance(disp_confirme, int)
+        or disp_confirme < 0
+    ):
+        return False
+    return disp_actuel <= disp_confirme
+
+
 def enregistrer_cliche_api(
     session: Session,
     machines: list[MachineLue],
@@ -1142,6 +1177,7 @@ def enregistrer_cliche_api(
     logiciels_machine_inconnue: int = 0,
     lire_cves: bool = False,
     lire_logiciels: bool = False,
+    alerte_confirmee: Optional[dict] = None,
 ) -> tuple[str, dict, Optional[dict]]:
     """Ecrit atomiquement un cliche EDR issu de l'API dans la source unique en mode 'api'.
 
@@ -1210,7 +1246,10 @@ def enregistrer_cliche_api(
         "colonnes_ignorees": 0,
         "sans_date": lecture.sans_date,
     }
-    if plan.confirmation_requise and not confirmer_disparitions:
+    if plan.confirmation_requise and (
+        not confirmer_disparitions
+        or not _alerte_couverte_par_confirmation(plan.alerte_reduction, alerte_confirmee)
+    ):
         return "a_confirmer", compte, plan.alerte_reduction
 
     maintenant = utcnow()

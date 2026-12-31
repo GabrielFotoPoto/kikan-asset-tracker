@@ -40,7 +40,7 @@ import time
 from typing import Literal, Optional, Protocol
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 from sqlalchemy import text
 from sqlmodel import Session
 
@@ -180,9 +180,24 @@ class ConnecteurEdrApi(Protocol):
 
 # --- Modeles Pydantic pour les routes internes et /v1 ---
 
+class AlerteConfirmationEdrIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: edr_import.CodeAlerteReduction
+    disparues: StrictInt = Field(ge=0)
+
+
 class SynchroniserEdrIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     confirmer_disparitions: bool = False
+    alerte_confirmee: Optional[AlerteConfirmationEdrIn] = None
+
+    @model_validator(mode="after")
+    def _verifier_alerte_confirmee(self) -> "SynchroniserEdrIn":
+        if self.confirmer_disparitions and self.alerte_confirmee is None:
+            raise ValueError("L'alerte confirmée (code et disparues) est requise pour confirmer.")
+        if not self.confirmer_disparitions and self.alerte_confirmee is not None:
+            raise ValueError("L'alerte confirmée ne peut être fournie que pour une confirmation.")
+        return self
 
 
 class EtatApiEdrOut(BaseModel):
@@ -199,6 +214,8 @@ class EtatApiEdrOut(BaseModel):
     prochain_essai_le: Optional[str] = None
     etat_cves: Literal["lue", "non_lue"] = "non_lue"
     etat_logiciels: Literal["lue", "non_lue"] = "non_lue"
+    etat_cves_recue: Optional[Literal["lue", "non_lue"]] = None
+    etat_logiciels_recue: Optional[Literal["lue", "non_lue"]] = None
     alerte_reduction: Optional[edr_import.AlerteReductionEdrOut] = None
     compte: Optional[edr_import.CompteImportEdrOut] = None
     cves_machine_inconnue: Optional[int] = None
@@ -539,6 +556,12 @@ def lire_etat_api(session: Session) -> dict:
     if statut not in ("ok", "erreur", "a_confirmer"):
         statut = None
     etat_cves, etat_log = lire_etats_parties_api(session, reglages=reglages)
+    etat_cves_recue = brut.get("etat_cves_recue") if statut == "a_confirmer" else None
+    if etat_cves_recue not in ("lue", "non_lue"):
+        etat_cves_recue = None
+    etat_log_recue = brut.get("etat_logiciels_recue") if statut == "a_confirmer" else None
+    if etat_log_recue not in ("lue", "non_lue"):
+        etat_log_recue = None
     return {
         "en_cours": synchro_en_cours(),
         "mode_actif": reglages["mode"],
@@ -553,6 +576,8 @@ def lire_etat_api(session: Session) -> dict:
         "prochain_essai_le": brut.get("prochain_essai_le"),
         "etat_cves": etat_cves,
         "etat_logiciels": etat_log,
+        "etat_cves_recue": etat_cves_recue,
+        "etat_logiciels_recue": etat_log_recue,
         "alerte_reduction": brut.get("alerte_reduction"),
         "compte": brut.get("compte"),
         "cves_machine_inconnue": brut.get("cves_machine_inconnue"),
@@ -691,6 +716,7 @@ def _enregistrer_resultat_sync(
     confirmer_disparitions: bool,
     action_audit: str,
     ip: Optional[str],
+    alerte_confirmee: Optional[dict] = None,
 ) -> dict:
     maintenant = utcnow()
     delai_retry = int(reglages["delai_nouvel_essai_minutes"])
@@ -760,6 +786,7 @@ def _enregistrer_resultat_sync(
             logiciels_machine_inconnue=collecte.logiciels_machine_inconnue,
             lire_cves=bool(reglages["lire_cves"]),
             lire_logiciels=bool(reglages["lire_logiciels"]),
+            alerte_confirmee=alerte_confirmee,
         )
         if statut_ecrit == "a_confirmer":
             prochain = maintenant + timedelta(hours=freq_h)
@@ -769,6 +796,8 @@ def _enregistrer_resultat_sync(
                 "dernier_motif": edr_import.CONFIRMATION_REQUISE,
                 "dernier_essai_le": _iso_utc(maintenant),
                 "prochain_essai_le": _iso_utc(prochain),
+                "etat_cves_recue": collecte.etat_cves,
+                "etat_logiciels_recue": collecte.etat_logiciels,
                 "alerte_reduction": alerte,
                 "compte": compte,
                 "cves_machine_inconnue": collecte.cves_machine_inconnue,
@@ -795,6 +824,8 @@ def _enregistrer_resultat_sync(
                 "prochain_essai_le": nouvel_etat["prochain_essai_le"],
                 "etat_cves": precedent.get("etat_cves", "non_lue"),
                 "etat_logiciels": precedent.get("etat_logiciels", "non_lue"),
+                "etat_cves_recue": collecte.etat_cves,
+                "etat_logiciels_recue": collecte.etat_logiciels,
                 "alerte_reduction": alerte,
                 "compte": compte,
                 "cves_machine_inconnue": collecte.cves_machine_inconnue,
@@ -810,6 +841,8 @@ def _enregistrer_resultat_sync(
             "prochain_essai_le": _iso_utc(prochain),
             "etat_cves": collecte.etat_cves,
             "etat_logiciels": collecte.etat_logiciels,
+            "etat_cves_recue": None,
+            "etat_logiciels_recue": None,
             "alerte_reduction": None,
             "compte": compte,
             "cves_machine_inconnue": collecte.cves_machine_inconnue,
@@ -839,6 +872,7 @@ def _executer_cycle_sans_session_ouverte(
     confirmer_disparitions: bool,
     action_audit: str,
     ip: Optional[str],
+    alerte_confirmee: Optional[dict] = None,
     ssl_context: ssl.SSLContext | None = None,
     connecteur: ConnecteurEdrApi | None = None,
 ) -> dict:
@@ -869,6 +903,7 @@ def _executer_cycle_sans_session_ouverte(
                 confirmer_disparitions=confirmer_disparitions,
                 action_audit=action_audit,
                 ip=ip,
+                alerte_confirmee=alerte_confirmee,
             )
         except Exception as exc:  # noqa: BLE001
             session.rollback()
@@ -889,6 +924,7 @@ def _executer_cycle_sans_session_ouverte(
                 confirmer_disparitions=confirmer_disparitions,
                 action_audit=action_audit,
                 ip=ip,
+                alerte_confirmee=alerte_confirmee,
             )
         except Exception as exc_err:  # noqa: BLE001
             session_err.rollback()
@@ -942,10 +978,13 @@ def lancer_synchro_arriere_plan(
     *,
     acteur: str,
     confirmer_disparitions: bool = False,
+    alerte_confirmee: Optional[dict] = None,
     action_audit: str = "edr_api_sync",
     ip: Optional[str] = None,
 ) -> dict:
     """Valide les prerequis puis lance la synchronisation API EDR en arriere-plan (202, 409, 422 ou 503)."""
+    if confirmer_disparitions and alerte_confirmee is None:
+        raise HTTPException(422, "L'alerte confirmée (code et disparues) est requise pour confirmer.")
     reglages = edr_socle.lire_reglages(session)
     if not reglages["actif"]:
         raise HTTPException(422, "Source EDR désactivée")
@@ -968,6 +1007,7 @@ def lancer_synchro_arriere_plan(
         lambda: _executer_cycle_sans_session_ouverte(
             acteur=acteur,
             confirmer_disparitions=confirmer_disparitions,
+            alerte_confirmee=alerte_confirmee,
             action_audit=action_audit,
             ip=ip,
         )

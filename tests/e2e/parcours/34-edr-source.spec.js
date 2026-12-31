@@ -731,8 +731,10 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
       body: JSON.stringify(etatCourant),
     });
   });
+  let dernierCorpsSync = null;
   await page.route("**/api/edr/api/synchroniser", (route) => {
     appelsSync += 1;
+    dernierCorpsSync = route.request().postDataJSON();
     etatCourant = { ...etatCourant, en_cours: true };
     return route.fulfill({
       status: 202,
@@ -815,6 +817,35 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     await dlg.getByRole("button", { name: "Annuler" }).click();
     await expect(dlg).toHaveCount(0);
     expect(appelsSync, "aucune requete de remplacement apres annulation").toBe(syncAvant);
+
+    // Lot A point 1 : confirmer envoie code et disparues de l'alerte vue
+    await carteApi.getByRole("button", { name: "Confirmer et remplacer la copie…" }).click();
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Confirmer et remplacer" }).click();
+    await expect.poll(() => appelsSync).toBe(syncAvant + 1);
+    expect(dernierCorpsSync).toEqual({
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "cves_et_logiciels_vides", disparues: 61 },
+    });
+
+    // Lot A point 2 : en a_confirmer, lecture refusee faite avec lire_cves desactive puis reactive
+    // -> badge sous "Lecture recue, non enregistree" dit "CVE : Non lue", tuile conserve 19.
+    etatCourant = {
+      ...etatCourant,
+      en_cours: false,
+      dernier_statut: "a_confirmer",
+      etat_cves: "lue",
+      etat_logiciels: "lue",
+      etat_cves_recue: "non_lue",
+      etat_logiciels_recue: "lue",
+      alerte_reduction: { code: "logiciels_vides", disparues: 42, actives: 42 },
+      compte: { ...etatCourant.compte, cves: 0, logiciels: 0 },
+    };
+    await page.reload();
+    await expect(carteApi).toContainText("Lecture reçue, non enregistrée");
+    await expect(carteApi).toContainText("CVE : Non lue");
+    await expect(carteApi).not.toContainText("0 CVE");
+    await expect(carteEtat(page).locator(".k-edr-tuile-valeur").nth(3)).toHaveText("19");
 
     // Critere 4 : Etat "non lue" -> "Non lue" affiche, jamais "0"
     reglagesApi.lire_cves = false;

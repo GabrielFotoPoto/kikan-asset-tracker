@@ -203,6 +203,37 @@ export function afficherBadgesCompteApi(etatApi) {
   return Boolean(etatApi?.compte && etatApi.dernier_statut !== "erreur");
 }
 
+export function corpsSynchroApiEdr(confirmerDisparitions = false, alerte = null) {
+  if (!confirmerDisparitions) {
+    return { confirmer_disparitions: false };
+  }
+  if (
+    !alerte
+    || typeof alerte.code !== "string"
+    || !alerte.code
+    || !Number.isSafeInteger(alerte.disparues)
+    || alerte.disparues < 0
+  ) {
+    return null;
+  }
+  return {
+    confirmer_disparitions: true,
+    alerte_confirmee: {
+      code: alerte.code,
+      disparues: alerte.disparues,
+    },
+  };
+}
+
+export function etatPartieCompteApi(etatApi, partie) {
+  const cleRecue = partie === "cves" ? "etat_cves_recue" : "etat_logiciels_recue";
+  const cleConservee = partie === "cves" ? "etat_cves" : "etat_logiciels";
+  if (etatApi?.dernier_statut === "a_confirmer" && (etatApi?.[cleRecue] === "lue" || etatApi?.[cleRecue] === "non_lue")) {
+    return etatApi[cleRecue];
+  }
+  return etatApi?.[cleConservee] === "lue" ? "lue" : "non_lue";
+}
+
 export function libelleBadgePartieEdr(partie, etatPartie, compte = 0) {
   if (etatPartie === "non_lue") {
     return t(partie === "cves" ? "jetons.edr.api_badge_cves_non_lue" : "jetons.edr.api_badge_logiciels_non_lue");

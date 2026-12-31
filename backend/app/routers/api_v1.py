@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.88.0"
+API_V1_VERSION = "1.89.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -6987,10 +6987,16 @@ def synchroniser_api_edr_v1(request: Request, data: edr_sync.SynchroniserEdrIn |
     if not anti_flood.consommer(f"edr_api_sync:token:{auth.token.id}", edr_sync.SYNCHROS_PAR_HEURE):
         raise HTTPException(429, edr_sync.TROP_DE_SYNCHROS_MSG)
     confirmer = bool(data.confirmer_disparitions) if data is not None else False
+    alerte_confirmee = (
+        data.alerte_confirmee.model_dump()
+        if data is not None and data.alerte_confirmee is not None
+        else None
+    )
     return edr_sync.lancer_synchro_arriere_plan(
         session,
         acteur=auth.actor,
         confirmer_disparitions=confirmer,
+        alerte_confirmee=alerte_confirmee,
         action_audit="api_edr_sync",
         ip=client_ip(request),
     )

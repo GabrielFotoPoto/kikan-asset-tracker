@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.88.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.89.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -48,6 +48,7 @@ Entrees (* = requis, =valeur par defaut) :
 - AccesIn : application_id*:int, acces:bool=true, note:str?
 - ActualisationIn : appliquer:bool, empreinte:str?
 - AjoutAppareils : asset_ids:[int], identifiants:str?, libelle:str?, pilote:bool
+- AlerteConfirmationEdrIn : code*:fichier_vide|chute_importante|cves_vides|logiciels_vides|cves_et_logiciels_vides, disparues*:int
 - ApercuCorrectifIn : reference*:str
 - ApplicationIn : nom*:str, description:str?, entite_code:str?, actif:bool=true
 - ApplicationModificationIn : nom*:str, description:str?, entite_code:str?, actif:bool?
@@ -117,7 +118,7 @@ Entrees (* = requis, =valeur par defaut) :
 - RevueCreationIn : echeance:date?, entite_ids:[int], application_ids:[int]
 - Selection : externe_id*:str, entite_id:int?, homonyme:str?
 - StatutBesoinIn : statut*:demande|en_preparation|satisfait|annule
-- SynchroniserEdrIn : confirmer_disparitions:bool
+- SynchroniserEdrIn : confirmer_disparitions:bool, alerte_confirmee:AlerteConfirmationEdrIn?
 - TicketCommentIn : contenu*:str, interne:bool, auteur_type:demandeur|it="demandeur"
 - TicketPut : nature_code*:str, titre*:str, description:str?, criticite:str="moyenne", canal:str="api", signaler_securite:bool, suspicion_securite:aucune|phishing|vol="aucune", demandeur_email:str?, demandeur_matricule:str?, demandeur_id_externe:str?, asset_id_externe:str?, asset_identifiant:str?, materiel_hors_affectation:bool, entite_code:str?
 - TicketSecuriteDossierIn : sous_categorie:str?, violation_donnees_potentielle:bool?, date_decouverte_violation:date-time?, notification_dpo_le:date-time?, notification_cnil_requise:str?, confine_le:date-time?, cause_racine:str?, actions_correctives:str?
@@ -230,7 +231,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EntreeJournalOut : id:int, ts:date-time, actor:str, action:str, target:str?, status:int?, confirme_par:str?, chaine_seq:int?, chaine_empreinte:str?
 - EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
-- EtatApiEdrOut : en_cours:bool, mode_actif:str, source_active:bool, url_configuree:bool, hote_autorise_configure:bool, secrets_configures:bool, dernier_statut:ok|erreur|a_confirmer?, dernier_motif:str?, derniere_lecture_le:str?, dernier_essai_le:str?, prochain_essai_le:str?, etat_cves:lue|non_lue, etat_logiciels:lue|non_lue, alerte_reduction:AlerteReductionEdrOut?, compte:CompteImportEdrOut?, cves_machine_inconnue:int?, logiciels_machine_inconnue:int?
+- EtatApiEdrOut : en_cours:bool, mode_actif:str, source_active:bool, url_configuree:bool, hote_autorise_configure:bool, secrets_configures:bool, dernier_statut:ok|erreur|a_confirmer?, dernier_motif:str?, derniere_lecture_le:str?, dernier_essai_le:str?, prochain_essai_le:str?, etat_cves:lue|non_lue, etat_logiciels:lue|non_lue, etat_cves_recue:lue|non_lue?, etat_logiciels_recue:lue|non_lue?, alerte_reduction:AlerteReductionEdrOut?, compte:CompteImportEdrOut?, cves_machine_inconnue:int?, logiciels_machine_inconnue:int?
 - EtatLdapOut : configure:bool, manque:[str], port:int, tls:str, mot_de_passe_present:bool, autorite_ca_definie:bool, delai_sec:int, reglages:ReglagesLdapOut, actif:bool
 - EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, horloge:HorlogeOut, horodatage:HorodatageOut, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
 - EtatPurgeAuditOut : planification_active:bool, retention_audit_mois:int, purge_audit_heure:int, derniere_execution:DerniereExecutionPurgeAuditOut?, prochaine_execution:str?

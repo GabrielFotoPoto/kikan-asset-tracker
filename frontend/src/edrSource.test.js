@@ -35,10 +35,12 @@ import {
   avecVerrouSynchrone,
   champsImportEdr,
   conservationEdrReduite,
+  corpsSynchroApiEdr,
   derniereLectureSources,
   doitDemarrerSondageApi,
   enregistrerReglagesEdr,
   estImportAncien,
+  etatPartieCompteApi,
   executerAvecRechargementSources,
   libelleBadgePartieEdr,
   messageAlerteReductionApi,
@@ -774,6 +776,40 @@ test("E4b point 5 : doitDemarrerSondageApi demarre apres 409 ou si etatApi.en_co
   assert.equal(doitDemarrerSondageApi({ etatApi: { en_cours: true } }), true);
   assert.equal(doitDemarrerSondageApi({ etatApi: { en_cours: false } }), false);
   assert.equal(doitDemarrerSondageApi({}), false);
+});
+
+test("Lot A point 1 : corpsSynchroApiEdr joint code et disparues de l'alerte vue lors d'une confirmation", () => {
+  assert.deepEqual(corpsSynchroApiEdr(false), { confirmer_disparitions: false });
+  assert.deepEqual(
+    corpsSynchroApiEdr(true, { code: "cves_vides", disparues: 6, actives: 6 }),
+    {
+      confirmer_disparitions: true,
+      alerte_confirmee: { code: "cves_vides", disparues: 6 },
+    },
+  );
+  assert.equal(corpsSynchroApiEdr(true, null), null);
+  assert.equal(corpsSynchroApiEdr(true, { code: "cves_vides", disparues: -1 }), null);
+});
+
+test("Lot A point 2 : etatPartieCompteApi utilise l'etat de la lecture refusee en a_confirmer (Non lue, pas 0 CVE)", () => {
+  const etatRefusee = {
+    dernier_statut: "a_confirmer",
+    etat_cves: "lue",
+    etat_logiciels: "lue",
+    etat_cves_recue: "non_lue",
+    etat_logiciels_recue: "lue",
+    compte: { lues: 6, nouvelles: 0, mises_a_jour: 6, disparues: 0, cves: 0, logiciels: 0 },
+  };
+  assert.equal(etatPartieCompteApi(etatRefusee, "cves"), "non_lue");
+  assert.equal(etatPartieCompteApi(etatRefusee, "logiciels"), "lue");
+  assert.equal(libelleBadgePartieEdr("cves", etatPartieCompteApi(etatRefusee, "cves"), etatRefusee.compte.cves), "CVE : Non lue");
+  assert.equal(libelleBadgePartieEdr("logiciels", etatPartieCompteApi(etatRefusee, "logiciels"), etatRefusee.compte.logiciels), "0 logiciel");
+
+  definirLangue("en");
+  assert.equal(libelleBadgePartieEdr("cves", etatPartieCompteApi(etatRefusee, "cves"), etatRefusee.compte.cves), "CVEs: Not read");
+
+  // Hors a_confirmer : etat de la copie conservee
+  assert.equal(etatPartieCompteApi({ dernier_statut: "ok", etat_cves: "lue", etat_cves_recue: "non_lue" }, "cves"), "lue");
 });
 
 test("modele-source-edr.csv : BOM UTF-8, separateur point-virgule, donnees fictives ZZ-TEST uniquement", () => {
