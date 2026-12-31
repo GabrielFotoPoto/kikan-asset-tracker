@@ -428,6 +428,28 @@ def main():
     s, b = maj(mix_ref, 99999999, pilote=True)
     show("ligne inexistante : 404", s == 404, (s, b))
     show("aucune carte apres les 404", en_attente() == avant)
+
+    print("== 4 bis. Actualisation de l'avis par un assistant : refus, sans appel sortant ==")
+    avant = en_attente()
+    mixte_a = assistant(adm, adm, "ZZCB_MIXA", ["correctifs_ecriture", "correctifs_lecture"], entites=[ents["A"]])
+
+    def actualiser(reference, qui=mixte, suffixe="?dry_run=true", **corps):
+        return call("POST", f"/v1/tickets/{reference}/correctif/actualisation{suffixe}", corps, **qui)
+
+    s, b = actualiser(ref, suffixe="")
+    show("avis : assistant sans dry_run : 403", s == 403, (s, b))
+    s, b = actualiser(ref, appliquer=True, empreinte="0" * 64)
+    show("avis : assistant avec appliquer : 403", s == 403, (s, b))
+    s, b = actualiser(ref, url="https://exemple.test/avis")
+    show("avis : adresse dans le corps : 422", s == 422, (s, b))
+    hors_entite, neant = actualiser(rb, qui=mixte_a), actualiser("TKT-0000-ZZZZZZ", qui=mixte_a)
+    show("avis : ticket hors entite : 404 identique a un ticket inexistant",
+         hors_entite[0] == 404 and hors_entite == neant, (hors_entite, neant))
+    s, b = actualiser(sec_ref)
+    show("avis : ticket de securite : 403", s == 403, (s, b))
+    s, b = actualiser(ref)
+    show("avis : ticket sans reference CERT-FR : 409", s == 409, (s, b))
+    show("avis : aucune carte apres les refus", en_attente() == avant)
     cid = proposer(maj(mix_ref, lm[0], etat="corrige"))
     s, b = carte_de(autre_it, cid)
     s2, b2 = cliquer(autre_it, cid, "0" * 64)

@@ -372,7 +372,7 @@ def test_actualiser_montre_puis_applique_sans_toucher_aux_saisies(base, source):
 
     audits.clear()
     montre = _actualiser(s, ticket)
-    assert montre["applique"] is False and {d["champ"] for d in montre["differences"]} == {"titre", "cves"}
+    assert montre["applique"] is False and {d["champ"] for d in montre["differences"]} == {"titre", "cves", "cves_total"}
     assert _ligne(s, ticket.id).model_dump() == avant and audits == [], "rien d'ecrit avant accord"
 
     assert _refus(_actualiser, s, ticket, appliquer=True, empreinte="0" * 64)[0] == 409
@@ -447,7 +447,7 @@ def test_actualiser_recupere_cves_manquantes_sur_ancienne_copie_200(base, source
     audits.clear()
     montre = _actualiser(s, ticket)
     assert montre["applique"] is False
-    assert {d["champ"] for d in montre["differences"]} == {"cves"}
+    assert {d["champ"] for d in montre["differences"]} == {"cves", "cves_total", "produits_total"}
     assert _ligne(s, ticket.id).model_dump() == avant_cor
 
     fait = _actualiser(s, ticket, appliquer=True, empreinte=montre["empreinte"])
@@ -659,11 +659,13 @@ def test_essai_d_adresse_absent_de_v1():
 
 
 def test_v1_ecritures_nouvelles_fermees_aux_assistants():
-    """Sans entree dans CONFIRMABLES, un jeton assistant est refuse par apitoken (refus par defaut)."""
-    for cle in (("PUT", "/v1/correctifs/{id_externe}"), ("POST", "/v1/tickets/{reference}/correctif/actualisation"),
-                ("POST", "/v1/correctifs/apercu")):
+    """Sans entree dans CONFIRMABLES, un jeton assistant est refuse par apitoken (refus par defaut). L'actualisation de l'avis
+    est ouverte sous carte depuis le contrat 1.91.0 (test_correctifs_avis_assistant.py) : jamais sans confirmation."""
+    for cle in (("PUT", "/v1/correctifs/{id_externe}"), ("POST", "/v1/correctifs/apercu")):
         assert cle not in confirmation_regles.CONFIRMABLES and cle not in confirmation_regles.SANS_CONFIRMATION
         assert cle not in confirmation_regles.LECTURES_PAR_POST
+    actualisation = ("POST", "/v1/tickets/{reference}/correctif/actualisation")
+    assert actualisation not in confirmation_regles.SANS_CONFIRMATION and actualisation not in confirmation_regles.LECTURES_PAR_POST
 
 
 # --- Revue : plafond, identifiant externe partage, simulation ---

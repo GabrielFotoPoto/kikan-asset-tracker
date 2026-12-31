@@ -945,7 +945,7 @@ routes:
       motif: "Essai d'une adresse avant son enregistrement a l'ecran : un appel sortant vers un hote choisi par l'appelant n'est pas offert a une machine."
   "POST /tickets/{ticket_id}/correctif/actualisation":
     v1: "POST /v1/tickets/{reference}/correctif/actualisation"
-    note: "Droit correctifs_ecriture, jeton outil (un assistant est refuse) ; ticket de securite refuse (403)."
+    note: "Droit correctifs_ecriture : jeton outil en deux temps (appliquer, empreinte) ; jeton assistant sous confirmation prouvee (?dry_run=true, carte listant les champs de l'avis qui changent, avis relu au clic) ; ticket de securite refuse (403)."
 
   # ---- Veille CERT-FR (certfr_veille.py) ----
   "GET /correctifs/avis":
@@ -996,6 +996,14 @@ routes:
     note: "Apres apercu (empreinte), droits edr_ecriture et edr_lecture ; audit scelle."
   "DELETE /edr/sources/{source_id}":
     exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source EDR avec toutes ses machines, CVE et logiciels : ecran seulement (cadrage)."}
+  "GET /edr/changements":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Calcul en lecture seule des propositions de changements EDR (PR 1/10) pour validation humaine par l'informatique ; ouverture /v1 en lecture seule prevue en PR 8, acceptation exclue de /v1."
+  "GET /edr/materiel/{asset_id}/vu-par-edr":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Encart en lecture seule 'Vu par l'EDR' sur une fiche de materiel, reserve au role informatique (PR 1/10) ; ouverture /v1 en lecture seule prevue en PR 8."
   "GET /tickets/{ticket_id}/correctif/propositions-edr":
     exclusion:
       categorie: signature-humaine
