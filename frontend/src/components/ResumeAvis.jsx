@@ -35,9 +35,9 @@ function rendreInline(noeuds, prefixe) {
 }
 
 // Mise en forme sure du resume d'un avis CERT-FR (affichage uniquement, sans injection HTML).
-export default function ResumeAvis({ texte }) {
-  const blocs = analyserResumeAvis(texte);
-  if (blocs.length === 0) return null;
+export default function ResumeAvis({ texte, blocs: blocsFournis, siVide = null }) {
+  const blocs = blocsFournis ?? analyserResumeAvis(texte);
+  if (blocs.length === 0) return siVide;
   return (
     <div className="k-resume-avis">
       {blocs.map((b, i) => (b.type === "liste" ? (

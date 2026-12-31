@@ -22,18 +22,23 @@ import { api, errorText } from "../api.js";
 import { formaterDate } from "../format.js";
 import { t } from "../i18n.js";
 import { differencesAvis, estMajTotauxSeule, libelleValeurDifference } from "../support.js";
+import { analyserResumeAvis } from "../resumeAvis.js";
 import AvisCertFr from "./AvisCertFr.jsx";
 import ResumeAvis from "./ResumeAvis.jsx";
 import Bouton from "./charte/Bouton.jsx";
 
 function ValeurDifference({ champ, etiquette, valeur }) {
-  if (champ === "resume" && valeur) {
-    return (
-      <li>
-        <span>{t(etiquette, { valeur: "" }).trimEnd()}</span>
-        <ResumeAvis texte={valeur} />
-      </li>
-    );
+  if (champ === "resume") {
+    const blocs = analyserResumeAvis(valeur);
+    if (blocs.length > 0) {
+      return (
+        <li>
+          <span>{t(etiquette, { valeur: "" }).trimEnd()}</span>
+          <ResumeAvis blocs={blocs} />
+        </li>
+      );
+    }
+    return <li className="k-message-texte">{t(etiquette, { valeur: libelleValeurDifference(champ, "") })}</li>;
   }
   return <li className="k-message-texte">{t(etiquette, { valeur: libelleValeurDifference(champ, valeur) })}</li>;
 }
