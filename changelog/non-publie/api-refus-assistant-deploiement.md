@@ -1,0 +1,2 @@
+### Corrigé
+- Documentation de l'API `/v1` : la couverture (`docs/api/couverture-v1.yml`) disait du déploiement général d'un correctif (`POST /v1/tickets/{reference}/correctif/deploiement`) « mêmes règles que l'ajout », alors qu'un jeton assistant y est refusé (`403`, même en simulation). La note est corrigée et le guide pour LLM nomme les deux écritures réservées au jeton outil (retrait d'une ligne, déploiement général). Aucun changement de comportement ni de contrat.

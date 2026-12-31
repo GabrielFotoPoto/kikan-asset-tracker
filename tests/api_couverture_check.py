@@ -434,6 +434,12 @@ if fichier is not None:
     reclassees = sorted(r for r in ROUTES_DECISION_ECRAN
                         if declarees.get(r, {}).get("exclusion", {}).get("categorie") != "decision-ecran")
     show("chaque decision laissee a l'ecran est une exclusion decision-ecran", not reclassees, "; ".join(reclassees))
+    from app import confirmation_regles
+
+    deploiement = declarees.get("POST /tickets/{ticket_id}/correctif/deploiement", {})
+    confirmable = ("POST", "/v1/tickets/{reference}/correctif/deploiement") in confirmation_regles.CONFIRMABLES
+    show("deploiement general : la note dit le refus de l'assistant tant que la route n'est pas confirmable",
+         confirmable or "jeton assistant refuse" in deploiement.get("note", ""), deploiement.get("note", ""))
     seuil = couverture.get("seuil_a_couvrir") if isinstance(couverture, dict) else None
     if isinstance(seuil, int) and totaux["a_couvrir"] < seuil:
         print(f"INFO le seuil peut baisser a {totaux['a_couvrir']} (seuil_a_couvrir dans docs/api/couverture-v1.yml)")
