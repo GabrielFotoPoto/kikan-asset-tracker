@@ -484,6 +484,7 @@ export default {
   "erreurs.code.confirmation_hors_perimetre": "Élément hors de votre périmètre : rien n'a été écrit",
   "erreurs.code.confirmation_situation_modifiee": "La situation a changé depuis la préparation : rien n'a été écrit, demandez à l'assistant de la préparer à nouveau",
   "erreurs.code.confirmation_action_echouee": "L'action a échoué (stockage ou serveur d'e-mails injoignable, par exemple) : vérifiez la configuration à l'écran",
+  "erreurs.code.confirmation_certfr_injoignable": "Service CERT-FR injoignable : rien n'a été écrit, réessayez",
   "erreurs.code.session_navigateur_requise": "Action réservée à la session du navigateur",
   "erreurs.code.session_trop_ancienne": "Session trop ancienne : reconnectez-vous",
 
@@ -755,6 +756,10 @@ export default {
   "erreurs.code.edr_import_machine_conflit": "Champs machine incohérents pour un même id_edr dans le fichier CSV EDR.",
   "erreurs.code.edr_import_trop_de_cves": "Trop de CVE dans le fichier CSV EDR.",
   "erreurs.code.edr_import_trop_de_logiciels": "Trop de logiciels dans le fichier CSV EDR.",
+  "erreurs.code.edr_import_plafond_cves_par_machine": "Plafond de CVE par machine atteint : augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+  "erreurs.code.edr_import_plafond_logiciels_par_machine": "Plafond de logiciels par machine atteint : augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+  "erreurs.detail.edr_import_plafond_cves_par_machine": " (plafond : {limite})",
+  "erreurs.detail.edr_import_plafond_logiciels_par_machine": " (plafond : {limite})",
   "erreurs.code.edr_import_apercu_perime": "Le fichier ou les machines EDR ont changé depuis l'aperçu : refaites l'aperçu.",
   "erreurs.code.edr_import_confirmation_requise": "Le fichier réduit fortement le cliché EDR : confirmez explicitement les disparitions.",
   "erreurs.code.edr_import_source_requise": "Choisissez une source EDR existante ou donnez un nom de source.",

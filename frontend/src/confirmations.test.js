@@ -252,6 +252,9 @@ describe("recu", () => {
     definirLangue("en");
     assert.equal(valeurRecap("ticket_edition.modifier", "materiel_precedent", "materiel hors perimetre"), "asset out of scope");
     definirLangue("fr");
+    assert.equal(libelleBouton("ticket_correctif_avis.actualiser"), "Valider et actualiser l'avis");
+    assert.equal(texteRecu("ticket_correctif_avis.actualiser", "modifie", "42"), "Avis du correctif actualisé : référence Kikan 42.");
+    assert.deepEqual(lienReference("ticket_correctif_avis.actualiser", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
   });
   it("actions d'exploitation (lot 1h) : boutons, recus, lien vers le parametrage et motif d'echec", () => {
     assert.equal(libelleBouton("emails_test.envoyer"), "Valider et m'envoyer un e-mail de test");

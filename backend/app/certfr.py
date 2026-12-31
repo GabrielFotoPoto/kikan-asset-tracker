@@ -143,6 +143,7 @@ CHAMPS_COMPARES = (
     "liens",
     "avis_editeurs",
     "revisions",
+    "champs_manquants",
 )
 CHAMPS_TOTAUX = ("cves_total", "produits_total")
 
