@@ -154,9 +154,10 @@ def _ecrire_ligne(session: Session, contenu: dict, portee: Scope, account: Accou
 
 
 def _situation_deploiement(session: Session, ticket: Ticket, portee: Scope) -> str:
+    cor = _suivi(session, ticket.id)
     visibles = appareils._lignes_visibles(session, ticket.id, portee)
     etat_lignes = [(l.id, l.etat, l.antecedent, a.entite_id if a else None) for l, a in visibles]
-    return _situation(session, ticket, lignes=etat_lignes)
+    return _situation(session, ticket, outil=cor.outil if cor else None, lignes=etat_lignes)
 
 
 def _demande_deploiement(contenu: dict) -> dict:
@@ -306,6 +307,7 @@ def _apercu_echecs(echoues_visibles: list, etats_apres: dict) -> list[dict]:
 
 
 def _contexte_deploiement(session: Session, ticket: Ticket, contenu: dict, portee: Scope, visibles: list) -> dict:
+    cor = _suivi(session, ticket.id)
     lignes = [ligne for ligne, _ in visibles]
     rates = set(contenu.get("echecs") or []) | appareils._echecs_colles(visibles, contenu.get("echecs_identifiants") or "")
     corriges = [l for l in lignes if l.etat == "a_faire" and l.antecedent is None and l.id not in rates]
@@ -317,6 +319,7 @@ def _contexte_deploiement(session: Session, ticket: Ticket, contenu: dict, porte
     total_laisses = sum(laisses.values())
     avant = _restants(visibles)
     apres = sum((etats_apres.get(l.id, l.etat) not in traitement.SOLDES) for l in lignes)
+    outil_actuel = cor.outil if cor is not None and cor.outil and cor.outil != (contenu.get("outil") or "").strip() else None
     return {
         "corriges": str(len(corriges)),
         "en_echec": str(len(echoues)),
@@ -324,6 +327,7 @@ def _contexte_deploiement(session: Session, ticket: Ticket, contenu: dict, porte
                     f"régression : {laisses['regression']}, déjà échoué : {laisses['deja_echoue']})"
                     if total_laisses else "0"),
         "restants": f"{avant} -> {apres}",
+        "ancien_outil": outil_actuel,
         "apercu": _apercu_echecs(echoues_visibles, etats_apres),
     }
 

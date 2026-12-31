@@ -259,7 +259,7 @@ CONTEXTE_DE = {"besoins": ("salarie",), "besoins_correction": ("salarie",),
                                                  "restants", "echeance", "dans_delais", "resolution", "liberation",
                                                  "etat_avant", "pilote_avant"),
                "ticket_correctif_deploiement": ("ticket", "statut_ticket", "corriges", "en_echec", "laisses",
-                                                "restants", "echeance"),
+                                                "restants", "echeance", "ancien_outil"),
                "materiel_duplication": ("modele_resume", "type", "marque", "modele", "date_achat", "fin_garantie",
                                         "entite_code"),
                **{g: () for g in GENRES_PARAMETRAGE + GENRES_TICKETS_SECURITE + ("ticket_correctif",)
@@ -522,11 +522,11 @@ CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Maté
                    "dans_delais": "Dans les délais", "resolution": "Résolution du ticket",
                    "liberation": "Libération de l'appareil",
                    "corriges": "Appareils notés corrigés", "en_echec": "Appareils en échec",
-                   "laisses": "Appareils laissés de côté",
+                   "laisses": "Appareils laissés de côté", "ancien_outil": "Outil déjà enregistré",
                    "modele_resume": "Matériel modèle", "type": "Type", "marque": "Marque", "modele": "Modèle",
                    "date_achat": "Date d'achat", "fin_garantie": "Fin de garantie", "entite_code": "Entité"}
 # Lignes de la carte montrees seulement quand elles ont quelque chose a dire.
-CONTEXTE_FACULTATIF = frozenset({"antecedent", "technicien", "dans_delais", "resolution", "liberation"})
+CONTEXTE_FACULTATIF = frozenset({"antecedent", "technicien", "dans_delais", "resolution", "liberation", "ancien_outil"})
 _VRAI = {"1", "true", "t", "on", "yes", "y"}
 
 

@@ -399,3 +399,43 @@ def test_deploiement_identifiants_colles_figes_a_la_simulation(base):
     assert base["lignes"][0].etat == "en_echec"
     assert base["lignes"][1].etat == "corrige"
 
+
+def test_deploiement_ancien_outil_sur_carte_et_conflit_409_si_modifie(base):
+    s = base["session"]
+    cor = s.get(TicketCorrectif, base["t_cor"].id)
+    cor.outil = "SCCM"
+    s.add(cor)
+    s.commit()
+
+    auth, _ = _assistant(s, {"correctifs_deploiement_ecriture", "correctifs_lecture"}, responsable=base["it"])
+    import json
+
+    # Outil different -> ancien_outil montre sur la carte
+    payload_diff = Deploiement(echecs=[], date_deploiement=date.today(), outil="WSUS", corriges_attendus=3)
+    rep = api_v1_correctifs_appareils.post_deploiement_v1(
+        None, payload_diff, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
+    )
+    assert rep.status_code == 202
+    conf_info = json.loads(rep.body)["confirmation"]
+    carte = confirmations.vue_carte(s, conf_info["id"], base["it"])
+    recap = {ligne["champ"]: ligne["valeur"] for ligne in carte["recapitulatif"]}
+    assert recap["ancien_outil"] == "SCCM"
+
+    # Meme outil -> ancien_outil absent de la carte
+    payload_meme = Deploiement(echecs=[], date_deploiement=date.today(), outil="SCCM", corriges_attendus=3)
+    rep_meme = api_v1_correctifs_appareils.post_deploiement_v1(
+        None, payload_meme, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
+    )
+    carte_meme = confirmations.vue_carte(s, json.loads(rep_meme.body)["confirmation"]["id"], base["it"])
+    recap_meme = {ligne["champ"]: ligne["valeur"] for ligne in carte_meme["recapitulatif"]}
+    assert "ancien_outil" not in recap_meme
+
+    # Outil modifie entre la carte et le clic -> 409
+    cor.outil = "Ansible"
+    s.add(cor)
+    s.commit()
+    clic = confirmations.Clic(account=base["it"], jti="jti-depl", empreinte=conf_info["empreinte"], ip="192.0.2.10")
+    code, _ = _refus(confirmations.valider, s, conf_info["id"], clic)
+    assert code == 409
+    assert s.get(TicketCorrectif, base["t_cor"].id).outil == "Ansible"
+
