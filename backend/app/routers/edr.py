@@ -59,10 +59,15 @@ async def _lire_fichier(fichier: UploadFile) -> bytes:
 
 
 class ReglagesEdrInterneIn(edr_import.ReglagesEdrIn):
-    """Schema interne PUT /edr/reglages : ajoute url_api et conservation_jours_actuelle sans toucher au contrat /v1."""
+    """Schema interne PUT /edr/reglages : ajoute url_api et les durees actuelles confirmees sans toucher au contrat /v1."""
 
     url_api: Optional[str] = Field(default=None, max_length=edr_socle.MAX_LONGUEUR_URL_API)
     conservation_jours_actuelle: Optional[StrictInt] = Field(
+        default=None,
+        ge=edr_socle.CONSERVATION_MIN,
+        le=edr_socle.CONSERVATION_MAX,
+    )
+    conservation_sans_lecture_jours_actuelle: Optional[StrictInt] = Field(
         default=None,
         ge=edr_socle.CONSERVATION_MIN,
         le=edr_socle.CONSERVATION_MAX,
@@ -82,14 +87,12 @@ def modifier_reglages_edr(
     session: Session = Depends(get_session),
 ):
     valeurs = data.model_dump(exclude_unset=True)
-    conservation_actuelle = valeurs.pop("conservation_jours_actuelle", None)
+    actuelles = {champ: valeurs.pop(f"{champ}_actuelle", None) for champ in edr_socle.DUREES_CONSERVATION}
     appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
     avant = edr_socle.lire_reglages(session)
-    if (
-        "conservation_jours" in valeurs
-        and valeurs["conservation_jours"] is not None
-        and valeurs["conservation_jours"] < avant["conservation_jours"]
-        and conservation_actuelle != avant["conservation_jours"]
+    if any(
+        valeurs.get(champ) is not None and valeurs[champ] < avant[champ] and actuelles[champ] != avant[champ]
+        for champ in edr_socle.DUREES_CONSERVATION
     ):
         session.rollback()
         raise HTTPException(409, appsettings.BAISSE_CONSERVATION_CONFIRMATION)

@@ -45,6 +45,7 @@ const VEILLE_OK = {
   non_lus: { nombre: 0, au_moins: false, references: [], url_liste: null },
   intervalle_heures: 6,
   conservation_jours: 90,
+  conservation_sans_lecture_jours: 30,
 };
 
 const AVIS_A_VALIDER = [
