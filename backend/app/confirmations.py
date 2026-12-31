@@ -1281,13 +1281,6 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
                                                  session.info.pop("preparation_correctif", None))
     if genre == "ticket_edition":
         return _ecrire_ticket_edition(session, contenu, portee, account, acteur)
-    if genre == "ticket_edition":
-        portee = compute_scope(session, account)
-        ticket = session.exec(select(Ticket).where(Ticket.reference == (conf.contenu or {}).get("reference"),
-                                                   Ticket.anonymise_le.is_(None))).first()
-        if ticket is None or not portee.allows(ticket.entite_id):
-            return {}
-        return {"ticket": ticket.titre, "statut_ticket": ticket.statut}
     if genre in regles.GENRES_TICKETS_SUIVI:
         return tickets_suivi_api.ecrire(session, genre, contenu, portee, account)
     if genre in regles.GENRES_CORRECTIF_APPAREILS:
@@ -1477,13 +1470,6 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     if genre == "materiel_duplication":
         detail = f"{resultat['journal']} ; {base}"
         return regles.action_clic(genre), f"assets/{contenu_avant['asset_id']}", detail
-    if genre == "ticket_edition":
-        portee = compute_scope(session, account)
-        ticket = session.exec(select(Ticket).where(Ticket.reference == (conf.contenu or {}).get("reference"),
-                                                   Ticket.anonymise_le.is_(None))).first()
-        if ticket is None or not portee.allows(ticket.entite_id):
-            return {}
-        return {"ticket": ticket.titre, "statut_ticket": ticket.statut}
     if genre in regles.GENRES_TICKETS_SUIVI:
         detail = f"{resultat['journal']} ; {base}"
         return regles.action_clic(genre), str(contenu_avant.get("reference")), detail
