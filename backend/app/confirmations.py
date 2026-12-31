@@ -86,6 +86,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "pdf_logo_modification": "parametre", "pdf_logo_suppression": "parametre",
          "charte_depot": "charte", "charte_archivage": "charte",
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket", "ticket_correctif": "ticket",
+         "ticket_securite_suspicion": "ticket",
          "ticket_statut": "ticket", "ticket_commentaire": "ticket",
          **{g: "ticket" for g in regles.GENRES_CORRECTIF_APPAREILS},
          "salarie_suppression": "user", "salaries_suppression_lot": "user",
@@ -109,6 +110,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "pdf_logo_modification": None, "pdf_logo_suppression": None,
           "charte_depot": Policy, "charte_archivage": Policy,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket, "ticket_correctif": Ticket,
+          "ticket_securite_suspicion": Ticket,
           "ticket_statut": Ticket, "ticket_commentaire": Ticket,
           **{g: Ticket for g in regles.GENRES_CORRECTIF_APPAREILS},
           **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES},
@@ -413,6 +415,7 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "charte_depot": {"titre": 120, "nom_fichier": 200, "entite_code": 40},
           "charte_archivage": {},
           "ticket_securite_niveau": {"reference": 40, "niveau_securite": 30, "sous_categorie": 50},
+          "ticket_securite_suspicion": {"reference": 40},
           "ticket_securite_dossier": {"reference": 40, "sous_categorie": 50, "notification_cnil_requise": 30,
                                       "cause_racine": 3000, "actions_correctives": 3000},
           "ticket_correctif": {"reference": 40, "lien": correctifs.LIEN_MAX, **correctifs.TEXTES_MAX},
@@ -1148,6 +1151,8 @@ def _ecrire_tickets_securite(session: Session, genre: str, contenu: dict, portee
         return tickets_securite_api.qualifier_niveau(
             session, portee, ref, item, profil=profil, account=account, acteur=acteur, ecrire_audit=True
         )
+    if genre == "ticket_securite_suspicion":
+        return tickets_securite_api.ecarter_suspicion(session, portee, ref, profil=profil, account=account)
     champs = {c: contenu.get(c) for c in TicketSecuriteDossierIn.model_fields}
     valide = TicketSecuriteDossierIn.model_validate(champs)
     return tickets_securite_api.modifier_dossier(
@@ -1350,6 +1355,9 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
         cible = str(contenu_avant.get("reference") or f"tickets/{conf.reference}")
         return ("api_ticket_securite_niveau", cible,
                 f"{contenu_avant.get('niveau_precedent')}->{contenu_avant.get('niveau_securite')} ; {base}")
+    if genre == "ticket_securite_suspicion":
+        return (regles.action_clic(genre), str(contenu_avant.get("reference")),
+                f"{contenu_avant.get('suspicion_precedente')}->{contenu_avant.get('suspicion_securite')} ; {base}")
     if genre == "ticket_securite_dossier":
         cible = str(contenu_avant.get("reference") or f"tickets/{conf.reference}")
         return ("api_ticket_securite_maj", cible,

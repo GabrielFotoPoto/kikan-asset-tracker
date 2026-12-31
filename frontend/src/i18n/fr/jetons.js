@@ -111,7 +111,7 @@ export default {
   "jetons.droit.correctifs_lecture.court": "Lire les fiches et avis de correctif",
   "jetons.droit.correctifs_ecriture.libelle": "Modifier la fiche des tickets de correctif de sécurité, dont l'importance qui fixe l'échéance",
   "jetons.droit.correctifs_ecriture.court": "Modifier les fiches de correctif",
-  "jetons.droit.tickets_securite_ecriture.libelle": "Qualifier et instruire les dossiers sécurité des tickets (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
+  "jetons.droit.tickets_securite_ecriture.libelle": "Qualifier et instruire les dossiers sécurité des tickets, écarter une suspicion (droit sensible, informatique ; refusé en 403 aux jetons outil sur /v1, non proposé aux outils par l'interface)",
   "jetons.droit.tickets_securite_ecriture.court": "Qualifier la sécurité des tickets",
   "jetons.droit.pieces_jointes_tickets_suppression.libelle": "Supprimer définitivement des pièces jointes de tickets (hors tickets sensibles) : informatique, jeton assistant seulement",
   "jetons.droit.pieces_jointes_tickets_suppression.court": "Supprimer des pièces jointes",

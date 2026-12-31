@@ -33,7 +33,7 @@ from sqlmodel import Session, select
 from . import arrivees, parametrage_regles as regles, tickets
 from .confirmation_regles import empreinte_etat
 from .models import Account, Ticket, TicketSecurityDetail
-from .resultats import MODIFIE
+from .resultats import INCHANGE, MODIFIE
 from .scope import Scope
 
 ECRITURE_SECURITE_HUMAINE = (
@@ -182,6 +182,30 @@ def qualifier_niveau(
         "sous_categorie_precedente": sous_cat_avant,
         **_vue_securite(ticket, sec),
         "alerte_securite": alerte_securite,
+        "etat": empreinte_etat(situation),
+    }
+
+
+def ecarter_suspicion(session: Session, scope: Scope, reference: str, *, profil: str, account: Account | None) -> dict[str, Any]:
+    """Ecarte la suspicion active d'un ticket, sans le qualifier. Ne valide rien et n'ecrit aucune trace : la trace metier est
+    rendue a l'appelant (« traces »), qui la scelle avec le clic de la personne. Sans suspicion active : inchange."""
+    _verifier_ecriture(profil)
+    ticket = _trouver_ticket(session, scope, reference, verrou=True)
+    avant = ticket.suspicion_securite
+    situation = {"ticket_id": ticket.id, "suspicion_securite": avant}
+    try:
+        ticket, _ = tickets.effacer_suspicion_securite(session, account, ticket.id, ecrire_audit=False, commit=False)
+    except HTTPException as exc:
+        raise arrivees.Refus(exc.status_code, str(exc.detail)) from exc
+    apres = ticket.suspicion_securite
+    return {
+        "resultat": MODIFIE if apres != avant else INCHANGE,
+        "id": ticket.id,
+        "reference": ticket.reference,
+        "suspicion_precedente": avant,
+        "suspicion_securite": apres,
+        "traces": [("ticket_suspicion_effacee", ticket.reference, tickets.detail_suspicion_effacee(avant, apres))]
+        if apres != avant else [],
         "etat": empreinte_etat(situation),
     }
 
