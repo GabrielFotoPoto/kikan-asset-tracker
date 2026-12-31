@@ -50,7 +50,7 @@ from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
                      Confirmation, CoutRemplacement, Entite, ExternalLink, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service,
-                     Ticket, TicketNature, User, UserApplication, utcnow)
+                     Ticket, TicketCorrectif, TicketNature, User, UserApplication, utcnow)
 from .scope import Scope, compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -427,7 +427,9 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "ticket_statut": {"reference": 40, "statut_precedent": 20, "statut": 20},
           "ticket_commentaire": {"reference": 40},   # le commentaire garde ses sauts de ligne : traite a part
           "ticket_edition": {"reference": 40, "nature_precedente": 40, "nature_code": 40,
-                             "criticite_precedente": 20, "criticite": 20, "materiel_precedent": 100, "materiel": 100},
+                             "criticite_precedente": 20, "criticite": 20, "materiel_precedent": 100, "materiel": 100,
+                             "suivi_correctif_precedent": 20, "suivi_correctif": 20,
+                             "echeance_precedente": 20, "echeance": 20},
           "ticket_correctif_appareils_ajout": {"reference": 40, "libelle": 200},
           "ticket_correctif_appareil_maj": {"reference": 40},   # action et motif gardent leurs sauts de ligne
           "materiel_duplication": {},
@@ -1211,6 +1213,23 @@ def _ecrire_ticket_correctif_creation(session: Session, systeme: str, contenu: d
     return {"resultat": resultats.CREE, "id": ticket.id, "reference": ticket.reference, "traces": traces}
 
 
+def etat_ticket_edition(ticket: Ticket, cor: TicketCorrectif | None) -> str:
+    """Empreinte d'etat d'un ticket edite, incluant son suivi correctif et son echeance."""
+    suivi = bool(cor and cor.actif)
+    return regles.empreinte_etat({
+        "statut": ticket.statut,
+        "niveau_securite": ticket.niveau_securite,
+        "entite_id": ticket.entite_id,
+        "nature_code": ticket.nature_code,
+        "criticite": ticket.criticite,
+        "asset_id": ticket.asset_id,
+        "user_id": ticket.user_id,
+        "suivi_correctif": suivi,
+        "correctif_echeance_le": cor.echeance_le.isoformat() if (suivi and cor.echeance_le) else None,
+        "correctif_importance": cor.importance_choisie if suivi else None,
+    })
+
+
 def _ecrire_ticket_edition(session: Session, contenu: dict, portee, account: Account, acteur: str) -> dict:
     ref = str(contenu.get("reference") or "")
     asset_fourni = "asset_id" in contenu
@@ -1229,10 +1248,7 @@ def _ecrire_ticket_edition(session: Session, contenu: dict, portee, account: Acc
         nat = session.exec(select(TicketNature).where(TicketNature.code == contenu["nature_code"])).first()
         if nat is not None and nat.signale_securite:
             raise arrivees.RefusDeRole(403, "Nature sécurité réservée à l'interface informatique")
-    etat = regles.empreinte_etat({"statut": ticket.statut, "niveau_securite": ticket.niveau_securite,
-                                  "entite_id": ticket.entite_id, "nature_code": ticket.nature_code,
-                                  "criticite": ticket.criticite, "asset_id": ticket.asset_id,
-                                  "user_id": ticket.user_id})
+    etat = etat_ticket_edition(ticket, session.get(TicketCorrectif, ticket.id))
     audit_out: dict[str, str] = {}
     tickets_svc.modifier_ticket(
         session, account, ticket.id,

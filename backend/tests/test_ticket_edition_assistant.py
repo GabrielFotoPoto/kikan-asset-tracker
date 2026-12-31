@@ -32,7 +32,7 @@ from sqlmodel import select  # noqa: E402
 from app import apitoken, confirmation_regles, confirmations, tickets as svc  # noqa: E402
 from app.apitoken import ApiAuth  # noqa: E402
 from app.models import (Account, ApiDelegation, ApiToken, Asset, AssetStatus, Assignment, AssignmentAsset, Confirmation,  # noqa: E402
-                        Entite, Role, Ticket, TicketNature, User, utcnow)
+                        Entite, Role, Ticket, TicketCorrectif, TicketNature, User, utcnow)
 from app.routers import api_v1  # noqa: E402
 from app.scope import GLOBAL, Scope  # noqa: E402
 from tests.test_correctifs_nature_delais import session_db as base_tickets  # noqa: E402,F401
@@ -351,3 +351,47 @@ def test_assistant_refuse_nature_signale_securite_simulation_et_clic(base, monke
     assert _refus(confirmations.valider, s, sim["confirmation"]["id"], clic)[0] == 403
     s.refresh(t)
     assert t.nature_code == "panne_materiel" and t.niveau_securite == "aucun"
+
+
+def test_assistant_carte_et_empreinte_suivi_correctif_et_echeance(base, monkeypatch):
+    s = base["session"]
+    t = base["t_ouvert"]
+    monkeypatch.setattr(confirmations, "sceller", lambda _s, traces, **_kw: None)
+    auth, acc, _, deleg = _assistant(s, {"tickets_edition"})
+
+    # 1. Passage vers une nature avec suivi_correctif -> carte montre suivi et echeance avant/apres
+    sim1 = api_v1.patch_ticket_v1(None, t.reference, api_v1.TicketEditionIn(nature_code="correctif_securite"),
+                                  BackgroundTasks(), dry_run=True, auth=auth, session=s)
+    recap1 = {l["champ"]: l["valeur"] for l in sim1["confirmation"]["recapitulatif"]}
+    assert recap1["suivi_correctif_precedent"] == "inactif"
+    assert recap1["suivi_correctif"] == "actif"
+    assert recap1["echeance_precedente"] == "aucune"
+    assert recap1["echeance"] != "aucune"
+
+    clic1 = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim1["confirmation"]["empreinte"], ip=None)
+    confirmations.valider(s, sim1["confirmation"]["id"], clic1)
+    cor = s.get(TicketCorrectif, t.id)
+    assert cor is not None and cor.actif is True
+    ech_initiale = cor.echeance_le
+
+    # 2. Changement de criticite sur un ticket suivi -> carte montre l'echeance avant/apres
+    # D'abord passer en faible (delai long), puis tester faible -> haute (delai court)
+    svc.modifier_ticket(s, base["acc"], t.id, criticite="faible")
+    s.refresh(cor)
+    ech_faible = cor.echeance_le
+
+    sim2 = api_v1.patch_ticket_v1(None, t.reference, api_v1.TicketEditionIn(criticite="haute"),
+                                  BackgroundTasks(), dry_run=True, auth=auth, session=s)
+    recap2 = {l["champ"]: l["valeur"] for l in sim2["confirmation"]["recapitulatif"]}
+    assert recap2["echeance_precedente"] == ech_faible.isoformat()
+    assert recap2["echeance"] != ech_faible.isoformat()
+
+    # 3. Echeance modifiee sur le suivi correctif entre carte et clic -> 409, rien d'ecrit
+    cor.echeance_le = ech_faible + timedelta(days=5)
+    s.add(cor)
+    s.commit()
+    clic2 = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim2["confirmation"]["empreinte"], ip=None)
+    assert _refus(confirmations.valider, s, sim2["confirmation"]["id"], clic2)[0] == 409
+    s.refresh(t)
+    assert t.criticite == "faible"
+    assert ech_initiale != ech_faible

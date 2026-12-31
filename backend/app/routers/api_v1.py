@@ -2709,10 +2709,10 @@ def patch_ticket_v1(
     if not (nature_changed or crit_changed or asset_changed):
         return {"simulation": True, "resultat": resultats.INCHANGE, "id": None, "reference": ticket.reference}
 
-    etat = regles.empreinte_etat({"statut": ticket.statut, "niveau_securite": ticket.niveau_securite,
-                                  "entite_id": ticket.entite_id, "nature_code": ticket.nature_code,
-                                  "criticite": ticket.criticite, "asset_id": ticket.asset_id,
-                                  "user_id": ticket.user_id})
+    cor_avant = session.get(TicketCorrectif, ticket.id)
+    etat = confirmations.etat_ticket_edition(ticket, cor_avant)
+    suivi_avant = bool(cor_avant and cor_avant.actif)
+    ech_avant = cor_avant.echeance_le.isoformat() if (suivi_avant and cor_avant.echeance_le) else None
     ancien_asset = session.get(Asset, ticket.asset_id) if asset_changed and ticket.asset_id is not None else None
     contenu: dict = {"reference": ticket.reference}
     champs_modifies: list[str] = []
@@ -2733,16 +2733,15 @@ def patch_ticket_v1(
             contenu["materiel_hors_affectation"] = True
     contenu["champs_modifies"] = champs_modifies
 
-    contenu = _normaliser_assistant(session, auth, "ticket_edition", contenu)
-
     acteur, pour, ip = auth.actor, _pour(auth), client_ip(request)
     audit_out: dict[str, str] = {}
+    effets_correctif: dict[str, str | bool | None] = {}
 
     def appliquer() -> Ticket:
         with _materiel_retenu_v1(auth, asset_upd if asset_changed else None):
             if asset_changed and asset_upd is not None:
                 tickets_svc.retenir_materiel(session, asset_upd.id)
-            return tickets_svc.modifier_ticket(
+            res = tickets_svc.modifier_ticket(
                 session, None, ticket.id,
                 nature_code=data.nature_code if nature_changed else None,
                 criticite=data.criticite if crit_changed else None,
@@ -2751,8 +2750,22 @@ def patch_ticket_v1(
                 materiel_hors_affectation=data.materiel_hors_affectation,
                 actor_name=acteur, commit=False, audit_out=audit_out,
             )
+            cor_apres = session.get(TicketCorrectif, ticket.id)
+            suivi_apres = bool(cor_apres and cor_apres.actif)
+            effets_correctif["suivi_apres"] = suivi_apres
+            effets_correctif["ech_apres"] = (
+                cor_apres.echeance_le.isoformat() if (suivi_apres and cor_apres.echeance_le) else None
+            )
+            return res
 
     _appliquer(session, appliquer, True)
+    if effets_correctif["suivi_apres"] != suivi_avant:
+        contenu["suivi_correctif_precedent"] = "actif" if suivi_avant else "inactif"
+        contenu["suivi_correctif"] = "actif" if effets_correctif["suivi_apres"] else "inactif"
+    if effets_correctif["ech_apres"] != ech_avant:
+        contenu["echeance_precedente"] = ech_avant or "aucune"
+        contenu["echeance"] = effets_correctif["ech_apres"] or "aucune"
+    contenu = _normaliser_assistant(session, auth, "ticket_edition", contenu)
     audit(acteur, "api_ticket_edition_simulation", target=ticket.reference, ip=ip,
           detail=f"champs={','.join(champs_modifies)}" + pour)
     return {
