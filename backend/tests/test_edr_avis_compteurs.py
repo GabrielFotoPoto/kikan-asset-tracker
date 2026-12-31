@@ -609,7 +609,7 @@ def test_lot_b_p5_panne_reseau_ne_compte_pas_et_arrete_apres_2_de_suite(env_e5, 
         appels.append(ref)
         if len(appels) == 1:
             raise certfr.DelaiCertFrError()
-        raise certfr.ErreurHttpCertFrError()
+        raise certfr.CertFrInjoignableError()
 
     monkeypatch.setattr(certfr, "recuperer_avis", panne)
     lus = veille_svc._enrichir_fiches_edr("www.cert.ssi.gouv.fr", maintenant=utcnow())
@@ -859,4 +859,118 @@ def test_etats_parties_csv_deux_sources_completes_aucune_correspondance_fiable(e
     assert res.etat_logiciels == "lue"
     assert len(res.compteurs) == 1
     assert res.compteurs[0].aucune_correspondance_fiable is True
+
+
+def test_lot_b_http_500_ne_bloque_pas_suivants_et_410_compte_comme_404(env_e5, monkeypatch):
+    session = env_e5["session"]
+    engine = env_e5["engine"]
+    monkeypatch.setattr(veille_svc, "engine", engine)
+    _activer_veille(session, True)
+    edr_socle.enregistrer_reglages(session, {"actif": True, "mode": "csv"})
+    _ajouter_avis(session, "CERTFR-2026-AVI-9703", publie_le=date(2026, 12, 26))
+    _ajouter_avis(session, "CERTFR-2026-AVI-9702", publie_le=date(2026, 12, 25))
+    _ajouter_avis(session, "CERTFR-2026-AVI-9701", publie_le=date(2026, 12, 24))
+    session.commit()
+
+    appels: list[str] = []
+
+    def deux_500_puis_ok(ref, *, hote="www.cert.ssi.gouv.fr", timeout_sec=10.0, max_octets=512 * 1024):
+        appels.append(ref)
+        if ref in ("CERTFR-2026-AVI-9703", "CERTFR-2026-AVI-9702"):
+            raise certfr.ErreurHttpCertFrError()
+        return _faux_avis(ref)
+
+    monkeypatch.setattr(certfr, "recuperer_avis", deux_500_puis_ok)
+    lus = veille_svc._enrichir_fiches_edr("www.cert.ssi.gouv.fr", maintenant=utcnow())
+    assert lus == 1
+    assert appels == ["CERTFR-2026-AVI-9703", "CERTFR-2026-AVI-9702", "CERTFR-2026-AVI-9701"]
+
+    session.expire_all()
+    a3 = session.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == "CERTFR-2026-AVI-9703")).one()
+    a2 = session.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == "CERTFR-2026-AVI-9702")).one()
+    a1 = session.exec(select(CertfrAvisPropose).where(CertfrAvisPropose.reference == "CERTFR-2026-AVI-9701")).one()
+    assert a3.fiche_essais == 0 and a3.fiche_lue_le is None
+    assert a2.fiche_essais == 0 and a2.fiche_lue_le is None
+    assert a1.fiche_lue_le is not None
+
+    # Verification 410 dans certfr._telecharger_json -> AvisIntrouvableCertFrError
+    class _FausseReponse410:
+        status = 410
+        headers = {}
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    class _FausseSession410:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        def get(self, *a, **kw):
+            return _FausseReponse410()
+
+    monkeypatch.setattr(certfr.netguard, "probleme_hote", lambda *a, **kw: None)
+    monkeypatch.setattr(certfr.aiohttp, "TCPConnector", lambda *a, **kw: object())
+    monkeypatch.setattr(certfr.aiohttp, "ClientSession", _FausseSession410)
+    with pytest.raises(certfr.AvisIntrouvableCertFrError):
+        asyncio.run(
+            certfr._telecharger_json(
+                "https://www.cert.ssi.gouv.fr/avis/CERTFR-2026-AVI-9703/json/",
+                timeout_sec=2.0,
+                max_octets=1024,
+            )
+        )
+
+
+def test_lot_b_apres_echeance_3s_evalue_uniquement_machines_avec_cve_memes_nombres(env_e5, monkeypatch):
+    from app import edr_moteur
+
+    session = env_e5["session"]
+    _creer_cliche_edr(session, env_e5, actif=True)
+    # _creer_cliche_edr cree 6 machines visibles dont 4 ont CVE-2026-90001 (m1, m2, mb1, m_hors)
+    # et 2 sans CVE (m3, m4).
+    _ajouter_avis(
+        session,
+        "CERTFR-2026-AVI-9801",
+        publie_le=date(2026, 12, 26),
+        cves=["CVE-2026-90001"],
+        produits=["Navigateur Demo"],
+        lue=True,
+    )
+    session.commit()
+
+    tailles_evaluees: list[int] = []
+    orig = edr_moteur.evaluer_machines_avis
+
+    def espion(machines, avis, **kw):
+        tailles_evaluees.append(len(machines))
+        return orig(machines, avis, **kw)
+
+    monkeypatch.setattr(edr_moteur, "evaluer_machines_avis", espion)
+
+    res = edr_propositions.compter_avis_edr(
+        session,
+        env_e5["admin"],
+        ["CERTFR-2026-AVI-9801"],
+        scope=Scope(globale=True),
+        max_duree_page_sec=0.0,
+    )
+    assert tailles_evaluees == [4]
+    assert len(res.compteurs) == 1
+    c = res.compteurs[0]
+    assert c.tronque is True
+    assert "duree_page" in c.motifs_troncature
+    assert c.nb_concerne_cve == 4
+    assert c.nb_a_verifier_produit == 0
+    assert c.nb_hors_inventaire == 1
+    assert c.nb_sans_correspondance == 2
+    assert c.aucune_correspondance_fiable is False
 

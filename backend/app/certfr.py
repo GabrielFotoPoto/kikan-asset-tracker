@@ -475,7 +475,7 @@ async def telecharger_octets(
             ):
                 if 300 <= reponse.status < 400:
                     raise RedirectionCertFrError(autre_hote=_vise_un_autre_hote(reponse.headers.get("Location"), hote))
-                if reponse.status == 404:
+                if reponse.status in (404, 410):
                     raise AvisIntrouvableCertFrError()
                 if reponse.status != 200:
                     raise ErreurHttpCertFrError()

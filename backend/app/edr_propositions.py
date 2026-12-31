@@ -908,6 +908,12 @@ def compter_avis_edr(
         )
         for row in ctx.lignes_visibles
     ]
+    lignes_avec_cve: list[tuple[int, int, str, str, str | None, str | None, datetime]] = []
+    machines_avec_cve: list[edr_moteur.MachineEdrDonnee] = []
+    for row, machine in zip(ctx.lignes_visibles, machines_donnee):
+        if machine.cves:
+            lignes_avec_cve.append(row)
+            machines_avec_cve.append(machine)
 
     echeance = time.monotonic() + max(0.0, float(max_duree_page_sec))
     compteurs: list[CompteurAvisEdrOut] = []
@@ -953,9 +959,10 @@ def compter_avis_edr(
         prep = prepares[ref]
         restant = echeance - time.monotonic()
         if restant <= 0:
-            # Budget temps de page epuise : passe 1 CVE seule (rapide) et marquage tronque
+            # Budget temps de page epuise : passe 1 CVE seule sur les machines ayant au moins une CVE
             avis_cve_seule = edr_moteur.preparer_avis(prep.cves, (), avis_tronque=True)
-            evaluation = edr_moteur.evaluer_machines_avis(machines_donnee, avis_cve_seule)
+            evaluation = edr_moteur.evaluer_machines_avis(machines_avec_cve, avis_cve_seule)
+            lignes_eval = lignes_avec_cve
             motifs = list(dict.fromkeys([*evaluation.motifs_troncature, "duree_page"]))
             tronque = True
         else:
@@ -964,6 +971,7 @@ def compter_avis_edr(
                 prep,
                 max_duree_sec=min(edr_moteur.MAX_DUREE_EVALUATION_SEC, restant),
             )
+            lignes_eval = ctx.lignes_visibles
             motifs = list(evaluation.motifs_troncature)
             tronque = evaluation.tronque
 
@@ -971,7 +979,7 @@ def compter_avis_edr(
         nb_prod = 0
         nb_hors_inv_avis = 0
         objets_kikan_proposes: set[tuple[str, int]] = set()
-        for row, res in zip(ctx.lignes_visibles, evaluation.resultats):
+        for row, res in zip(lignes_eval, evaluation.resultats):
             if res.niveau == edr_moteur.NIVEAU_SANS:
                 continue
             mid_int = int(row[0])

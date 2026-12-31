@@ -52,15 +52,20 @@ FICHES_DUREE_MAX_SEC = 60.0
 _CODES_ERREUR_RESEAU_TRANSITOIRE = frozenset({
     certfr.CODE_DELAI_DEPASSE,
     certfr.CODE_INJOIGNABLE,
-    certfr.CODE_ERREUR_HTTP,
 })
 
 
 def _est_erreur_reseau_transitoire(exc: Exception) -> bool:
     return isinstance(
         exc,
-        (certfr.DelaiCertFrError, certfr.CertFrInjoignableError, certfr.ErreurHttpCertFrError),
+        (certfr.DelaiCertFrError, certfr.CertFrInjoignableError),
     ) or (isinstance(exc, certfr.ErreurCertFr) and exc.code in _CODES_ERREUR_RESEAU_TRANSITOIRE)
+
+
+def _est_erreur_http_hors_introuvable(exc: Exception) -> bool:
+    return isinstance(exc, certfr.ErreurHttpCertFrError) or (
+        isinstance(exc, certfr.ErreurCertFr) and exc.code == certfr.CODE_ERREUR_HTTP
+    )
 
 AVIS_INTROUVABLE = "Avis introuvable"
 AVIS_DEJA_TRAITE = "Cet avis a déjà été traité"
@@ -248,10 +253,12 @@ def _enrichir_fiches_edr(
         timeout_req = min(certfr.TIMEOUT_SEC, restant)
         fiche: certfr.AvisCertFr | None = None
         erreur_reseau = False
+        erreur_http = False
         try:
             fiche = certfr.recuperer_avis(ref, hote=hote, timeout_sec=timeout_req)
         except Exception as exc:  # noqa: BLE001  (une fiche en echec ne bloque ni la veille ni les autres)
             erreur_reseau = _est_erreur_reseau_transitoire(exc)
+            erreur_http = not erreur_reseau and _est_erreur_http_hors_introuvable(exc)
             log.warning("Fiche CERT-FR %s non lue (%s)", ref, type(exc).__name__)
 
         if erreur_reseau:
@@ -261,6 +268,8 @@ def _enrichir_fiches_edr(
             continue
 
         erreurs_reseau_suite = 0
+        if erreur_http:
+            continue
         with Session(engine) as session:
             avis = session.exec(
                 select(CertfrAvisPropose)
