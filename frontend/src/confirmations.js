@@ -47,7 +47,7 @@ const OPERATIONS_BOUTONS = new Set([
   "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
   "ticket_correctif_creation.creer",
   "ticket_securite_suspicion.ecarter",
-  "ticket_statut.modifier", "ticket_commentaire.ajouter",
+  "ticket_statut.modifier", "ticket_commentaire.ajouter", "ticket_edition.modifier",
   "ticket_correctif_appareils_ajout.ajouter", "ticket_correctif_appareil_maj.modifier",
   "stockage_test.tester", "stockage_pj_test.tester", "horodatage_test.lancer",
   "stockage_sync.lancer", "stockage_pj_sync.lancer",
@@ -169,7 +169,7 @@ export function valeurAffichee(valeur, { sauts = false } = {}) {
 
 // Statuts de ticket et etats d'appareil traduits a l'affichage seulement : le contenu signe garde les codes.
 const OPERATIONS_APPAREILS = new Set(["ticket_correctif_appareils_ajout.ajouter", "ticket_correctif_appareil_maj.modifier"]);
-const OPERATIONS_STATUT_TICKET = new Set(["ticket_statut.modifier", "ticket_commentaire.ajouter", ...OPERATIONS_APPAREILS]);
+const OPERATIONS_STATUT_TICKET = new Set(["ticket_statut.modifier", "ticket_commentaire.ajouter", "ticket_edition.modifier", ...OPERATIONS_APPAREILS]);
 const CHAMPS_STATUT_TICKET = new Set(["statut", "statut_precedent", "statut_ticket"]);
 const CLES_APPAREIL = { etat: "etat", etat_avant: "etat", cause: "cause", antecedent: "antecedent" };
 
@@ -255,7 +255,7 @@ export function lienReference(operation, reference) {
   if (genre === "piece_jointe_suppression") return { to: "/tickets", texte: t("exploitation.confirmations.lien.tickets") };
   if (genre === "ticket_securite_niveau" || genre === "ticket_securite_dossier" || genre === "ticket_securite_suspicion" || genre === "ticket_correctif"
     || genre === "ticket_correctif_creation"
-    || genre === "ticket_statut" || genre === "ticket_commentaire"
+    || genre === "ticket_statut" || genre === "ticket_commentaire" || genre === "ticket_edition"
     || genre === "ticket_correctif_appareils_ajout" || genre === "ticket_correctif_appareil_maj") return { to: `/tickets/${reference}`, texte: t("exploitation.confirmations.lien.ticket") };
   if (GENRES_EXPLOITATION.has(genre) || GENRES_CONNECTEURS.has(genre)) return { to: "/parametres", texte: t("exploitation.confirmations.lien.parametres") };
   if (genre === "import_fichier" || genre === "import_annulation") return { to: "/import", texte: t("exploitation.confirmations.lien.import") };
@@ -278,7 +278,7 @@ const OBJETS_CONNUS = new Set([
   "liste_creation", "liste_modification", "liste_suppression", "categorie_gammes",
   "fusion_catalogue", "cout_remplacement", "cout_suppression",
   "poste_demande_acceptation", "poste_demande_refus", "poste_creation", "poste_modification", "poste_code", "postes_import",
-  "ticket_securite_niveau", "ticket_securite_dossier", "ticket_securite_suspicion", "ticket_correctif", "ticket_correctif_creation", "ticket_statut", "ticket_commentaire",
+  "ticket_securite_niveau", "ticket_securite_dossier", "ticket_securite_suspicion", "ticket_correctif", "ticket_correctif_creation", "ticket_statut", "ticket_commentaire", "ticket_edition",
   "ticket_correctif_appareils_ajout", "ticket_correctif_appareil_maj",
   "stockage_test", "stockage_pj_test", "horodatage_test", "stockage_sync", "stockage_pj_sync",
   "emails_reglages", "emails_test", "emails_cycle", "import_fichier", "import_annulation",
@@ -303,7 +303,7 @@ const RECUS_CONNUS = new Set([
   "ticket_securite_niveau.qualifier", "ticket_securite_dossier.modifier", "ticket_correctif.modifier",
   "ticket_correctif_creation.creer",
   "ticket_securite_suspicion.ecarter",
-  "ticket_statut.modifier", "ticket_commentaire.ajouter",
+  "ticket_statut.modifier", "ticket_commentaire.ajouter", "ticket_edition.modifier",
   "ticket_correctif_appareils_ajout.ajouter", "ticket_correctif_appareil_maj.modifier",
   "stockage_test.tester", "stockage_pj_test.tester", "horodatage_test.lancer", "stockage_sync.lancer", "stockage_pj_sync.lancer",
   "emails_reglages.modifier", "emails_test.envoyer", "emails_cycle.lancer",

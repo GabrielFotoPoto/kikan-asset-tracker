@@ -101,6 +101,8 @@ export default {
   "jetons.droit.tickets_ecriture.libelle": "Write tickets",
   "jetons.droit.tickets_suivi_ecriture.libelle": "Change the status of tickets and add public comments (IT, assistant token only, each action approved in Kikan)",
   "jetons.droit.tickets_suivi_ecriture.court": "Follow up tickets",
+  "jetons.droit.tickets_edition.libelle": "Edit a ticket's type, criticality or asset (IT, assistant token only, each action approved in Kikan)",
+  "jetons.droit.tickets_edition.court": "Edit tickets",
   "jetons.droit.correctifs_appareils_ecriture.libelle": "Add devices to security patch tickets and update their status (IT, assistant token only, each action approved in Kikan)",
   "jetons.droit.correctifs_appareils_ecriture.court": "Follow up devices",
   "jetons.droit.correctifs_creation.libelle": "Create a security patch ticket from a public CERT-FR advisory (IT, global scope, assistant token only, each action approved in Kikan)",
