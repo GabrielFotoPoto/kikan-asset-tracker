@@ -1001,7 +1001,7 @@ def est_due(session: Session, *, maintenant: datetime | None = None) -> bool:
     return now >= dernier + timedelta(hours=int(reglages["frequence_heures"]))
 
 
-def passage_planifie() -> None:
+def passage_planifie(*, delai_attente_sec: float = 5.0) -> None:
     """Passage planifie appele en dernier par reminders._loop (desactive par defaut, zero appel sinon)."""
     with Session(engine) as session:
         if not est_due(session):
@@ -1019,4 +1019,6 @@ def passage_planifie() -> None:
         )
 
     # Ne jamais bloquer reminders._loop si le serveur EDR ne repond pas ; si occupe, sortir sans erreur.
-    demarrer_tache_verrouillee(_executer_si_due)
+    statut = demarrer_tache_verrouillee(_executer_si_due, delai_attente_sec=delai_attente_sec)
+    if statut == "erreur":
+        log.warning("Synchronisation planifiee API EDR non demarree (delai de 5 s depasse ou verrou indisponible).")

@@ -12,6 +12,7 @@
 
 // Source d'inventaire et de vulnerabilites EDR (lot E2b) : parcours complet (criteres 1 a 8),
 // droits (rh, lecture, demandeur -> 404), FR/EN et captures 1280 px / 390 px. Donnees fictives ZZ-TEST uniquement.
+import AxeBuilder from "@axe-core/playwright";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -49,8 +50,7 @@ test("lien depuis Correctifs (Parametrage > Support) et mentions obligatoires", 
   await expect(carteReglages(page).getByLabel("Activer la source EDR")).toBeVisible();
   await expect(carteReglages(page).getByLabel("Seuil machine ancienne / hors couverture (jours)")).toBeVisible();
   await expect(carteReglages(page).getByText("Types de matériel suivis par l'EDR")).toBeVisible();
-  await expect(carteReglages(page).getByText("Mode d'alimentation")).toHaveCount(0);
-  await expect(carteReglages(page).getByText(/connecteur API/)).toHaveCount(0);
+  await expect(carteReglages(page).getByLabel("Mode d'alimentation")).toBeVisible();
   await expect(carteImport(page).getByText(/adresse IP, utilisateur connecté/)).toBeVisible();
 });
 
@@ -586,7 +586,7 @@ test("critere 5 : autres roles (rh, lecture, demandeur) -> ni menu, ni page, et 
       await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
       await expect(vue.locator("#source-edr")).toHaveCount(0);
 
-      for (const chemin of ["/api/edr/reglages", "/api/edr/sources"]) {
+      for (const chemin of ["/api/edr/reglages", "/api/edr/sources", "/api/edr/api/etat"]) {
         const r = await vue.request.get(chemin, { headers: { "X-Kikan-Request": "1" } });
         expect(r.status(), `${c.role} GET ${chemin}`).toBe(404);
       }
@@ -600,5 +600,358 @@ test("critere 5 : autres roles (rh, lecture, demandeur) -> ni menu, ni page, et 
     } finally {
       await contexte.close();
     }
+  }
+});
+
+test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, non lue, a11y et 3 captures)", async ({ page }) => {
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await expect(carteReglages(page)).toBeVisible();
+
+  // Critere 1 : bascule sur mode API sans secrets serveur -> variables nommees, import CSV masque, actions impossibles.
+  await carteReglages(page).getByLabel("Mode d'alimentation").selectOption("api");
+  await expect(carteImport(page)).toHaveCount(0);
+  await expect(carteReglages(page).getByLabel("Adresse HTTPS de l'API d'EDR")).toBeVisible();
+  await expect(carteReglages(page).getByLabel("Fréquence de lecture API (heures)")).toBeVisible();
+  await expect(carteReglages(page).getByLabel("Délai de nouvel essai après échec (minutes)")).toBeVisible();
+  await expect(carteReglages(page).getByLabel("Durée maximale de lecture (minutes)")).toBeVisible();
+  await expect(carteReglages(page).getByLabel("Lire les CVE par machine")).toBeVisible();
+  await expect(carteReglages(page).getByLabel("Lire l'inventaire des logiciels")).toBeVisible();
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
+
+  const carteApi = page.getByRole("region", { name: "Connecteur API EDR (lecture seule)" });
+  await expect(carteApi).toBeVisible();
+  await expect(carteApi).toContainText("KIKAN_EDR_HOTE_AUTORISE");
+  await expect(carteApi).toContainText("KIKAN_EDR_CLIENT_ID");
+  await expect(carteApi).toContainText("KIKAN_EDR_CLIENT_SECRET");
+  await expect(carteApi).toContainText("KIKAN_EDR_ACCOUNT_ID");
+  await expect(carteApi.getByRole("button", { name: "Tester la connexion" })).toBeDisabled();
+  await expect(carteApi.getByRole("button", { name: "Synchroniser maintenant" })).toBeDisabled();
+
+  // Criteres 2, 3, 4 + 3 captures avec donnees fictives ZZ-TEST-*.
+  const reglagesApi = {
+    actif: true,
+    mode: "api",
+    url_api: "https://api-edr.exemple.test",
+    lire_cves: true,
+    lire_logiciels: true,
+    frequence_heures: 6,
+    delai_nouvel_essai_minutes: 60,
+    duree_max_minutes: 5,
+    seuil_obsolescence_jours: 7,
+    seuil_alerte_heures: 48,
+    conservation_jours: 30,
+    types_materiel_suivis_ids: [],
+  };
+  let etatCourant = {
+    en_cours: false,
+    mode_actif: "api",
+    source_active: true,
+    url_configuree: true,
+    hote_autorise_configure: true,
+    secrets_configures: true,
+    dernier_statut: "ok",
+    dernier_motif: null,
+    derniere_lecture_le: "2026-12-30T10:15:00Z",
+    dernier_essai_le: "2026-12-30T10:15:00Z",
+    prochain_essai_le: "2026-12-30T16:15:00Z",
+    etat_cves: "lue",
+    etat_logiciels: "lue",
+    alerte_reduction: null,
+    compte: {
+      lues: 14,
+      nouvelles: 2,
+      mises_a_jour: 12,
+      disparues: 0,
+      reapparues: 0,
+      cves: 19,
+      cves_ignorees: 0,
+      logiciels: 42,
+      colonnes_ignorees: 0,
+      sans_date: 0,
+    },
+    cves_machine_inconnue: 1,
+    logiciels_machine_inconnue: 2,
+  };
+  let appelsSync = 0;
+  let appelsEtatApresSync = 0;
+
+  await page.route("**/api/edr/reglages", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(reglagesApi),
+  }));
+  await page.route("**/api/edr/sources", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify([
+      {
+        id: 900,
+        nom: "ZZ-TEST-CSV-ANCIEN",
+        mode: "csv",
+        cree_le: "2026-12-15T08:00:00Z",
+        derniere_lecture_le: "2026-12-20T08:00:00Z",
+        dernier_statut: "ok",
+        dernier_motif: null,
+        nb_machines: 10,
+        nb_disparues: 0,
+        nb_cves: 5,
+        nb_logiciels: 8,
+      },
+      {
+        id: 901,
+        nom: "ZZ-TEST-API-EDR",
+        mode: "api",
+        cree_le: "2026-12-30T08:00:00Z",
+        derniere_lecture_le: "2026-12-30T10:15:00Z",
+        dernier_statut: "ok",
+        dernier_motif: null,
+        nb_machines: 14,
+        nb_disparues: 0,
+        nb_cves: etatCourant.etat_cves === "non_lue" ? 0 : 19,
+        nb_logiciels: etatCourant.etat_logiciels === "non_lue" ? 0 : 42,
+      },
+    ]),
+  }));
+  await page.route("**/api/edr/api/etat", (route) => {
+    if (appelsSync > 0 && etatCourant.en_cours) {
+      appelsEtatApresSync += 1;
+      if (appelsEtatApresSync >= 2) {
+        etatCourant = {
+          ...etatCourant,
+          en_cours: false,
+          dernier_statut: "ok",
+          dernier_essai_le: "2026-12-30T10:20:00Z",
+          compte: { ...etatCourant.compte, lues: 15, nouvelles: 1 },
+        };
+      }
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(etatCourant),
+    });
+  });
+  await page.route("**/api/edr/api/synchroniser", (route) => {
+    appelsSync += 1;
+    etatCourant = { ...etatCourant, en_cours: true };
+    return route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ lance: true, en_cours: true, statut: "lancee" }),
+    });
+  });
+
+  try {
+    await page.reload();
+    await expect(carteApi).toBeVisible();
+    await expect(carteApi.locator(".k-edr-tuile")).toHaveCount(0);
+    await expect(carteApi.getByRole("button", { name: "Tester la connexion" })).toBeEnabled();
+    await expect(carteApi.getByRole("button", { name: "Synchroniser maintenant" })).toBeEnabled();
+    await expect(page.getByText("L'absence de correspondance ne veut pas dire que la machine est à l'abri.")).toHaveCount(1);
+
+    // Point 2 : mode API enregistre -> pas d'addition avec CSV, pas d'alerte import ancien sur le CSV,
+    // mais les deux sources restent listees dans le tableau.
+    await expect(page.getByText(/Import ancien/)).toHaveCount(0);
+    const tuilesEtat = carteEtat(page).locator(".k-edr-tuile-valeur");
+    await expect(tuilesEtat.nth(1)).toHaveText("14");
+    await expect(tuilesEtat.nth(3)).toHaveText("19");
+    await expect(tuilesEtat.nth(4)).toHaveText("42");
+    await expect(carteEtat(page).getByText("ZZ-TEST-CSV-ANCIEN")).toBeVisible();
+    await expect(carteEtat(page).getByText("ZZ-TEST-API-EDR")).toBeVisible();
+
+    // Point 8 : a 1280 px, le badge "Oui" des identifiants reste a droite du texte (pas a la ligne).
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const badgesADroite = await carteApi.evaluate((el) => {
+      const lignes = Array.from(el.querySelectorAll(".k-edr-api-config-ligne"));
+      return lignes.every((l) => {
+        const span = l.querySelector("span:first-child");
+        const badge = l.querySelector(".k-badge");
+        if (!span || !badge) return false;
+        const sr = span.getBoundingClientRect();
+        const br = badge.getBoundingClientRect();
+        return br.left >= sr.right - 2;
+      });
+    });
+    expect(badgesADroite, "badges Oui alignes a droite du libelle a 1280 px").toBe(true);
+
+    // Capture 1 : mode API configure
+    await capturer(page, "edr-api-configure", 1280, page.locator("#source-edr"), 1350);
+
+    // Audit accessibilite axe-core clair et sombre sur l'ecran mode API
+    for (const theme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: theme });
+      const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect(res.violations, `axe-core mode API (${theme})`).toEqual([]);
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+
+    // Critere 2 : Synchroniser maintenant -> 202 -> sondage -> mise a jour sans recharger
+    await carteApi.getByRole("button", { name: "Synchroniser maintenant" }).click();
+    await expect(carteApi).toContainText("15 machines lues", { timeout: 10000 });
+    await expect(carteApi).toContainText("Synchronisation API EDR terminée.");
+
+    // Critere 3 et point 1 : Etat "a confirmer" (double chute CVE+logiciels : 0/0 dans compte, 19/42 dans la source)
+    const syncAvant = appelsSync;
+    etatCourant = {
+      ...etatCourant,
+      en_cours: false,
+      dernier_statut: "a_confirmer",
+      alerte_reduction: { code: "cves_et_logiciels_vides", disparues: 61, actives: 61 },
+      compte: { ...etatCourant.compte, cves: 0, logiciels: 0 },
+    };
+    await page.reload();
+    await expect(carteApi).toContainText("Lecture reçue, non enregistrée");
+    await expect(carteApi).toContainText("0 CVE");
+    await expect(carteApi).toContainText("0 logiciel");
+    await expect(carteApi).toContainText("Chute détectée : confirmation requise");
+    await expect(carteApi).toContainText("CVE et les logiciels");
+    await expect(carteEtat(page).locator(".k-edr-tuile-valeur").nth(3)).toHaveText("19");
+    await expect(carteEtat(page).locator(".k-edr-tuile-valeur").nth(4)).toHaveText("42");
+    await capturer(page, "edr-api-a-confirmer", 1280, carteApi, 1200);
+
+    await carteApi.getByRole("button", { name: "Confirmer et remplacer la copie…" }).click();
+    const dlg = page.getByRole("alertdialog");
+    await expect(dlg).toBeVisible();
+    await dlg.getByRole("button", { name: "Annuler" }).click();
+    await expect(dlg).toHaveCount(0);
+    expect(appelsSync, "aucune requete de remplacement apres annulation").toBe(syncAvant);
+
+    // Critere 4 : Etat "non lue" -> "Non lue" affiche, jamais "0"
+    reglagesApi.lire_cves = false;
+    etatCourant = {
+      ...etatCourant,
+      dernier_statut: "ok",
+      alerte_reduction: null,
+      etat_cves: "non_lue",
+      etat_logiciels: "lue",
+      compte: { ...etatCourant.compte, cves: 0, logiciels: 42 },
+    };
+    await page.reload();
+    await expect(carteApi).toContainText("CVE : Non lue");
+    await expect(carteEtat(page).locator(".k-edr-tuile-valeur").nth(3)).toHaveText("Non lue");
+    await capturer(page, "edr-api-non-lue", 1280, carteApi, 950);
+  } finally {
+    await page.unroute("**/api/edr/reglages");
+    await page.unroute("**/api/edr/sources");
+    await page.unroute("**/api/edr/api/etat");
+    await page.unroute("**/api/edr/api/synchroniser");
+  }
+});
+
+test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -> true -> false)", async ({ page }) => {
+  let reglagesApi = {
+    actif: true,
+    mode: "api",
+    url_api: "https://api-edr.exemple.test",
+    lire_cves: true,
+    lire_logiciels: true,
+    frequence_heures: 6,
+    delai_nouvel_essai_minutes: 60,
+    duree_max_minutes: 5,
+    seuil_obsolescence_jours: 7,
+    seuil_alerte_heures: 48,
+    conservation_jours: 30,
+    types_materiel_suivis_ids: [],
+  };
+  const etatBase = {
+    en_cours: false,
+    mode_actif: "api",
+    source_active: true,
+    url_configuree: true,
+    hote_autorise_configure: true,
+    secrets_configures: true,
+    dernier_statut: "ok",
+    dernier_motif: null,
+    derniere_lecture_le: "2026-12-30T10:15:00Z",
+    dernier_essai_le: "2026-12-30T10:15:00Z",
+    prochain_essai_le: "2026-12-30T16:15:00Z",
+    etat_cves: "lue",
+    etat_logiciels: "lue",
+    alerte_reduction: null,
+    compte: {
+      lues: 14,
+      nouvelles: 0,
+      mises_a_jour: 14,
+      disparues: 0,
+      reapparues: 0,
+      cves: 19,
+      cves_ignorees: 0,
+      logiciels: 42,
+      colonnes_ignorees: 0,
+      sans_date: 0,
+    },
+    cves_machine_inconnue: 0,
+    logiciels_machine_inconnue: 0,
+  };
+  let enregistre = false;
+  let appelsEtatApresEnregistrement = 0;
+
+  await page.route("**/api/edr/reglages", (route) => {
+    if (route.request().method() === "PUT") {
+      enregistre = true;
+      reglagesApi = { ...reglagesApi, ...route.request().postDataJSON() };
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(reglagesApi),
+    });
+  });
+  await page.route("**/api/edr/sources", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify([
+      {
+        id: 901,
+        nom: "ZZ-TEST-API-EDR",
+        mode: "api",
+        cree_le: "2026-12-30T08:00:00Z",
+        derniere_lecture_le: "2026-12-30T10:15:00Z",
+        dernier_statut: "ok",
+        dernier_motif: null,
+        nb_machines: 14,
+        nb_disparues: 0,
+        nb_cves: 19,
+        nb_logiciels: 42,
+      },
+    ]),
+  }));
+  await page.route("**/api/edr/api/etat", (route) => {
+    if (!enregistre) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(etatBase),
+      });
+    }
+    appelsEtatApresEnregistrement += 1;
+    const enCours = appelsEtatApresEnregistrement <= 2;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        ...etatBase,
+        en_cours: enCours,
+        dernier_essai_le: enCours ? etatBase.dernier_essai_le : "2026-12-30T10:25:00Z",
+      }),
+    });
+  });
+
+  try {
+    await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+    const carteApi = page.getByRole("region", { name: "Connecteur API EDR (lecture seule)" });
+    const btnSync = carteApi.getByRole("button", { name: "Synchroniser maintenant" });
+    await expect(btnSync).toBeEnabled();
+
+    await carteReglages(page).getByLabel("Fréquence de lecture API (heures)").fill("12");
+    await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+    await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
+    await expect(btnSync).toBeDisabled();
+    await expect(btnSync).toBeEnabled({ timeout: 8000 });
+    expect(appelsEtatApresEnregistrement, "le sondage doit relire /edr/api/etat apres en_cours=true").toBeGreaterThanOrEqual(3);
+  } finally {
+    await page.unroute("**/api/edr/reglages");
+    await page.unroute("**/api/edr/sources");
+    await page.unroute("**/api/edr/api/etat");
   }
 });

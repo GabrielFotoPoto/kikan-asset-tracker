@@ -485,6 +485,8 @@ Désactivé par défaut (`edr_actif = 0`, aucun appel sortant). Pour utiliser le
 - `KIKAN_EDR_HOTE_AUTORISE` : hôte exact autorisé (port compris si différent de 443, par exemple `api.exemple.test` ou `api.exemple.test:443`). Obligatoire pour enregistrer l'adresse API à l'écran et recontrôlé avant chaque envoi de secret ou de jeton ; absent ou différent, aucun appel réseau n'est émis.
 - `KIKAN_EDR_RESEAU_PRIVE` : vide par défaut (adresses privées et de bouclage refusées par `netguard`) ; renseigner `autoriser` uniquement si le serveur API EDR est hébergé sur un réseau interne.
 
+Une fois ces variables en place, l'écran *Paramétrage > Intégrations > Source EDR* affiche leur état (Oui/Non, sans jamais saisir ni exposer de secret), permet de basculer en mode API, de tester la connexion en lecture seule et de lancer une synchronisation manuelle.
+
 ## 12. Aller plus loin
 
 - [SECURITY.md](../SECURITY.md) : modèle de sécurité, liste de contrôle de mise en production, risques acceptés.

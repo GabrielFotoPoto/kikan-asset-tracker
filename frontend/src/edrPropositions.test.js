@@ -34,6 +34,7 @@ import {
   PAR_PAGE_DEFAUT,
   basculerSelectionLigne,
   basculerSelectionVisible,
+  cleVidePropositionsEdr,
   construireUrlPropositions,
   estPremierChargementPropositions,
   estPropositionCochable,
@@ -232,4 +233,41 @@ test("focus clavier pendant chargement : aria-disabled sur filtres/pagination et
 
   const css = readFileSync(join(ici, "styles.css"), "utf-8");
   assert.match(css, /\.k-edr-prop-carte\s+\.k-btn\[aria-disabled="true"\]/);
+});
+
+test("E4b critere 4 : PropositionsEdr affiche non lue quand etat_cves ou etat_logiciels vaut non_lue, jamais 0", () => {
+  const source = readFileSync(join(ici, "components/PropositionsEdr.jsx"), "utf-8");
+  assert.match(source, /etat_cves === "non_lue"/);
+  assert.match(source, /etat_logiciels === "non_lue"/);
+  assert.ok(frTickets["tickets.edr.filtre_cve_non_lue"]);
+  assert.ok(enTickets["tickets.edr.filtre_cve_non_lue"]);
+  assert.ok(frTickets["tickets.edr.filtre_produit_non_lue"]);
+  assert.ok(enTickets["tickets.edr.filtre_produit_non_lue"]);
+  assert.doesNotMatch(frTickets["tickets.edr.filtre_cve_non_lue"], /\b0\b|aucune/i);
+  assert.doesNotMatch(frTickets["tickets.edr.filtre_produit_non_lue"], /\b0\b|aucune/i);
+});
+
+test("E4b point 6 : cleVidePropositionsEdr distingue CVE ou logiciels non lus du filtre vide standard", () => {
+  assert.equal(
+    cleVidePropositionsEdr({ etat_cves: "non_lue", etat_logiciels: "lue" }, "concerne_cve"),
+    "tickets.edr.vide_cves_non_lues",
+  );
+  assert.equal(
+    cleVidePropositionsEdr({ etat_cves: "lue", etat_logiciels: "non_lue" }, "a_verifier_produit"),
+    "tickets.edr.vide_logiciels_non_lus",
+  );
+  assert.equal(
+    cleVidePropositionsEdr({ etat_cves: "non_lue", etat_logiciels: "non_lue" }, ""),
+    "tickets.edr.vide",
+  );
+  assert.equal(
+    cleVidePropositionsEdr({ etat_cves: "lue", etat_logiciels: "lue" }, "concerne_cve"),
+    "tickets.edr.vide",
+  );
+  assert.equal(cleVidePropositionsEdr(null, "concerne_cve"), "tickets.edr.vide");
+
+  assert.match(frTickets["tickets.edr.vide_cves_non_lues"], /CVE/i);
+  assert.match(frTickets["tickets.edr.vide_logiciels_non_lus"], /logiciels/i);
+  assert.match(enTickets["tickets.edr.vide_cves_non_lues"], /CVE/i);
+  assert.match(enTickets["tickets.edr.vide_logiciels_non_lus"], /software/i);
 });

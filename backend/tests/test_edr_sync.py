@@ -1966,3 +1966,60 @@ def test_h1_p5_machine_id_trop_long_cves_et_logiciels_non_tronque_compte_inconnu
         assert col.logiciels_machine_inconnue == 1
         assert col.machines[0].cves == ("CVE-2026-92001",)
         assert [l.produit for l in col.machines[0].logiciels] == ["ProdValide"]
+
+
+def test_e4b_cves_et_logiciels_a_zero_nomme_les_deux(tmp_path, session_memoire, env_edr, monkeypatch):
+    ctx_srv, ctx_cli = _generer_certificat_local(tmp_path)
+    _peupler_cliche_api_complet(session_memoire, nb=6)
+
+    machines_6 = [_machine_spec(f"ZZ-TEST-H1-{i:03d}", f"ZZ-TEST-H1-PC-{i:03d}") for i in range(1, 7)]
+
+    def handler(m, path, e, c):
+        if path == adaptateur.CHEMIN_TOKEN:
+            return _json_rep({"access_token": SECRET_ACCESS_TOKEN})
+        if path == adaptateur.CHEMIN_ENDPOINTS:
+            return _json_rep({"endpoints": machines_6, "total_count": 6, "next_cursor": None})
+        if path == adaptateur.CHEMIN_CVES:
+            return _json_rep({"results": [], "total_count": 0, "next_cursor": None})
+        if path == adaptateur.CHEMIN_LOGICIELS:
+            return _json_rep({"assets": [], "total_count": 0, "next_cursor": None})
+        return 404, {}, b""
+
+    with _FauxServeurEdr(handler, ctx_srv) as srv:
+        monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", srv.hote_port)
+        _configurer_mode_api(session_memoire, srv.url, lire_cves=True, lire_logiciels=True)
+        res = _executer_cycle(session_memoire, monkeypatch, confirmer_disparitions=False, ssl_context=ctx_cli)
+        assert res["statut"] == "a_confirmer"
+        assert res["alerte_reduction"] == {
+            "code": "cves_et_logiciels_vides",
+            "disparues": 12,
+            "actives": 12,
+        }
+        assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 6
+        assert len(session_memoire.exec(select(EdrMachineLogiciel)).all()) == 6
+
+
+def test_e4b_passage_planifie_delai_depasse_journalise_sans_secret(session_memoire, env_edr, monkeypatch, caplog):
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "127.0.0.1:8443")
+    _configurer_mode_api(session_memoire, "https://127.0.0.1:8443")
+    monkeypatch.setattr(edr_sync, "engine", session_memoire.get_bind())
+
+    debloquer = threading.Event()
+
+    @contextmanager
+    def faux_verrou_lent(cle):
+        assert cle == edr_sync.VERROU_SYNC_API
+        debloquer.wait(timeout=2.0)
+        yield True
+
+    monkeypatch.setattr(edr_sync, "verrou_unique", faux_verrou_lent)
+
+    with caplog.at_level("WARNING", logger="kikan.edr_sync"):
+        edr_sync.passage_planifie(delai_attente_sec=0.05)
+
+    debloquer.set()
+    messages = [r.getMessage() for r in caplog.records if r.name == "kikan.edr_sync"]
+    assert len(messages) == 1
+    assert "5 s" in messages[0] or "demarre" in messages[0].lower() or "delai" in messages[0].lower()
+    for secret in (SECRET_CLIENT_ID, SECRET_CLIENT_SECRET, SECRET_ACCOUNT_ID, SECRET_ACCESS_TOKEN):
+        assert secret not in messages[0]

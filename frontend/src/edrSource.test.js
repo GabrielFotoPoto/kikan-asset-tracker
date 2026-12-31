@@ -26,24 +26,36 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LANGUE_DEFAUT, definirLangue } from "./i18n.js";
 import {
+  BORNES_REGLAGES_API_EDR,
   BORNES_REGLAGES_EDR,
+  CHAMPS_REGLAGES_API,
   CHAMPS_REGLAGES_CSV,
   NOUVELLE_SOURCE,
+  afficherBadgesCompteApi,
   avecVerrouSynchrone,
   champsImportEdr,
   conservationEdrReduite,
   derniereLectureSources,
+  doitDemarrerSondageApi,
   enregistrerReglagesEdr,
   estImportAncien,
   executerAvecRechargementSources,
+  libelleBadgePartieEdr,
+  messageAlerteReductionApi,
+  messageErreurActionApiEdr,
+  messageFinSynchroApi,
   normaliserIdsTypesEdr,
   peutLancerApercuEdr,
+  peutTesterOuSynchroniserApi,
   peutValiderImportEdr,
   sansReglagesEdrInchanges,
+  sonderEtatApiEdr,
   sourcesAnciennes,
+  sourcesDuModeEdr,
   totauxSources,
   typesMaterielAffichablesEdr,
   validerReglagesEdr,
+  variablesEnvManquantesEdr,
 } from "./edrSource.js";
 
 const ici = dirname(fileURLToPath(import.meta.url));
@@ -511,8 +523,257 @@ test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages san
   assert.match(source, /verrouReglagesRef/);
   assert.match(source, /verrouImportRef/);
   assert.match(source, /peutLancerApercuEdr/);
-  assert.doesNotMatch(source, /option value="api"/, "ne pas proposer le mode API tant qu'E4 n'existe pas");
+  assert.match(source, /option value="api"/);
+  assert.doesNotMatch(source, /type="password"/, "aucun champ de saisie de secret en mode API");
   assert.doesNotMatch(source, /mode_libelle|note_reglages_api/);
+});
+
+test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire_logiciels) et diff sans inchanges", () => {
+  assert.deepEqual(CHAMPS_REGLAGES_API, ["frequence_heures", "delai_nouvel_essai_minutes", "duree_max_minutes"]);
+  assert.deepEqual(BORNES_REGLAGES_API_EDR.frequence_heures, { defaut: 6, min: 1, max: 24 });
+  assert.deepEqual(BORNES_REGLAGES_API_EDR.delai_nouvel_essai_minutes, { defaut: 60, min: 15, max: 360 });
+  assert.deepEqual(BORNES_REGLAGES_API_EDR.duree_max_minutes, { defaut: 5, min: 1, max: 15 });
+
+  const ok = validerReglagesEdr({
+    actif: true,
+    mode: "api",
+    url_api: "https://api-edr.exemple.test",
+    frequence_heures: "6",
+    delai_nouvel_essai_minutes: "60",
+    duree_max_minutes: "5",
+    lire_cves: false,
+    lire_logiciels: true,
+    seuil_obsolescence_jours: "7",
+    seuil_alerte_heures: "48",
+    conservation_jours: "30",
+    types_materiel_suivis_ids: [1],
+  });
+  assert.equal(ok.valide, true);
+  assert.equal(ok.valeurs.mode, "api");
+  assert.equal(ok.valeurs.url_api, "https://api-edr.exemple.test");
+  assert.equal(ok.valeurs.frequence_heures, 6);
+  assert.equal(ok.valeurs.delai_nouvel_essai_minutes, 60);
+  assert.equal(ok.valeurs.duree_max_minutes, 5);
+  assert.equal(ok.valeurs.lire_cves, false);
+  assert.equal(ok.valeurs.lire_logiciels, true);
+
+  const ko = validerReglagesEdr({
+    actif: true,
+    mode: "api",
+    url_api: "http://api-edr.exemple.test",
+    frequence_heures: "0",
+    delai_nouvel_essai_minutes: "5",
+    duree_max_minutes: "20",
+    lire_cves: true,
+    lire_logiciels: true,
+    seuil_obsolescence_jours: "7",
+    seuil_alerte_heures: "48",
+    conservation_jours: "30",
+    types_materiel_suivis_ids: [],
+  });
+  assert.equal(ko.valide, false);
+  assert.ok(ko.erreurs.url_api);
+  assert.ok(ko.erreurs.frequence_heures);
+  assert.ok(ko.erreurs.delai_nouvel_essai_minutes);
+  assert.ok(ko.erreurs.duree_max_minutes);
+
+  assert.deepEqual(
+    sansReglagesEdrInchanges(ok.valeurs, { ...ok.valeurs, lire_cves: true, frequence_heures: 12 }),
+    { lire_cves: true, frequence_heures: 12 },
+  );
+});
+
+test("E4b critere 1 : sans identifiants ou hote autorise, les variables manquantes sont nommees et tester/synchroniser est impossible", () => {
+  const reglages = { actif: true, mode: "api", url_api: "https://api-edr.exemple.test" };
+  const sansSecrets = {
+    en_cours: false,
+    url_configuree: true,
+    hote_autorise_configure: true,
+    secrets_configures: false,
+  };
+  assert.deepEqual(variablesEnvManquantesEdr(sansSecrets), [
+    "KIKAN_EDR_CLIENT_ID",
+    "KIKAN_EDR_CLIENT_SECRET",
+    "KIKAN_EDR_ACCOUNT_ID",
+  ]);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, sansSecrets), false);
+
+  const sansHote = { ...sansSecrets, hote_autorise_configure: false, secrets_configures: true };
+  assert.deepEqual(variablesEnvManquantesEdr(sansHote), ["KIKAN_EDR_HOTE_AUTORISE"]);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, sansHote), false);
+
+  const complet = { ...sansSecrets, secrets_configures: true };
+  assert.deepEqual(variablesEnvManquantesEdr(complet), []);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, complet), true);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, complet, { modifie: true }), false);
+  assert.equal(peutTesterOuSynchroniserApi(reglages, { ...complet, en_cours: true }), false);
+});
+
+test("E4b critere 2 : sondage /api/etat jusqu'a en_cours=false et arret propre sur AbortSignal", async () => {
+  const etats = [
+    { en_cours: true, dernier_statut: null },
+    { en_cours: true, dernier_statut: null },
+    { en_cours: false, dernier_statut: "ok", compte: { lues: 4 } },
+  ];
+  const recus = [];
+  let fini = null;
+  const ctrl = new AbortController();
+  await sonderEtatApiEdr({
+    lireEtat: async () => etats.shift(),
+    onEtat: (e) => recus.push(e),
+    onTermine: (e) => { fini = e; },
+    intervalleMs: 5,
+    signal: ctrl.signal,
+  });
+  assert.equal(recus.length, 3);
+  assert.equal(fini?.dernier_statut, "ok");
+
+  // Arret propre si on quitte la page
+  const ctrlStop = new AbortController();
+  let appels = 0;
+  let termineApresAbort = false;
+  await sonderEtatApiEdr({
+    lireEtat: async () => {
+      appels += 1;
+      if (appels === 1) ctrlStop.abort();
+      return { en_cours: true };
+    },
+    onEtat: () => {},
+    onTermine: () => { termineApresAbort = true; },
+    intervalleMs: 5,
+    signal: ctrlStop.signal,
+  });
+  assert.equal(appels, 1);
+  assert.equal(termineApresAbort, false);
+});
+
+test("E4b critere 3 et erreurs HTTP : messages clairs 409/422/429/503 et alertes reduction (dont double chute)", () => {
+  for (const status of [409, 422, 429, 503]) {
+    const err = Object.assign(new Error(JSON.stringify({ detail: "detail" })), { status });
+    const msg = messageErreurActionApiEdr(err, "synchroniser");
+    assert.ok(msg && msg.length > 10, `status ${status}`);
+  }
+  const msgDouble = messageAlerteReductionApi({ code: "cves_et_logiciels_vides", disparues: 61, actives: 61 });
+  assert.match(msgDouble, /CVE/i);
+  assert.match(msgDouble, /logiciels/i);
+  assert.match(msgDouble, /61/);
+});
+
+test("E4b point 1 : badges de compte API masques en erreur, CVE et logiciels avec Non lue si besoin", () => {
+  const compte = { lues: 14, nouvelles: 0, mises_a_jour: 14, disparues: 0, cves: 0, logiciels: 0 };
+  assert.equal(afficherBadgesCompteApi({ dernier_statut: "ok", compte }), true);
+  assert.equal(afficherBadgesCompteApi({ dernier_statut: "a_confirmer", compte }), true);
+  assert.equal(afficherBadgesCompteApi({ dernier_statut: "erreur", compte }), false);
+  assert.equal(afficherBadgesCompteApi({ dernier_statut: "ok", compte: null }), false);
+  assert.equal(afficherBadgesCompteApi(null), false);
+
+  assert.equal(libelleBadgePartieEdr("cves", "lue", 0), "0 CVE");
+  assert.equal(libelleBadgePartieEdr("logiciels", "lue", 0), "0 logiciel");
+  assert.equal(libelleBadgePartieEdr("cves", "non_lue", 0), "CVE : Non lue");
+  assert.equal(libelleBadgePartieEdr("logiciels", "non_lue", 0), "Logiciels : Non lue");
+
+  definirLangue("en");
+  assert.equal(libelleBadgePartieEdr("cves", "non_lue", 0), "CVEs: Not read");
+  assert.equal(libelleBadgePartieEdr("logiciels", "non_lue", 0), "Software: Not read");
+});
+
+test("E4b point 2 : sourcesDuModeEdr isole le mode enregistre pour les totaux, derniere lecture et alerte ancien", () => {
+  const maintenant = Date.parse("2026-12-30T12:00:00Z");
+  const sources = [
+    { id: 1, nom: "ZZ-TEST-CSV", mode: "csv", derniere_lecture_le: "2026-12-20T10:00:00Z", nb_machines: 10, nb_disparues: 1, nb_cves: 5, nb_logiciels: 8 },
+    { id: 2, nom: "ZZ-TEST-API", mode: "api", derniere_lecture_le: "2026-12-30T10:00:00Z", nb_machines: 14, nb_disparues: 0, nb_cves: 19, nb_logiciels: 42 },
+  ];
+  const apiSeules = sourcesDuModeEdr(sources, "api");
+  assert.deepEqual(apiSeules.map((s) => s.id), [2]);
+  assert.deepEqual(totauxSources(apiSeules), { nb_machines: 14, nb_disparues: 0, nb_cves: 19, nb_logiciels: 42 });
+  assert.equal(derniereLectureSources(apiSeules), "2026-12-30T10:00:00Z");
+  assert.deepEqual(sourcesAnciennes(apiSeules, 48, maintenant), []);
+
+  const csvSeules = sourcesDuModeEdr(sources, "csv");
+  assert.deepEqual(csvSeules.map((s) => s.id), [1]);
+  assert.deepEqual(sourcesAnciennes(csvSeules, 48, maintenant).map((s) => s.nom), ["ZZ-TEST-CSV"]);
+});
+
+test("E4b points 3 et 7 : messageFinSynchroApi detecte rien enregistre et evite les doublons erreur/a_confirmer", () => {
+  // Meme dernier_essai_le (ou null -> null) : rien n'a ete enregistre, meme si ancien statut etait ok.
+  const rien = messageFinSynchroApi(
+    { dernier_statut: "ok", dernier_essai_le: "2026-12-30T10:00:00Z" },
+    "2026-12-30T10:00:00Z",
+  );
+  assert.equal(rien?.type, "erreur");
+  assert.equal(rien?.texte, "La synchronisation n'a rien enregistré : relancez-la.");
+
+  const rienNull = messageFinSynchroApi({ dernier_statut: null, dernier_essai_le: null }, null);
+  assert.equal(rienNull?.type, "erreur");
+
+  // Nouvel essai ok : message de succes.
+  const ok = messageFinSynchroApi(
+    { dernier_statut: "ok", dernier_essai_le: "2026-12-30T10:05:00Z" },
+    "2026-12-30T10:00:00Z",
+  );
+  assert.equal(ok?.type, "ok");
+  assert.match(ok?.texte, /terminée/i);
+
+  // Nouvel essai a_confirmer ou erreur : aucun message en double (l'encadre d'etat suffit).
+  assert.equal(
+    messageFinSynchroApi(
+      { dernier_statut: "a_confirmer", dernier_essai_le: "2026-12-30T10:05:00Z" },
+      "2026-12-30T10:00:00Z",
+    ),
+    null,
+  );
+  assert.equal(
+    messageFinSynchroApi(
+      { dernier_statut: "erreur", dernier_motif: "delai depasse", dernier_essai_le: "2026-12-30T10:05:00Z" },
+      "2026-12-30T10:00:00Z",
+    ),
+    null,
+  );
+});
+
+test("E4b point 4 : sonderEtatApiEdr tolere 5 erreurs consecutives puis echoue a la 6e", async () => {
+  // 5 erreurs de suite puis succes -> pas d'echec
+  let tentative = 0;
+  let erreurRecue = null;
+  let fini = null;
+  await sonderEtatApiEdr({
+    lireEtat: async () => {
+      tentative += 1;
+      if (tentative <= 5) throw new Error(`coupure ${tentative}`);
+      return { en_cours: false, dernier_statut: "ok" };
+    },
+    onTermine: (e) => { fini = e; },
+    onErreur: (e) => { erreurRecue = e; },
+    intervalleMs: 1,
+  });
+  assert.equal(erreurRecue, null);
+  assert.equal(fini?.dernier_statut, "ok");
+  assert.equal(tentative, 6);
+
+  // 6 erreurs de suite -> onErreur appele apres 5 erreurs tolerees
+  let nbAppels = 0;
+  let errFinale = null;
+  let finiKo = false;
+  await sonderEtatApiEdr({
+    lireEtat: async () => {
+      nbAppels += 1;
+      throw new Error(`panne ${nbAppels}`);
+    },
+    onTermine: () => { finiKo = true; },
+    onErreur: (e) => { errFinale = e; },
+    intervalleMs: 1,
+  });
+  assert.equal(nbAppels, 6);
+  assert.equal(finiKo, false);
+  assert.match(errFinale?.message || "", /panne 6/);
+});
+
+test("E4b point 5 : doitDemarrerSondageApi demarre apres 409 ou si etatApi.en_cours est vrai", () => {
+  assert.equal(doitDemarrerSondageApi({ erreur: { status: 409 } }), true);
+  assert.equal(doitDemarrerSondageApi({ erreur: { status: 503 } }), false);
+  assert.equal(doitDemarrerSondageApi({ etatApi: { en_cours: true } }), true);
+  assert.equal(doitDemarrerSondageApi({ etatApi: { en_cours: false } }), false);
+  assert.equal(doitDemarrerSondageApi({}), false);
 });
 
 test("modele-source-edr.csv : BOM UTF-8, separateur point-virgule, donnees fictives ZZ-TEST uniquement", () => {

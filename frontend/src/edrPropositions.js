@@ -115,3 +115,13 @@ export function reinitialiserErreurAjoutSiSucces(errAjout, succes) {
 export function estPremierChargementPropositions(donnees, etat) {
   return donnees === null && etat === "chargement";
 }
+
+export function cleVidePropositionsEdr(donnees, niveau) {
+  if (niveau === "concerne_cve" && donnees?.etat_cves === "non_lue") {
+    return "tickets.edr.vide_cves_non_lues";
+  }
+  if (niveau === "a_verifier_produit" && donnees?.etat_logiciels === "non_lue") {
+    return "tickets.edr.vide_logiciels_non_lus";
+  }
+  return "tickets.edr.vide";
+}
