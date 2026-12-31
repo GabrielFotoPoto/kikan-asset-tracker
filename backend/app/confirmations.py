@@ -1358,6 +1358,10 @@ def _executer(session: Session, conf: Confirmation, token: ApiToken, account: Ac
         _nettoyer_refs_stockees(session)
         motif = "hors perimetre" if exc.code in (403, 404) else exc.message
         _refuser(session, conf, regles.verdict_execution(conf.resultat or "", "refuse", motif))
+    except plafond_tickets.PlafondCreationsAtteint:
+        point.rollback()
+        _nettoyer_refs_stockees(session)
+        raise
     except Exception as exc:  # noqa: BLE001  (une valeur prise entre-temps, par exemple : rien n'est ecrit)
         point.rollback()
         _nettoyer_refs_stockees(session)

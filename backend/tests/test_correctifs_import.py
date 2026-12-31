@@ -800,6 +800,154 @@ def test_v1_assistant_creation_correctif_concurrence_et_droit_retire(base, sourc
     assert _refus(confirmations.valider, s, sim2["confirmation"]["id"], clic2)[0] == 403
 
 
+def test_v1_assistant_plafond_avant_creation_laisse_carte_en_attente(base, source, monkeypatch):
+    from app import confirmations
+    from app.models import Confirmation
+
+    monkeypatch.setattr(plafond_tickets, "utcnow", lambda: OUVERTURE)
+    monkeypatch.setattr(
+        plafond_tickets, "audit",
+        lambda actor, action, target=None, status=None, detail=None: audits.append(
+            {"actor": actor, "action": action, "target": target, "status": status, "detail": detail}
+        ),
+    )
+    plafond_tickets._dernieres_traces.clear()
+    plafond_tickets._refus_non_traces.clear()
+    s, _, audits = base
+    _regler(s)
+    monkeypatch.setattr(api_v1, "client_ip", lambda _r: None)
+    monkeypatch.setenv(plafond_tickets.CANAUX["api"][0], "1")
+    auth, acc, _, deleg = _assistant(s, {"correctifs_creation"})
+    corps = api_v1.CorrectifImportIn(reference=REF)
+
+    sim1 = api_v1.put_correctif_certfr_v1(None, "zz-plaf-1", corps, dry_run=True, auth=auth, session=s)
+    sim2 = api_v1.put_correctif_certfr_v1(None, "zz-plaf-2", corps, dry_run=True, auth=auth, session=s)
+    clic1 = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim1["confirmation"]["empreinte"], ip=None)
+    confirmations.valider(s, sim1["confirmation"]["id"], clic1)
+    assert len(s.exec(select(Ticket)).all()) == 1
+
+    audits.clear()
+    clic2 = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim2["confirmation"]["empreinte"], ip=None)
+    with pytest.raises(HTTPException) as exc:
+        confirmations.valider(s, sim2["confirmation"]["id"], clic2)
+    assert exc.value.status_code == 429
+    assert int(exc.value.headers["Retry-After"]) >= 1
+    assert any(a["action"] == "ticket_creation_plafond_refusee" and a["status"] == 429 for a in audits)
+    assert len(s.exec(select(Ticket)).all()) == 1
+    assert s.get(Confirmation, sim2["confirmation"]["id"]).statut == "en_attente"
+
+
+def test_v1_assistant_plafond_apres_creation_en_cours_laisse_carte_en_attente(base, source, monkeypatch):
+    from app import confirmations
+    from app.models import Confirmation
+
+    monkeypatch.setattr(plafond_tickets, "utcnow", lambda: OUVERTURE)
+    monkeypatch.setattr(
+        plafond_tickets, "audit",
+        lambda actor, action, target=None, status=None, detail=None: audits.append(
+            {"actor": actor, "action": action, "target": target, "status": status, "detail": detail}
+        ),
+    )
+    plafond_tickets._dernieres_traces.clear()
+    plafond_tickets._refus_non_traces.clear()
+    s, _, audits = base
+    _regler(s)
+    monkeypatch.setattr(api_v1, "client_ip", lambda _r: None)
+    monkeypatch.setenv(plafond_tickets.CANAUX["api"][0], "1")
+    auth, acc, _, deleg = _assistant(s, {"correctifs_creation"})
+    corps = api_v1.CorrectifImportIn(reference=REF)
+
+    sim = api_v1.put_correctif_certfr_v1(None, "zz-plaf-conc", corps, dry_run=True, auth=auth, session=s)
+
+    creer_orig = correctifs_import.creer_ticket_certfr
+    systeme_assistant = confirmation_regles.espace_liens(auth.token.source, acc.id)
+
+    def creer_avec_concurrent(session, account, preparation, **kwargs):
+        monkeypatch.setattr(correctifs_import, "creer_ticket_certfr", creer_orig)
+        concurrent = creer_orig(session, None, preparation, canal="api", actor_name=auth.actor)
+        session.add(ExternalLink(systeme=systeme_assistant, objet="ticket", externe_id="zz-conc-autre", kikan_id=concurrent.id))
+        session.flush()
+        return creer_orig(session, account, preparation, **kwargs)
+
+    monkeypatch.setattr(correctifs_import, "creer_ticket_certfr", creer_avec_concurrent)
+    audits.clear()
+    clic = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim["confirmation"]["empreinte"], ip=None)
+    with pytest.raises(HTTPException) as exc:
+        confirmations.valider(s, sim["confirmation"]["id"], clic)
+    assert exc.value.status_code == 429
+    assert int(exc.value.headers["Retry-After"]) >= 1
+    assert any(a["action"] == "ticket_creation_plafond_refusee" and a["status"] == 429 for a in audits)
+    assert len(s.exec(select(Ticket)).all()) == 0
+    assert s.get(Confirmation, sim["confirmation"]["id"]).statut == "en_attente"
+
+
+def test_v1_assistant_avis_illisible_au_clic_cree_ticket_avec_lien_sans_copie(base, source, monkeypatch):
+    from app import confirmations
+    s, _, _ = base
+    _regler(s)
+    scellees = []
+    monkeypatch.setattr(api_v1, "client_ip", lambda _r: None)
+    monkeypatch.setattr(confirmations, "sceller", lambda _s, traces, **_kw: scellees.extend(traces))
+    auth, acc, _, deleg = _assistant(s, {"correctifs_creation"})
+    corps = api_v1.CorrectifImportIn(reference=REF)
+
+    sim = api_v1.put_correctif_certfr_v1(None, "zz-illisible", corps, dry_run=True, auth=auth, session=s)
+    source.reponse = certfr.ErreurCertFr("404")
+    clic = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim["confirmation"]["empreinte"], ip=None)
+    valide = confirmations.valider(s, sim["confirmation"]["id"], clic)
+    assert valide["statut"] == "validee" and valide["resultat"] == "cree"
+    assert len(source.appels) == 1
+    ticket = s.exec(select(Ticket)).one()
+    cor = _ligne(s, ticket.id)
+    assert cor.reference_certfr == REF
+    assert cor.lien == f"https://cert.cyber.gouv.fr/avis/{REF}/"
+    assert cor.avis_copie is None and cor.avis_copie_le is None
+    assert not any(a["action"] == "ticket_correctif_avis_import" for a in scellees)
+
+
+def test_v1_assistant_import_desactive_au_clic_cree_ticket_sans_appel(base, source, monkeypatch):
+    from app import confirmations
+    s, _, _ = base
+    _regler(s, actif=True)
+    monkeypatch.setattr(api_v1, "client_ip", lambda _r: None)
+    auth, acc, _, deleg = _assistant(s, {"correctifs_creation"})
+    corps = api_v1.CorrectifImportIn(reference=REF)
+
+    sim = api_v1.put_correctif_certfr_v1(None, "zz-desactive", corps, dry_run=True, auth=auth, session=s)
+    _regler(s, actif=False)
+    clic = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim["confirmation"]["empreinte"], ip=None)
+    valide = confirmations.valider(s, sim["confirmation"]["id"], clic)
+    assert valide["statut"] == "validee" and valide["resultat"] == "cree"
+    assert source.appels == []
+    ticket = s.exec(select(Ticket)).one()
+    cor = _ligne(s, ticket.id)
+    assert cor.reference_certfr == REF
+    assert cor.lien == f"https://cert.cyber.gouv.fr/avis/{REF}/"
+    assert cor.avis_copie is None
+
+
+@pytest.mark.parametrize("cible", ["jeton", "personne"])
+def test_v1_assistant_portee_reduite_entre_carte_et_clic(base, source, monkeypatch, cible):
+    from app import confirmations
+    s, _, _ = base
+    _regler(s)
+    monkeypatch.setattr(api_v1, "client_ip", lambda _r: None)
+    auth, acc, jeton, deleg = _assistant(s, {"correctifs_creation"})
+    corps = api_v1.CorrectifImportIn(reference=REF)
+
+    sim = api_v1.put_correctif_certfr_v1(None, f"zz-portee-{cible}", corps, dry_run=True, auth=auth, session=s)
+    if cible == "jeton":
+        jeton.portee_globale = False
+        s.add(jeton)
+        s.commit()
+    else:
+        monkeypatch.setattr(confirmations, "compute_scope", lambda _s, _a: Scope(False, frozenset({1})))
+    clic = confirmations.Clic(account=acc, jti=deleg.jti, empreinte=sim["confirmation"]["empreinte"], ip=None)
+    status, _ = _refus(confirmations.valider, s, sim["confirmation"]["id"], clic)
+    assert status in (403, 404, 409)
+    assert source.appels == [] and s.exec(select(Ticket)).all() == []
+
+
 # --- Revue : plafond, identifiant externe partage, simulation ---
 
 def _put_v1(session, auth, ext_id, *, reference=REF, dry_run=False):
