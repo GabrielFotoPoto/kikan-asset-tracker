@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
+import math
 import re
 import urllib.parse
 
@@ -589,11 +590,7 @@ class ConnecteurOAuthCurseur:
         cves_machine_inconnue = 0
         if lire_cves:
             nb_cves_recues = 0
-            max_pages_cves = (
-                max(MAX_PAGES_PAR_CHEMIN, (max_cves_total + PAGE_CVES - 1) // PAGE_CVES)
-                if max_cves_total > edr_import.MAX_CVES_TOTAL
-                else MAX_PAGES_PAR_CHEMIN
-            )
+            max_pages_cves = max(MAX_PAGES_PAR_CHEMIN, 2 * math.ceil(max_cves_total / PAGE_CVES))
             for item in self._iterer_elements(
                 client,
                 CHEMIN_CVES,

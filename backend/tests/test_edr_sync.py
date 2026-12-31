@@ -71,6 +71,7 @@ from app.models import (  # noqa: E402
     TicketCorrectif,
 )
 from app.scope import GLOBAL  # noqa: E402
+from test_edr_import import env_test  # noqa: F401, E402
 
 
 SECRET_CLIENT_ID = "zz-test-client-id-secret-999"
@@ -3240,8 +3241,14 @@ def test_plafond_cves_total_refus_sans_role_informatique(role_refuse):
     assert exc.value.status_code == 404
 
 
-def _client_cves_paginees(nb_machines: int, nb_cves: int, *, id_prefix: str = "ZZ-TEST-TOT"):
-    """Client HTTP fictif servant nb_machines et nb_cves par pages de PAGE_CVES."""
+def _client_cves_paginees(
+    nb_machines: int,
+    nb_cves: int,
+    *,
+    id_prefix: str = "ZZ-TEST-TOT",
+    taille_page_cves: int | None = None,
+):
+    """Client HTTP fictif servant nb_machines et nb_cves par pages de PAGE_CVES (ou taille_page_cves)."""
     class _ClientPagine:
         def __init__(self, *args, **kwargs):
             pass
@@ -3267,7 +3274,8 @@ def _client_cves_paginees(nb_machines: int, nb_cves: int, *, id_prefix: str = "Z
                 nxt = str(fin) if fin < nb_machines else None
                 return 200, json.dumps({"endpoints": items, "total_count": nb_machines, "next_cursor": nxt}).encode("utf-8")
             if chemin == adaptateur.CHEMIN_CVES:
-                fin = min(offset + page_size, nb_cves)
+                pas = taille_page_cves if taille_page_cves is not None else page_size
+                fin = min(offset + pas, nb_cves)
                 items = [
                     {
                         "machine_id": f"{id_prefix}-{i % nb_machines:04d}",
@@ -3356,4 +3364,88 @@ def test_plafond_cves_total_csv_applique_reglage(session_memoire):
     assert "ZZ-TEST-CSV-T1" not in detail
     assert "ZZ-HOST-CSV-T1" not in detail
     assert session_memoire.exec(select(EdrMachineCve)).all() == []
+
+
+def test_plafond_cves_total_marge_pages_depasse_apres_page_pleine(session_memoire, env_edr, monkeypatch):
+    """GIVEN plafond depasse d'une CVE juste apres une page pleine WHEN lecture THEN message plafond CVE et rien ecrit."""
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "api.exemple.test:443")
+    monkeypatch.setattr(edr_socle.netguard, "probleme_hote", lambda h, reseau_prive=None: None)
+    monkeypatch.setattr(adaptateur, "PAGE_CVES", 2_000)
+    monkeypatch.setattr(adaptateur, "MAX_PAGES_PAR_CHEMIN", 4)
+    _configurer_mode_api(session_memoire, "https://api.exemple.test", lire_cves=True, lire_logiciels=False)
+    edr_socle.enregistrer_reglages(session_memoire, {"max_cves_total": 10_000})
+    session_memoire.commit()
+
+    # Lecture initiale valide (10 CVE) pour verifier que l'echec ulterieur n'ecrit rien en base
+    monkeypatch.setattr(edr_sync, "ClientHttpEdr", _client_cves_paginees(2, 10))
+    res_init = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test")
+    assert res_init["statut"] == "ok"
+    assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 10
+
+    # 10 001 CVE par pages pleines de 2 000 (5 pages pleines + 1 CVE sur la 6e page)
+    monkeypatch.setattr(edr_sync, "ClientHttpEdr", _client_cves_paginees(2, 10_001))
+    res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test")
+    assert res["statut"] == "erreur"
+    motif = res["dernier_motif"] or ""
+    assert "Plafond total de CVE atteint (10000)" in motif
+    assert "Source EDR" in motif
+    assert "PUT /v1/edr/reglages" in motif
+    assert "Plafond de pages atteint pour la partie CVE" not in motif
+    assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 10
+
+
+def test_plafond_cves_total_marge_pages_demi_remplies_sous_plafond(session_memoire, env_edr, monkeypatch):
+    """GIVEN pages CVE a moitie remplies et total sous le plafond WHEN lecture THEN tout est ecrit."""
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "api.exemple.test:443")
+    monkeypatch.setattr(edr_socle.netguard, "probleme_hote", lambda h, reseau_prive=None: None)
+    monkeypatch.setattr(adaptateur, "PAGE_CVES", 2_000)
+    monkeypatch.setattr(adaptateur, "MAX_PAGES_PAR_CHEMIN", 4)
+    _configurer_mode_api(session_memoire, "https://api.exemple.test", lire_cves=True, lire_logiciels=False)
+    edr_socle.enregistrer_reglages(session_memoire, {"max_cves_total": 10_000})
+    session_memoire.commit()
+
+    # 9 000 CVE (< 10 000) servies par pages a moitie remplies de 1 000 (9 pages)
+    monkeypatch.setattr(edr_sync, "ClientHttpEdr", _client_cves_paginees(2, 9_000, taille_page_cves=1_000))
+    res = _executer_cycle(session_memoire, monkeypatch, acteur="admin-test")
+    assert res["statut"] == "ok", res
+    assert res["compte"]["cves"] == 9_000
+    assert len(session_memoire.exec(select(EdrMachineCve)).all()) == 9_000
+
+
+def test_plafond_cves_total_put_edr_reglages_droits_et_bornes(env_test):
+    """GIVEN la vraie route PUT /edr/reglages WHEN sans droit -> meme refus que max_cves_par_machine ; hors bornes -> 422."""
+    client = env_test["client"]
+    engine = env_test["engine"]
+    compte_it = env_test["compte_courant"]["compte"]
+
+    # Mise en place d'une valeur initiale connue par un compte autorise
+    rep_init = client.put("/edr/reglages", json={"max_cves_total": 350_000})
+    assert rep_init.status_code == 200
+    assert rep_init.json()["max_cves_total"] == 350_000
+    with Session(engine) as s:
+        assert edr_socle.max_cves_total(s) == 350_000
+
+    # Compte sans le droit sur ces reglages : meme refus que pour max_cves_par_machine, base inchangee
+    for role_refuse in (Role.rh, Role.lecture, Role.demandeur):
+        env_test["compte_courant"]["compte"] = Account(
+            id=2,
+            username=f"zz-test-{role_refuse.value}",
+            role=role_refuse,
+            active=True,
+        )
+        ref_machine = client.put("/edr/reglages", json={"max_cves_par_machine": 5_000})
+        rep_total = client.put("/edr/reglages", json={"max_cves_total": 500_000})
+        assert rep_total.status_code == ref_machine.status_code == 404
+        assert rep_total.json() == ref_machine.json()
+        with Session(engine) as s:
+            assert edr_socle.max_cves_total(s) == 350_000
+
+    # Compte autorise mais valeur hors bornes : 422, valeur en base inchangee
+    env_test["compte_courant"]["compte"] = compte_it
+    for hors_bornes in (9_999, 1_000_001):
+        rep_invalide = client.put("/edr/reglages", json={"max_cves_total": hors_bornes})
+        assert rep_invalide.status_code == 422
+        with Session(engine) as s:
+            assert edr_socle.max_cves_total(s) == 350_000
+
 
