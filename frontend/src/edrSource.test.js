@@ -63,14 +63,22 @@ import {
 const ici = dirname(fileURLToPath(import.meta.url));
 afterEach(() => definirLangue(LANGUE_DEFAUT));
 
-test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_jours, seuil_alerte_heures, conservation_jours, types_materiel_suivis_ids)", () => {
-  assert.deepEqual(CHAMPS_REGLAGES_CSV, ["seuil_obsolescence_jours", "seuil_alerte_heures", "conservation_jours"]);
+test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_jours, seuil_alerte_heures, conservation_jours, max_cves_par_machine, max_logiciels_par_machine, types_materiel_suivis_ids)", () => {
+  assert.deepEqual(CHAMPS_REGLAGES_CSV, [
+    "seuil_obsolescence_jours",
+    "seuil_alerte_heures",
+    "conservation_jours",
+    "max_cves_par_machine",
+    "max_logiciels_par_machine",
+  ]);
   const res = validerReglagesEdr({
     actif: true,
     source_active: true,
     seuil_obsolescence_jours: "7",
     seuil_alerte_heures: "48",
     conservation_jours: "30",
+    max_cves_par_machine: "10000",
+    max_logiciels_par_machine: "10000",
     types_materiel_suivis_ids: [3, 1, 3],
   });
   assert.equal(res.valide, true);
@@ -80,6 +88,8 @@ test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_j
     seuil_obsolescence_jours: 7,
     seuil_alerte_heures: 48,
     conservation_jours: 30,
+    max_cves_par_machine: 10000,
+    max_logiciels_par_machine: 10000,
     types_materiel_suivis_ids: [1, 3],
   });
   assert.equal("source_active" in res.valeurs, false);
@@ -90,6 +100,8 @@ test("validation des reglages EDR : hors bornes, vide ou non entier refuse avec 
     seuil_obsolescence_jours: "0",
     seuil_alerte_heures: "500",
     conservation_jours: "12.5",
+    max_cves_par_machine: "1999",
+    max_logiciels_par_machine: "50001",
   });
   assert.equal(resFr.valide, false);
   assert.ok(resFr.erreurs.seuil_obsolescence_jours.includes("1"));
@@ -97,25 +109,41 @@ test("validation des reglages EDR : hors bornes, vide ou non entier refuse avec 
   assert.ok(resFr.erreurs.seuil_alerte_heures.includes("6"));
   assert.ok(resFr.erreurs.seuil_alerte_heures.includes("168"));
   assert.ok(resFr.erreurs.conservation_jours.length > 0);
+  assert.ok(resFr.erreurs.max_cves_par_machine.includes("2000"));
+  assert.ok(resFr.erreurs.max_cves_par_machine.includes("50000"));
+  assert.ok(resFr.erreurs.max_logiciels_par_machine.includes("2000"));
+  assert.ok(resFr.erreurs.max_logiciels_par_machine.includes("50000"));
 
   definirLangue("en");
   const resEn = validerReglagesEdr({
     seuil_obsolescence_jours: "7",
     seuil_alerte_heures: "48",
     conservation_jours: "3",
+    max_cves_par_machine: "10000",
+    max_logiciels_par_machine: "10000",
   });
   assert.equal(resEn.valide, false);
   assert.equal(resEn.erreurs.seuil_obsolescence_jours, undefined);
   assert.equal(resEn.erreurs.seuil_alerte_heures, undefined);
+  assert.equal(resEn.erreurs.max_cves_par_machine, undefined);
+  assert.equal(resEn.erreurs.max_logiciels_par_machine, undefined);
   assert.ok(resEn.erreurs.conservation_jours.includes("7"));
   assert.ok(resEn.erreurs.conservation_jours.includes("365"));
 });
 
 test("bornes EDR alignees sur edr_socle.py pour les champs affiches", () => {
-  assert.deepEqual(Object.keys(BORNES_REGLAGES_EDR), ["seuil_obsolescence_jours", "seuil_alerte_heures", "conservation_jours"]);
+  assert.deepEqual(Object.keys(BORNES_REGLAGES_EDR), [
+    "seuil_obsolescence_jours",
+    "seuil_alerte_heures",
+    "conservation_jours",
+    "max_cves_par_machine",
+    "max_logiciels_par_machine",
+  ]);
   assert.deepEqual(BORNES_REGLAGES_EDR.seuil_obsolescence_jours, { defaut: 7, min: 1, max: 90 });
   assert.deepEqual(BORNES_REGLAGES_EDR.seuil_alerte_heures, { defaut: 48, min: 6, max: 168 });
   assert.deepEqual(BORNES_REGLAGES_EDR.conservation_jours, { defaut: 30, min: 7, max: 365 });
+  assert.deepEqual(BORNES_REGLAGES_EDR.max_cves_par_machine, { defaut: 10000, min: 2000, max: 50000 });
+  assert.deepEqual(BORNES_REGLAGES_EDR.max_logiciels_par_machine, { defaut: 10000, min: 2000, max: 50000 });
 });
 
 test("sansReglagesEdrInchanges : detecte actif, types_materiel_suivis_ids et seuils numeriques sans envoyer les inchanges", () => {
@@ -548,6 +576,8 @@ test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire
     seuil_obsolescence_jours: "7",
     seuil_alerte_heures: "48",
     conservation_jours: "30",
+    max_cves_par_machine: "10000",
+    max_logiciels_par_machine: "10000",
     types_materiel_suivis_ids: [1],
   });
   assert.equal(ok.valide, true);
@@ -558,6 +588,8 @@ test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire
   assert.equal(ok.valeurs.duree_max_minutes, 5);
   assert.equal(ok.valeurs.lire_cves, false);
   assert.equal(ok.valeurs.lire_logiciels, true);
+  assert.equal(ok.valeurs.max_cves_par_machine, 10000);
+  assert.equal(ok.valeurs.max_logiciels_par_machine, 10000);
 
   const ko = validerReglagesEdr({
     actif: true,
@@ -571,6 +603,8 @@ test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire
     seuil_obsolescence_jours: "7",
     seuil_alerte_heures: "48",
     conservation_jours: "30",
+    max_cves_par_machine: "10000",
+    max_logiciels_par_machine: "10000",
     types_materiel_suivis_ids: [],
   });
   assert.equal(ko.valide, false);
