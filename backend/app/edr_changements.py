@@ -578,8 +578,10 @@ def calculer_changements(
             apres=m.nom_hote,
         )
 
-    # Machines disparues de l'EDR : uniquement "Plus vue" si rattachees et sans machine active sur la fiche
+    # Machines disparues de l'EDR : au plus une "Plus vue" par fiche (la plus recemment vue),
+    # si rattachee et sans machine active sur la fiche
     actifs_rattaches_asset_ids = {r.asset_id for r in rattachees_brutes}
+    disparues_par_asset: dict[int, EdrMachine] = {}
     for m in machines_disparues:
         if m.id is None:
             continue
@@ -600,6 +602,19 @@ def calculer_changements(
         aid = int(asset_cible.id)
         if aid in actifs_rattaches_asset_ids:
             continue
+        prec = disparues_par_asset.get(aid)
+        if prec is None or (
+            m.derniere_vue_le is not None,
+            m.derniere_vue_le or datetime.min,
+            int(m.id),
+        ) > (
+            prec.derniere_vue_le is not None,
+            prec.derniere_vue_le or datetime.min,
+            int(prec.id),
+        ):
+            disparues_par_asset[aid] = m
+
+    for aid, m in disparues_par_asset.items():
         cat = determiner_categorie(m.os_type, m.os_nom)
         _verifier_plus_vue(m, cat, aid)
 
@@ -688,23 +703,33 @@ def vu_par_edr(session: Session, asset_id: int, scope: Scope) -> VuParEdrOut:
             )
         ).first()
 
-    # 2. Repli : correspondance unique par numero de serie (casse ignoree)
+    # 2. Repli : correspondance unique par numero de serie (cote fiches et cote machines)
     if machine is None:
         serie_norm = edr_moteur.normaliser_numero_serie(asset.numero_serie)
         if serie_norm:
-            candidates = [
-                m
-                for m in session.exec(
-                    select(EdrMachine).where(
-                        col(EdrMachine.source_id).in_(source_ids),
-                        col(EdrMachine.disparue_le).is_(None),
-                        col(EdrMachine.numero_serie).is_not(None),
+            autre_fiche = any(
+                edr_moteur.normaliser_numero_serie(sn) == serie_norm
+                for sn in session.exec(
+                    select(Asset.numero_serie).where(
+                        col(Asset.id) != asset.id,
+                        col(Asset.numero_serie).is_not(None),
                     )
                 ).all()
-                if edr_moteur.normaliser_numero_serie(m.numero_serie) == serie_norm
-            ]
-            if len(candidates) == 1:
-                machine = candidates[0]
+            )
+            if not autre_fiche:
+                candidates = [
+                    m
+                    for m in session.exec(
+                        select(EdrMachine).where(
+                            col(EdrMachine.source_id).in_(source_ids),
+                            col(EdrMachine.disparue_le).is_(None),
+                            col(EdrMachine.numero_serie).is_not(None),
+                        )
+                    ).all()
+                    if edr_moteur.normaliser_numero_serie(m.numero_serie) == serie_norm
+                ]
+                if len(candidates) == 1:
+                    machine = candidates[0]
 
     if machine is None:
         return VuParEdrOut(

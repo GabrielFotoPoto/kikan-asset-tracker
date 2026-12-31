@@ -833,3 +833,149 @@ def test_categorie_ios_mot_entier_kiosk_non_mobile():
     assert edr_changements.determiner_categorie(None, "Apple iOS") == "mobile"
     assert edr_changements.determiner_categorie(None, "iOS 18.2") == "mobile"
 
+
+# --- Correctif 5 : Une seule proposition Plus vue par fiche (machine disparue la plus recente) ---
+
+def test_c10_plusieurs_disparues_meme_fiche_une_seule_plus_vue_la_plus_recente(env):
+    now = datetime(2026, 12, 31, 6, 0, 0)
+    with Session(env["engine"]) as s:
+        appsettings.put(s, edr_socle.CLE_SEUIL_OBSOLESCENCE_JOURS, "7")
+        src = _activer_source(s, derniere_lecture=now)
+        asset = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-DISP-MULTI-1",
+            numero_serie="DEMO-SN-DM1",
+            entite_id=env["e1_id"],
+        )
+        s.add(asset)
+        s.flush()
+        # Deux machines disparues rattachees a la meme fiche : 30 jours et 15 jours
+        s.add_all([
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-DM1-30J",
+                nom_hote="ZZ-TEST-DISP-MULTI-1",
+                numero_serie="DEMO-SN-DM1",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=now - timedelta(days=30),
+                disparue_le=now - timedelta(days=29),
+            ),
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-DM1-15J",
+                nom_hote="ZZ-TEST-DISP-MULTI-1",
+                numero_serie="DEMO-SN-DM1",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=now - timedelta(days=15),
+                disparue_le=now - timedelta(days=14),
+            ),
+        ])
+        s.commit()
+
+        res = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=now)
+        plus_vues = [p for p in res.propositions if p.genre == "plus_vue"]
+        assert len(plus_vues) == 1
+        assert plus_vues[0].id_edr == "DEMO-DM1-15J"
+        assert plus_vues[0].asset_id == asset.id
+        assert plus_vues[0].jours_absence == 15
+
+
+def test_c10_plusieurs_disparues_meme_fiche_plus_recente_sous_seuil_aucune_plus_vue(env):
+    now = datetime(2026, 12, 31, 6, 0, 0)
+    with Session(env["engine"]) as s:
+        appsettings.put(s, edr_socle.CLE_SEUIL_OBSOLESCENCE_JOURS, "7")
+        src = _activer_source(s, derniere_lecture=now)
+        asset = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-DISP-MULTI-2",
+            numero_serie="DEMO-SN-DM2",
+            entite_id=env["e1_id"],
+        )
+        s.add(asset)
+        s.flush()
+        # Deux machines disparues rattachees a la meme fiche : 30 jours et 3 jours (< seuil 7 j)
+        s.add_all([
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-DM2-30J",
+                nom_hote="ZZ-TEST-DISP-MULTI-2",
+                numero_serie="DEMO-SN-DM2",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=now - timedelta(days=30),
+                disparue_le=now - timedelta(days=29),
+            ),
+            EdrMachine(
+                source_id=src.id,
+                id_edr="DEMO-DM2-3J",
+                nom_hote="ZZ-TEST-DISP-MULTI-2",
+                numero_serie="DEMO-SN-DM2",
+                os_type="desktop",
+                os_nom="Windows 11",
+                derniere_vue_le=now - timedelta(days=3),
+                disparue_le=now - timedelta(days=2),
+            ),
+        ])
+        s.commit()
+
+        res = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=now)
+        assert [p for p in res.propositions if p.genre == "plus_vue"] == []
+
+
+# --- Correctif 6 : vu_par_edr ne rattache pas par serie si deux fiches ont la meme serie normalisee ---
+
+def test_vu_par_edr_repli_serie_double_cote_fiches_non_rattache_sans_fuite(env):
+    now = datetime(2026, 12, 31, 6, 0, 0)
+    with Session(env["engine"]) as s:
+        src = _activer_source(s, derniere_lecture=now)
+        a1 = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-VPE-E1",
+            numero_serie="DEMO-SN-DBL 01",
+            entite_id=env["e1_id"],
+        )
+        # Seconde fiche dans une autre entite avec meme serie normalisee (casse + espaces differents)
+        a2 = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-VPE-SECRET-E2",
+            numero_serie="  demo-sn-dbl   01 ",
+            entite_id=env["e2_id"],
+        )
+        a_sans = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-VPE-SANS",
+            numero_serie="DEMO-SN-INCONNU-99",
+            entite_id=env["e1_id"],
+        )
+        s.add_all([a1, a2, a_sans])
+        s.flush()
+        s.add(EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-VPE-DBL",
+            nom_hote="ZZ-TEST-HOST-DBL",
+            numero_serie="DEMO-SN-DBL 01",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=now,
+        ))
+        s.commit()
+
+        scope_e1 = Scope(globale=False, ids=frozenset({env["e1_id"]}))
+        vu = edr_changements.vu_par_edr(s, int(a1.id), scope_e1)
+        vu_ref = edr_changements.vu_par_edr(s, int(a_sans.id), scope_e1)
+        assert vu == vu_ref
+        assert vu.source_active is True
+        assert vu.vu is False
+        assert vu.nom_hote is None
+        assert vu.numero_serie is None
+        assert vu.source_nom is None
+        assert vu.avertissement is None
+        # Aucune information sur l'autre fiche ni sur la machine ambigue ne fuite
+        brut = vu.model_dump_json()
+        assert "ZZ-TEST-VPE-SECRET-E2" not in brut
+        assert "ZZ-TEST-HOST-DBL" not in brut
+        assert "DEMO-SN-DBL" not in brut
+
+
