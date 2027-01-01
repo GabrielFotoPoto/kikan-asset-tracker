@@ -40,6 +40,7 @@ TABLES = (
     ("edr_machine_logiciels", EdrMachineLogiciel),
 )
 COLONNES_INTERDITES = {"ip", "adresse_ip", "mac", "adresse_mac", "utilisateur", "last_user", "compte_utilisateur"}
+COLONNES_POST_0058 = {"edr_machines": {"os_type", "os_version"}}
 
 
 def _colonnes(c, table) -> set[str]:
@@ -57,7 +58,7 @@ def test_montee_descente_remontee_et_minimisation():
         for nom, modele in TABLES:
             assert nom in noms
             cols = _colonnes(c, nom)
-            assert cols == {col.name for col in modele.__table__.columns}
+            assert cols == ({col.name for col in modele.__table__.columns} - COLONNES_POST_0058.get(nom, set()))
             assert cols.isdisjoint(COLONNES_INTERDITES)
         migration.downgrade()
         noms_apres = set(sa.inspect(c).get_table_names())

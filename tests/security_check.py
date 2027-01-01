@@ -117,7 +117,7 @@ lect = login("sec_lecture", TEST_PW)
 
 print("== 1. Acces sans jeton ==")
 for p in ["/users", "/assets", "/entites", "/applications", "/assignments", "/accueil", "/accueil/compteurs", "/stats", "/audit",
-          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/parametres/postes/reglages", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/edr/api/etat", "/v1/edr/reglages", "/v1/edr/sources", "/v1/edr/api/etat"]:
+          "/reports/holdings", "/rgpd/retention", "/rgpd/etat", "/rgpd/purge-audit/etat", "/rgpd/documents", "/parametres/postes/reglages", "/import/lots", "/revues", "/revues/anomalies", "/revues/acces", "/auth/accounts", "/auth/me", "/delegations", "/delegations/assistants", "/delegations/terminees", "/lifecycle/holdings/1", "/lifecycle/comptes-a-desactiver", "/policies/1/texte", "/webhooks/etat", "/vm", "/vm/sources", "/vm/1", "/v1/vm", "/v1/vm/sources", "/v1/vm/1", "/vm/reglages", "/v1/vm/reglages", "/edr/reglages", "/edr/sources", "/edr/api/etat", "/edr/changements", "/edr/changements/decisions", "/edr/materiel/1/vu-par-edr", "/v1/edr/reglages", "/v1/edr/sources", "/v1/edr/api/etat"]:
     s, _, _ = call("GET", p)
     show(f"GET {p} sans jeton -> 401", s == 401, f"HTTP {s}")
 s, _, _ = call("POST", "/webhooks/test")
@@ -151,7 +151,14 @@ show("jeton mal forme refuse", s == 401, f"HTTP {s}")
 
 print("== Veille CERT-FR : avis proposes, informatique seule ==")
 for name, tok, attendu in (("anonyme", None, 401), ("lecture", lect, 404), ("rh", rh, 404)):
-    for method, path, body in [("GET", "/correctifs/avis", None),
+    for method, path, body in [("GET", "/edr/changements", None),
+                               ("GET", "/edr/changements/decisions", None),
+                               ("GET", "/edr/materiel/1/vu-par-edr", None),
+                               ("POST", "/edr/changements/accepter", {"lignes": [{"source_id": 1, "id_edr": "DEMO-1", "genre": "nouvelle_machine", "empreinte": "0" * 64}]}),
+                               ("POST", "/edr/changements/ignorer", {"lignes": [{"source_id": 1, "id_edr": "DEMO-1", "genre": "nouvelle_machine", "empreinte": "0" * 64}]}),
+                               ("POST", "/edr/changements/plus-tard", {"lignes": [{"source_id": 1, "id_edr": "DEMO-1", "genre": "nouvelle_machine", "empreinte": "0" * 64}]}),
+                               ("POST", "/edr/changements/decisions/retablir", {"ids": [1]}),
+                               ("GET", "/correctifs/avis", None),
                                ("POST", "/correctifs/avis/compteurs-edr", {"references": ["CERTFR-2026-AVI-9999"]}),
                                ("POST", "/correctifs/avis/ecarter", {"references": ["CERTFR-2026-AVI-9999"]}),
                                ("POST", "/correctifs/avis/retablir", {"references": ["CERTFR-2026-AVI-9999"]}),
