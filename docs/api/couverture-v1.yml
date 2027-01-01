@@ -935,10 +935,10 @@ routes:
   # ---- Import d'un avis CERT-FR (correctifs.py) ----
   "POST /correctifs/apercu":
     v1: "POST /v1/correctifs/apercu"
-    note: "Droit correctifs_lecture, jeton outil (un assistant est refuse) ; aucun appel sortant si l'import est desactive."
+    note: "Droit correctifs_lecture, jeton outil ou assistant (lecture par POST) ; aucun appel sortant si l'import est desactive."
   "POST /correctifs":
     v1: "PUT /v1/correctifs/{id_externe}"
-    note: "Droit correctifs_ecriture, portee globale, idempotent par id_externe, plafond de creations du canal api ; jeton outil seulement."
+    note: "Portee globale, idempotent par id_externe, plafond de creations du canal api ; jeton outil (correctifs_ecriture) ou assistant sous confirmation prouvee (droit dedie correctifs_creation, lot 4)."
   "POST /correctifs/certfr/tester":
     exclusion:
       categorie: technique

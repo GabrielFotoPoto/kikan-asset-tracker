@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.93.0"
+API_V1_VERSION = "1.94.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -4933,6 +4933,7 @@ class CorrectifImporteOut(BaseModel):
     id_externe: str
     avis_importe: bool
     erreur: str | None
+    confirmation: ConfirmationProposeeOut | None = None
 
 
 class DifferenceAvisOut(BaseModel):
@@ -4957,7 +4958,7 @@ def _cle_jeton(auth: ApiAuth) -> str:
 
 @router.post("/correctifs/apercu", response_model=ApercuAvisOut,
              summary="Voir ce qu'un avis CERT-FR importerait, sans rien ecrire",
-             description="Import desactive : aucun appel sortant, avis null. Jeton outil seulement.",
+             description="Import desactive : aucun appel sortant, avis null. Jeton outil ou assistant (lecture par POST).",
              responses=_erreurs({403: DROIT_INSUFFISANT, 422: "Reference hors format ou autre hote (aucun appel)",
                                  429: "Trop d'appels au CERT-FR"}),
              openapi_extra=_droit("correctifs_lecture"))
@@ -4966,17 +4967,26 @@ def apercu_correctif_v1(data: ApercuCorrectifIn, auth: ApiAuth = Depends(api_aut
     return correctifs_import.apercu(session, data.reference, cle=_cle_jeton(auth))
 
 
+def _droit_creation_correctif_assistant(auth: ApiAuth) -> None:
+    auth.need("correctifs_creation")
+
+
 @router.put("/correctifs/{id_externe}", response_model=CorrectifImporteOut,
             summary="Creer un ticket de correctif depuis un avis CERT-FR (idempotent par id_externe)",
             description="Ticket de la premiere nature active avec suivi, sans entite : portee globale requise. Avis non lu : "
                         "ticket cree avec le lien, avis_importe faux. dry_run : controles seuls, aucun appel sortant. "
-                        "Jeton outil seulement.",
-            responses=_erreurs({403: DROIT_INSUFFISANT, 404: INTROUVABLE, 409: "Aucune nature active avec suivi",
+                        "Jeton outil : correctifs_ecriture ; jeton assistant : correctifs_creation sous confirmation (?dry_run=true).",
+            responses=_erreurs({403: DROIT_INSUFFISANT + " (jeton outil : correctifs_ecriture requis ; correctifs_creation refuse)",
+                                404: INTROUVABLE, 409: "Aucune nature active avec suivi",
                                 422: "Reference hors format ou autre hote (aucun appel)", 429: PLAFOND_CREATIONS_TICKETS}),
-            openapi_extra=_droit("correctifs_ecriture"))
+            openapi_extra=_droit("correctifs_ecriture", "correctifs_creation"))
 def put_correctif_certfr_v1(request: Request, id_externe: str, data: CorrectifImportIn, dry_run: bool = False,
                             auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
-    auth.need("correctifs_ecriture")
+    auth.need_un("correctifs_ecriture", "correctifs_creation")
+    if auth.assistant:
+        _droit_creation_correctif_assistant(auth)
+    else:
+        auth.need("correctifs_ecriture")
     _refuser_assistant_hors_simulation(auth, dry_run)
     ext_id = _id_externe_propre(id_externe)
     if not auth.scope.allows(None):   # un ticket de correctif n'a pas d'entite
@@ -4990,9 +5000,18 @@ def put_correctif_certfr_v1(request: Request, id_externe: str, data: CorrectifIm
     try:
         plafond_tickets.controler(session, auth, "api")
         if dry_run:
-            correctifs_import.verifier_creation(session, data.reference)
-            return {"simulation": True, "resultat": resultats.CREE, "id": None, "reference": None, "id_externe": ext_id,
-                    "avis_importe": False, "erreur": None}
+            ref = correctifs_import.verifier_creation(session, data.reference)
+            reponse = {"simulation": True, "resultat": resultats.CREE, "id": None, "reference": None, "id_externe": ext_id,
+                       "avis_importe": False, "erreur": None}
+            if auth.assistant:
+                contenu = {"id_externe": ext_id, "reference": ref.reference, "lien": correctifs_import.lien_pour(session, ref)}
+                if data.titre is not None:
+                    contenu["titre"] = data.titre
+                contenu = _normaliser_assistant(session, auth, "ticket_correctif_creation", contenu)
+                if not contenu.get("titre"):
+                    contenu.pop("titre", None)
+                reponse["confirmation"] = _proposer(session, auth, "ticket_correctif_creation", contenu, resultats.CREE, None)
+            return reponse
         # Lus avant l'appel reseau : la transaction se termine, le jeton peut disparaitre pendant l'attente.
         acteur, cle = auth.actor, _cle_jeton(auth)
         preparation = correctifs_import.preparer(session, data.reference, cle=cle)
