@@ -1434,3 +1434,494 @@ def test_journal_audit_decisions_contient_ids_techniques_sans_nom_hote_et_borne(
         assert len(log_bulk.detail) <= 500
         assert "ZZ-TEST-BULK-SECRET" not in log_bulk.detail
 
+
+# --- 13. Second avis T2 : empreinte nouvelle_machine (serie + categorie) ---
+
+def test_empreinte_nouvelle_machine_conflit_si_serie_ou_categorie_changee(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-NM-EMP-1",
+            nom_hote="DEMO-PC-EMP-1",
+            numero_serie="DEMO-SN-EMP-A",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=_NOW,
+        )
+        s.add(m)
+        s.commit()
+
+        prop1 = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+        assert prop1.genre == "nouvelle_machine"
+        assert prop1.etat == "absente"
+        assert prop1.categorie == "poste"
+
+        # 1) Serie changee avant acceptation -> conflit, rien d'ecrit
+        m.numero_serie = "DEMO-SN-EMP-B"
+        s.add(m)
+        s.commit()
+        _code, res_serie = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneAcceptationEdrIn(
+                        source_id=prop1.source_id,
+                        id_edr=prop1.id_edr,
+                        genre=prop1.genre,
+                        empreinte=prop1.empreinte,
+                        type="PC portable",
+                        entite_id=env["e1_id"],
+                    )
+                ]
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert res_serie.nb_conflits == 1
+        assert res_serie.nb_crees == 0
+        assert res_serie.resultats[0].statut == "conflit"
+        assert s.exec(select(Asset)).all() == []
+        assert s.exec(select(EdrSuivi)).all() == []
+
+        # 2) Categorie changee avec meme etat ("absente") -> conflit, rien d'ecrit
+        prop2 = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+        assert prop2.etat == "absente"
+        assert prop2.categorie == "poste"
+        m.os_type = "mobile"
+        m.os_nom = "iOS 18"
+        s.add(m)
+        s.commit()
+        prop3 = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+        assert prop3.etat == "absente"
+        assert prop3.categorie == "mobile"
+
+        _code, res_cat = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneAcceptationEdrIn(
+                        source_id=prop2.source_id,
+                        id_edr=prop2.id_edr,
+                        genre=prop2.genre,
+                        empreinte=prop2.empreinte,
+                        type="PC portable",
+                        entite_id=env["e1_id"],
+                    )
+                ]
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert res_cat.nb_conflits == 1
+        assert res_cat.nb_crees == 0
+        assert res_cat.resultats[0].statut == "conflit"
+        assert s.exec(select(Asset)).all() == []
+        assert s.exec(select(EdrSuivi)).all() == []
+
+        # 3) Les autres genres ne changent pas d'empreinte
+        e_a = edr_changements.calculer_empreinte_proposition(
+            genre="nom_change",
+            id_edr="DEMO-1",
+            asset_id=10,
+            avant="A",
+            apres="B",
+            etat=None,
+            candidats_asset_ids=[],
+        )
+        e_b = edr_changements.calculer_empreinte_proposition(
+            genre="nom_change",
+            id_edr="DEMO-1",
+            asset_id=10,
+            avant="A",
+            apres="B",
+            etat=None,
+            candidats_asset_ids=[],
+            numero_serie_norm="SN1",
+            categorie="mobile",
+        )
+        assert e_a == e_b
+
+
+def test_ignorer_nouvelle_machine_revient_si_serie_changee(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-NM-IGN-1",
+            nom_hote="DEMO-PC-IGN-1",
+            numero_serie="DEMO-SN-IGN-A",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=_NOW,
+        )
+        s.add(m)
+        s.commit()
+
+        prop1 = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+        edr_changements.enregistrer_decisions(
+            s,
+            edr_changements.DecisionChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneDecisionEdrIn(
+                        source_id=prop1.source_id,
+                        id_edr=prop1.id_edr,
+                        genre=prop1.genre,
+                        empreinte=prop1.empreinte,
+                    )
+                ]
+            ),
+            "ignore",
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions == []
+
+        # Serie changee -> la proposition revient
+        m.numero_serie = "DEMO-SN-IGN-B"
+        s.add(m)
+        s.commit()
+        props_apres = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions
+        assert len(props_apres) == 1
+        assert props_apres[0].id_edr == "DEMO-NM-IGN-1"
+        assert props_apres[0].masquee is False
+
+
+# --- 14. Second avis T2 : verrou de brique 4_100_881 en premier ---
+
+def test_verrou_brique_en_premier_dans_retablir_et_purger_disparues(env, monkeypatch):
+    from sqlalchemy import event
+
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-LOCK-1",
+            nom_hote="DEMO-PC-LOCK-1",
+            numero_serie="DEMO-SN-LOCK-1",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=_NOW - timedelta(days=40),
+            disparue_le=_NOW - timedelta(days=40),
+        )
+        s.add(m)
+        dec = EdrDecision(
+            source_id=src.id,
+            id_edr="DEMO-LOCK-1",
+            genre="nouvelle_machine",
+            empreinte="a" * 64,
+            decision="ignore",
+            decide_le=_NOW,
+        )
+        s.add(dec)
+        s.commit()
+        dec_id = int(dec.id)
+
+        evenements: list[str] = []
+        original_verrou = edr_socle.verrouiller_brique
+
+        def _trace_verrou(sess):
+            evenements.append("verrou_brique")
+            return original_verrou(sess)
+
+        def _trace_sql(conn, cursor, statement, parameters, context, executemany):
+            evenements.append(f"sql:{statement.strip().split()[0].upper()}")
+
+        monkeypatch.setattr(edr_socle, "verrouiller_brique", _trace_verrou)
+        event.listen(env["engine"], "before_cursor_execute", _trace_sql)
+        try:
+            # 1) retablir_decisions : verrou de brique avant toute lecture / verrou de ligne
+            evenements.clear()
+            sup = edr_changements.retablir_decisions(s, [dec_id], _SCOPE_TOUT, acteur="zz_test_it")
+            assert sup == 1
+            assert evenements and evenements[0] == "verrou_brique"
+
+            # 2) purger_disparues : verrou de brique avant toute lecture / verrou de ligne
+            evenements.clear()
+            nb = edr_socle.purger_disparues(s, _NOW)
+            assert nb == 1
+            assert evenements and evenements[0] == "verrou_brique"
+        finally:
+            event.remove(env["engine"], "before_cursor_execute", _trace_sql)
+
+
+# --- 15. Second avis T2 : annulation decision rattachement en portee restreinte ---
+
+def test_decision_rattachement_portee_restreinte_lister_et_retablir(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        asset_e1 = Asset(
+            type="PC portable",
+            identifiant_interne="DEMO-RAT-E1",
+            numero_serie="DEMO-SN-ASSET-E1",
+            statut=AssetStatus.stock,
+            entite_id=env["e1_id"],
+            cree_le=_NOW,
+            maj_le=_NOW,
+        )
+        s.add(asset_e1)
+        s.flush()
+        aid_e1 = int(asset_e1.id)
+
+        # Machine EDR sans suivi et sans serie correspondante, mais meme nom d'hote -> rattachement unique
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-RAT-EDR-1",
+            nom_hote="DEMO-RAT-E1",
+            numero_serie=None,
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=_NOW,
+        )
+        s.add(m)
+        s.commit()
+
+        scope_e1 = Scope(globale=False, ids=frozenset({env["e1_id"]}))
+        scope_e2 = Scope(globale=False, ids=frozenset({env["e2_id"]}))
+
+        props_e1 = edr_changements.calculer_changements(s, scope_e1, maintenant=_NOW).propositions
+        assert len(props_e1) == 1
+        assert props_e1[0].genre == "rattachement"
+        assert props_e1[0].asset_id == aid_e1
+
+        # Portee E1 : ignorer
+        decs = edr_changements.enregistrer_decisions(
+            s,
+            edr_changements.DecisionChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneDecisionEdrIn(
+                        source_id=props_e1[0].source_id,
+                        id_edr=props_e1[0].id_edr,
+                        genre=props_e1[0].genre,
+                        empreinte=props_e1[0].empreinte,
+                    )
+                ]
+            ),
+            "ignore",
+            scope_e1,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert len(decs) == 1
+        dec_id = decs[0].id
+
+        # Portee E2 : absente de la liste et 404 au retablissement
+        assert edr_changements.lister_decisions(s, scope_e2, maintenant=_NOW) == []
+        with pytest.raises(HTTPException) as exc_e2:
+            edr_changements.retablir_decisions(s, [dec_id], scope_e2, acteur="zz_test_it")
+        assert exc_e2.value.status_code == 404
+
+        # Portee E1 : visible dans la liste puis retablissable
+        liste_e1 = edr_changements.lister_decisions(s, scope_e1, maintenant=_NOW)
+        assert len(liste_e1) == 1
+        assert liste_e1[0].id == dec_id
+        assert liste_e1[0].asset_id == aid_e1
+
+        sup = edr_changements.retablir_decisions(s, [dec_id], scope_e1, acteur="zz_test_it")
+        assert sup == 1
+        assert edr_changements.lister_decisions(s, scope_e1, maintenant=_NOW) == []
+        props_ret = edr_changements.calculer_changements(s, scope_e1, maintenant=_NOW).propositions
+        assert len(props_ret) == 1
+        assert props_ret[0].masquee is False
+
+
+# --- 16. Second avis T2 : creation concurrente hors EDR (IntegrityError) ---
+
+def test_acceptation_conflit_unicite_serie_n_interrompt_pas_le_lot(env, monkeypatch):
+    from app import glpi
+
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        m1 = EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-CONC-SN-1",
+            nom_hote="DEMO-PC-CONC-1",
+            numero_serie="DEMO-SN-CONC-1",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=_NOW,
+        )
+        m2 = EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-CONC-SN-2",
+            nom_hote="DEMO-PC-CONC-2",
+            numero_serie="DEMO-SN-CONC-2",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=_NOW,
+        )
+        s.add_all([m1, m2])
+        s.commit()
+
+        props = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions
+        assert len(props) == 2
+
+        orig_interne_libre = glpi.interne_libre
+
+        def _injecter_serie_concurrente(sess, nom_court):
+            # Simule une creation hors EDR entre le controle applicatif et l'INSERT
+            if nom_court == "DEMO-PC-CONC-1":
+                with Session(env["engine"]) as s_conc:
+                    s_conc.add(
+                        Asset(
+                            type="PC portable",
+                            identifiant_interne="DEMO-HORS-EDR-SN",
+                            numero_serie="DEMO-SN-CONC-1",
+                            statut=AssetStatus.stock,
+                            entite_id=env["e1_id"],
+                            cree_le=_NOW,
+                            maj_le=_NOW,
+                        )
+                    )
+                    s_conc.commit()
+            return orig_interne_libre(sess, nom_court)
+
+        monkeypatch.setattr(glpi, "interne_libre", _injecter_serie_concurrente)
+
+        code, bilan = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneAcceptationEdrIn(
+                        source_id=p.source_id,
+                        id_edr=p.id_edr,
+                        genre=p.genre,
+                        empreinte=p.empreinte,
+                        type="PC portable",
+                        entite_id=env["e1_id"],
+                    )
+                    for p in props
+                ]
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert code == 409
+        assert bilan.nb_conflits == 1
+        assert bilan.nb_crees == 1
+        par_id = {r.id_edr: r for r in bilan.resultats}
+        assert par_id["DEMO-CONC-SN-1"].statut == "conflit"
+        assert par_id["DEMO-CONC-SN-2"].statut == "cree"
+        assert s.exec(select(Asset).where(Asset.numero_serie == "DEMO-SN-CONC-2")).first() is not None
+
+
+def test_acceptation_conflit_unicite_identifiant_interne(env, monkeypatch):
+    from app import glpi
+
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        s.add(
+            Asset(
+                type="PC portable",
+                identifiant_interne="DEMO-ID-DEJA-PRIS",
+                numero_serie="DEMO-SN-EXISTANT-ID",
+                statut=AssetStatus.stock,
+                entite_id=env["e1_id"],
+                cree_le=_NOW,
+                maj_le=_NOW,
+            )
+        )
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-CONC-ID-1",
+            nom_hote="DEMO-PC-CONC-ID",
+            numero_serie="DEMO-SN-CONC-ID-1",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=_NOW,
+        )
+        s.add(m)
+        s.commit()
+
+        prop = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+        # Simule un identifiant pris au meme instant hors EDR
+        monkeypatch.setattr(glpi, "interne_libre", lambda sess, nom: "DEMO-ID-DEJA-PRIS")
+
+        code, bilan = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[
+                    edr_changements.LigneAcceptationEdrIn(
+                        source_id=prop.source_id,
+                        id_edr=prop.id_edr,
+                        genre=prop.genre,
+                        empreinte=prop.empreinte,
+                        type="PC portable",
+                        entite_id=env["e1_id"],
+                    )
+                ]
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert code == 409
+        assert bilan.nb_conflits == 1
+        assert bilan.nb_crees == 0
+        assert bilan.resultats[0].statut == "conflit"
+
+
+def test_acceptation_autre_integrity_error_remonte(env, monkeypatch):
+    from types import SimpleNamespace
+    from sqlalchemy.exc import IntegrityError
+
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr="DEMO-CONC-ERR-1",
+            nom_hote="DEMO-PC-ERR-1",
+            numero_serie="DEMO-SN-ERR-1",
+            os_type="desktop",
+            os_nom="Windows 11",
+            derniere_vue_le=_NOW,
+        )
+        s.add(m)
+        s.commit()
+
+        prop = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+
+        def _flush_autre_erreur(*args, **kwargs):
+            orig = SimpleNamespace(
+                pgcode="23505",
+                diag=SimpleNamespace(constraint_name="uq_autre_contrainte"),
+            )
+            raise IntegrityError("INSERT", {}, orig)
+
+        monkeypatch.setattr(s, "flush", _flush_autre_erreur)
+
+        with pytest.raises(IntegrityError):
+            edr_changements.accepter_changements(
+                s,
+                edr_changements.AccepterChangementsEdrIn(
+                    lignes=[
+                        edr_changements.LigneAcceptationEdrIn(
+                            source_id=prop.source_id,
+                            id_edr=prop.id_edr,
+                            genre=prop.genre,
+                            empreinte=prop.empreinte,
+                            type="PC portable",
+                            entite_id=env["e1_id"],
+                        )
+                    ]
+                ),
+                _SCOPE_TOUT,
+                acteur="zz_test_it",
+                account_id=env["it_id"],
+                maintenant=_NOW,
+            )
+
+
+
+
+

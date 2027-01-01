@@ -466,11 +466,13 @@ def effacer_machines(session: Session, ids: list[int]) -> tuple[int, int, int]:
 def purger_disparues(session: Session, maintenant: datetime) -> int:
     """Efface les machines EDR disparues au-dela de la conservation, par lot borne, et scelle la trace dans la meme transaction.
 
-    Passe par ordre_verrous.verrouiller_edr_machines (rang 7, par identifiant croissant, FOR UPDATE SKIP LOCKED)
-    avec la condition disparue_le dans la meme requete, avant toute suppression dans les tables filles et avant
-    audit_scelle (rang 8). Une ligne tenue par une transaction concurrente est ignoree sans attente ; au-dela du
-    plafond PURGE_LOT_MAX, le cycle suivant prend la suite. Ferme sa transaction meme quand 0 ligne est purgee.
+    Prend le verrou de brique EDR (4_100_881), puis passe par ordre_verrous.verrouiller_edr_machines (rang 7,
+    par identifiant croissant, FOR UPDATE SKIP LOCKED) avec la condition disparue_le dans la meme requete,
+    avant toute suppression dans les tables filles et avant audit_scelle (rang 8). Une ligne tenue par une
+    transaction concurrente est ignoree sans attente ; au-dela du plafond PURGE_LOT_MAX, le cycle suivant
+    prend la suite. Ferme sa transaction meme quand 0 ligne est purgee.
     """
+    verrouiller_brique(session)
     limite = maintenant - timedelta(days=conservation_jours(session))
     ids = verrouiller_edr_machines(
         session,

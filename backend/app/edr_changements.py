@@ -34,6 +34,7 @@ from typing import Literal, Optional
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from sqlalchemy import delete, func
+from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from . import edr_import, edr_moteur, edr_socle, edr_sync, glpi
@@ -198,9 +199,11 @@ def calculer_empreinte_proposition(
     apres: str | None,
     etat: str | None,
     candidats_asset_ids: list[int],
+    numero_serie_norm: str | None = None,
+    categorie: str | None = None,
 ) -> str:
     """Empreinte SHA-256 deterministe de la valeur proposee (utilisee par Ignorer / Plus tard)."""
-    payload = [
+    payload: list[object] = [
         genre,
         id_edr.casefold(),
         asset_id,
@@ -209,6 +212,9 @@ def calculer_empreinte_proposition(
         etat,
         sorted(candidats_asset_ids),
     ]
+    # L'acceptation d'une nouvelle machine ecrit la serie et applique la regle mobile selon la categorie.
+    if genre == "nouvelle_machine":
+        payload.extend([numero_serie_norm, categorie])
     return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -378,6 +384,8 @@ def calculer_changements(
             apres=apres,
             etat=etat,
             candidats_asset_ids=cands,
+            numero_serie_norm=edr_moteur.normaliser_numero_serie(m.numero_serie),
+            categorie=cat,
         )
         masquee, dec_val, jusqu_au = _verifier_decision(
             decisions, int(m.source_id), m.id_edr, genre, emp, ref_maintenant
@@ -895,6 +903,33 @@ def _detail_audit_creation_materiel(asset: Asset) -> str:
     return " ; ".join(morceaux)
 
 
+_CONTRAINTES_UNICITE_ASSET: dict[str, str] = {
+    "uq_assets_numero_serie_lower": "Numéro de série déjà utilisé par une fiche existante.",
+    "uq_assets_identifiant_interne_lower": "Identifiant interne déjà utilisé par une fiche existante.",
+}
+
+
+def _message_conflit_unicite_asset(exc: IntegrityError) -> str | None:
+    """Motif de conflit pour les seules contraintes d'unicite serie / identifiant interne d'Asset ; None sinon."""
+    orig = exc.orig
+    pgcode = getattr(orig, "pgcode", None)
+    if pgcode is not None:
+        if pgcode != "23505":
+            return None
+        contrainte = getattr(getattr(orig, "diag", None), "constraint_name", None)
+        return _CONTRAINTES_UNICITE_ASSET.get(contrainte) if contrainte else None
+    msg = str(orig or exc).lower()
+    if "unique constraint failed" in msg:
+        for nom, texte in _CONTRAINTES_UNICITE_ASSET.items():
+            if nom in msg:
+                return texte
+        if "assets.numero_serie" in msg:
+            return _CONTRAINTES_UNICITE_ASSET["uq_assets_numero_serie_lower"]
+        if "assets.identifiant_interne" in msg:
+            return _CONTRAINTES_UNICITE_ASSET["uq_assets_identifiant_interne_lower"]
+    return None
+
+
 def accepter_changements(
     session: Session,
     demande: AccepterChangementsEdrIn,
@@ -1053,62 +1088,79 @@ def accepter_changements(
                 identifiant_interne = glpi.interne_libre(session, nom_court)
                 nom_ref = machine.nom_hote
 
-            with session.begin_nested():
-                asset = Asset(
-                    type=type_canon,
-                    marque=None,
-                    modele=None,
-                    numero_serie=serie_val,
-                    identifiant_interne=identifiant_interne,
-                    statut=AssetStatus.stock,
-                    entite_id=eid,
-                    cree_le=ref_now,
-                    maj_le=ref_now,
-                )
-                session.add(asset)
-                session.flush()
-
-                suivi = session.exec(
-                    select(EdrSuivi).where(
-                        EdrSuivi.source_id == machine.source_id,
-                        func.lower(EdrSuivi.id_edr) == machine.id_edr.casefold(),
-                    )
-                ).first()
-                if suivi is None:
-                    suivi = EdrSuivi(
-                        source_id=int(machine.source_id),
-                        id_edr=machine.id_edr,
-                        asset_id=int(asset.id),
-                        nom_reference=nom_ref,
-                        serie_reference=machine.numero_serie,
-                        rattache_le=ref_now,
-                        derniere_vue_edr_le=machine.derniere_vue_le,
+            try:
+                with session.begin_nested():
+                    asset = Asset(
+                        type=type_canon,
+                        marque=None,
+                        modele=None,
+                        numero_serie=serie_val,
+                        identifiant_interne=identifiant_interne,
+                        statut=AssetStatus.stock,
+                        entite_id=eid,
                         cree_le=ref_now,
                         maj_le=ref_now,
                     )
-                else:
-                    nouveau_rattachement = suivi.asset_id is None
-                    suivi.asset_id = int(asset.id)
-                    if nouveau_rattachement:
-                        suivi.nom_reference = nom_ref
-                        suivi.serie_reference = machine.numero_serie
-                    else:
-                        if prop.categorie != "mobile" and not suivi.nom_reference and nom_ref:
-                            suivi.nom_reference = nom_ref
-                        if not suivi.serie_reference and machine.numero_serie:
-                            suivi.serie_reference = machine.numero_serie
-                    suivi.rattache_le = ref_now
-                    suivi.derniere_vue_edr_le = machine.derniere_vue_le
-                    suivi.maj_le = ref_now
-                session.add(suivi)
+                    session.add(asset)
+                    session.flush()
 
-                session.exec(
-                    delete(EdrDecision).where(
-                        EdrDecision.source_id == machine.source_id,
-                        func.lower(EdrDecision.id_edr) == machine.id_edr.casefold(),
-                        EdrDecision.genre == "nouvelle_machine",
+                    suivi = session.exec(
+                        select(EdrSuivi).where(
+                            EdrSuivi.source_id == machine.source_id,
+                            func.lower(EdrSuivi.id_edr) == machine.id_edr.casefold(),
+                        )
+                    ).first()
+                    if suivi is None:
+                        suivi = EdrSuivi(
+                            source_id=int(machine.source_id),
+                            id_edr=machine.id_edr,
+                            asset_id=int(asset.id),
+                            nom_reference=nom_ref,
+                            serie_reference=machine.numero_serie,
+                            rattache_le=ref_now,
+                            derniere_vue_edr_le=machine.derniere_vue_le,
+                            cree_le=ref_now,
+                            maj_le=ref_now,
+                        )
+                    else:
+                        nouveau_rattachement = suivi.asset_id is None
+                        suivi.asset_id = int(asset.id)
+                        if nouveau_rattachement:
+                            suivi.nom_reference = nom_ref
+                            suivi.serie_reference = machine.numero_serie
+                        else:
+                            if prop.categorie != "mobile" and not suivi.nom_reference and nom_ref:
+                                suivi.nom_reference = nom_ref
+                            if not suivi.serie_reference and machine.numero_serie:
+                                suivi.serie_reference = machine.numero_serie
+                        suivi.rattache_le = ref_now
+                        suivi.derniere_vue_edr_le = machine.derniere_vue_le
+                        suivi.maj_le = ref_now
+                    session.add(suivi)
+
+                    session.exec(
+                        delete(EdrDecision).where(
+                            EdrDecision.source_id == machine.source_id,
+                            func.lower(EdrDecision.id_edr) == machine.id_edr.casefold(),
+                            EdrDecision.genre == "nouvelle_machine",
+                        )
+                    )
+            except IntegrityError as exc:
+                msg_conflit = _message_conflit_unicite_asset(exc)
+                if msg_conflit is None:
+                    raise
+                nb_conflits += 1
+                resultats.append(
+                    ResultatAcceptationEdrOut(
+                        source_id=int(ligne.source_id),
+                        id_edr=ligne.id_edr,
+                        genre=ligne.genre,
+                        statut="conflit",
+                        message=msg_conflit,
+                        proposition_actuelle=prop,
                     )
                 )
+                continue
 
             nb_crees += 1
             traces_a_sceller.append(
@@ -1277,6 +1329,40 @@ def _asset_par_decision(session: Session, source_ids: list[int]) -> tuple[dict[t
     return asset_par_cle, entite_par_asset
 
 
+def _assets_par_propositions(
+    session: Session,
+    scope: Scope,
+    *,
+    maintenant: datetime | None = None,
+) -> dict[tuple[int, str, str], int]:
+    """Repli sans suivi : retrouve la fiche via les propositions recalculees dans la portee du compte."""
+    changements = calculer_changements(session, scope, maintenant=maintenant, inclure_masquees=True)
+    return {
+        (int(p.source_id), p.id_edr.casefold(), p.genre): int(p.asset_id)
+        for p in changements.propositions
+        if p.asset_id is not None
+    }
+
+
+def _resoudre_asset_decision(
+    dec: EdrDecision,
+    scope: Scope,
+    asset_par_cle: dict[tuple[int, str], int],
+    entite_par_asset: dict[int, int | None],
+    props_assets: dict[tuple[int, str, str], int],
+) -> tuple[bool, int | None]:
+    """Renvoie (autorise, asset_id) pour une decision, avec repli sur les propositions recalculees si pas de suivi."""
+    aid = asset_par_cle.get((int(dec.source_id), dec.id_edr.casefold()))
+    if aid is not None:
+        if not scope.globale and (aid not in entite_par_asset or not scope.allows(entite_par_asset[aid])):
+            return False, None
+        return True, aid
+    aid_prop = props_assets.get((int(dec.source_id), dec.id_edr.casefold(), dec.genre))
+    if not scope.globale and aid_prop is None:
+        return False, None
+    return True, aid_prop
+
+
 def lister_decisions(
     session: Session,
     scope: Scope,
@@ -1304,14 +1390,15 @@ def lister_decisions(
         return []
 
     asset_par_cle, entite_par_asset = _asset_par_decision(session, source_ids)
+    sans_suivi = any((int(d.source_id), d.id_edr.casefold()) not in asset_par_cle for d in decs)
+    props_assets = _assets_par_propositions(session, scope, maintenant=ref_now) if sans_suivi else {}
     sortie: list[DecisionEdrOut] = []
     for dec in decs:
         if dec.id is None:
             continue
-        aid = asset_par_cle.get((int(dec.source_id), dec.id_edr.casefold()))
-        if not scope.globale:
-            if aid is None or aid not in entite_par_asset or not scope.allows(entite_par_asset[aid]):
-                continue
+        autorise, aid = _resoudre_asset_decision(dec, scope, asset_par_cle, entite_par_asset, props_assets)
+        if not autorise:
+            continue
         active = dec.decision == "ignore" or (dec.jusqu_au is not None and dec.jusqu_au > ref_now)
         sortie.append(
             DecisionEdrOut(
@@ -1343,6 +1430,8 @@ def retablir_decisions(
         raise HTTPException(422, f"Entre 1 et {MAX_LIGNES_DECISION} décisions attendues.")
     uniques = sorted({int(i) for i in ids})
 
+    edr_socle.verrouiller_brique(session)
+
     decs = list(
         session.exec(
             select(EdrDecision)
@@ -1357,17 +1446,16 @@ def retablir_decisions(
 
     source_ids = sorted({int(d.source_id) for d in decs})
     asset_par_cle, entite_par_asset = _asset_par_decision(session, source_ids)
-    if not scope.globale:
-        for dec in decs:
-            aid = asset_par_cle.get((int(dec.source_id), dec.id_edr.casefold()))
-            if aid is None or aid not in entite_par_asset or not scope.allows(entite_par_asset[aid]):
-                session.rollback()
-                raise HTTPException(404, "Not Found")
+    sans_suivi = any((int(d.source_id), d.id_edr.casefold()) not in asset_par_cle for d in decs)
+    props_assets = _assets_par_propositions(session, scope) if sans_suivi else {}
 
-    paires_retablies = [
-        (int(dec.id), asset_par_cle.get((int(dec.source_id), dec.id_edr.casefold())))
-        for dec in decs
-    ]
+    paires_retablies: list[tuple[int, int | None]] = []
+    for dec in decs:
+        autorise, aid = _resoudre_asset_decision(dec, scope, asset_par_cle, entite_par_asset, props_assets)
+        if not autorise:
+            session.rollback()
+            raise HTTPException(404, "Not Found")
+        paires_retablies.append((int(dec.id), aid))
     try:
         sup = int(session.exec(delete(EdrDecision).where(col(EdrDecision.id).in_(uniques))).rowcount or 0)
         audit_scelle(

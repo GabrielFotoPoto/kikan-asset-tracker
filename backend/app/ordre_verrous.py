@@ -36,7 +36,7 @@ le bas, jamais en sens inverse :
      les gestes sur les changements EDR (`edr_changements.accepter_changements`, `enregistrer_decisions`) prennent `4_100_881`
      puis `verrouiller_edr_machines` (rang 7) avant `sceller` / `audit_scelle` (rang 8) ; `edr_socle.purger_suivi_et_decisions`
      prend `4_100_881` puis verrouille en SQL les seules lignes `edr_suivi` et `edr_decisions` a effacer par identifiant croissant
-     (SKIP LOCKED, lot borne, rang 7) avant `audit_scelle` (rang 8) ; `retablir_decisions` verrouille `edr_decisions` par
+     (SKIP LOCKED, lot borne, rang 7) avant `audit_scelle` (rang 8) ; `retablir_decisions` prend `4_100_881` puis verrouille `edr_decisions` par
      identifiant croissant (rang 7) avant `audit_scelle` (rang 8) ;
      le clic d'un assistant sur une carte Revues ou RGPD (`revues_rgpd_actions.py`) prend `pg_advisory_xact_lock(4_100_821)` (`revues_rgpd_actions.VERROU`), puis (pour les durees de conservation) `pg_advisory_xact_lock(4_100_891)` (`appsettings.VERROU_REGLAGES`), puis les lignes `Setting` par cle croissante via `appsettings.verrouiller` (rang 7) avant `audit_scelle` (rang 8) ;
      l'ecran et les autres ecritures de reglages (EDR, durees de connexion, durees jetons et assistant, accueil, previsions, renouvellements, RGPD, postes) et des reglages des tickets
@@ -55,10 +55,10 @@ le bas, jamais en sens inverse :
      d'abord la ligne User de ce salarie : le verrou User sert de portail pour tout ce qui concerne ce salarie ;
      l'export SIEM (`siem.py`) pose `FOR UPDATE SKIP LOCKED` sur la ligne Setting `siem_exportateur` (rang 7) dans une
      transaction courte, jamais pendant l'envoi reseau, et avance `siem_derniere_seq` par UPDATE CAS sans verrou tenu ;
-     la purge des machines EDR disparues (`edr_socle.purger_disparues`) et toute ecriture sur `edr_machines` ou ses
-     tables filles (`edr_machine_cves`, `edr_machine_logiciels`) verrouillent d'abord les lignes `edr_machines` (rang 7)
-     par identifiant croissant via `ordre_verrous.verrouiller_edr_machines` avant toute ecriture dans les tables filles
-     (interdit les interblocages 40P01) ; la purge utilise `sans_attente=True` (`FOR UPDATE SKIP LOCKED`) et borne
+     la purge des machines EDR disparues (`edr_socle.purger_disparues`) prend `4_100_881`, puis verrouille d'abord
+     les lignes `edr_machines` (rang 7) par identifiant croissant via `ordre_verrous.verrouiller_edr_machines`
+     (comme toute ecriture sur `edr_machines` ou ses tables filles `edr_machine_cves`, `edr_machine_logiciels`,
+     interdit les interblocages 40P01) ; la purge utilise `sans_attente=True` (`FOR UPDATE SKIP LOCKED`) et borne
      chaque lot (`PURGE_LOT_MAX`), avec la condition `disparue_le` dans la meme requete, avant `audit_scelle` (rang 8) ;
   8. verrou consultatif du journal d'audit chaine (`pg_advisory_xact_lock(4_100_841)`, `audit_chaine.VERROU_CHAINE`) : feuille
      stricte en fin de transaction (apres `session.flush()` des ecritures metier), utilise par le point d'ecriture unique
