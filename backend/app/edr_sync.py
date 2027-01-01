@@ -33,6 +33,7 @@ import json
 import logging
 import os
 import posixpath
+import re
 import socket
 import ssl
 import threading
@@ -311,6 +312,7 @@ class ClientHttpEdr:
         base_url: str,
         *,
         liste_blanche: frozenset[tuple[str, str]] | None = None,
+        motifs_liste_blanche: tuple[tuple[str, re.Pattern[str]], ...] | None = None,
         duree_max_sec: float = 300.0,
         max_octets: int = MAX_OCTETS_REPONSE,
         ssl_context: ssl.SSLContext | None = None,
@@ -324,6 +326,12 @@ class ClientHttpEdr:
         self._hote = hote
         self._port = port
         self._liste_blanche = liste_blanche if liste_blanche is not None else adaptateur_defaut.LISTE_BLANCHE
+        if motifs_liste_blanche is not None:
+            self._motifs_liste_blanche = motifs_liste_blanche
+        elif liste_blanche is None:
+            self._motifs_liste_blanche = adaptateur_defaut.MOTIFS_LISTE_BLANCHE
+        else:
+            self._motifs_liste_blanche = ()
         self._max_octets = max_octets
         self._echeance_mono = time.monotonic() + max(0.05, float(duree_max_sec))
         if ssl_context is not None:
@@ -378,10 +386,14 @@ class ClientHttpEdr:
         # 1. Controle hote autorise juste avant CHAQUE envoi de secret ou de jeton
         self._verifier_hote_autorise()
 
-        # 2. Liste blanche stricte (methode + chemin normalise) AVANT toute resolution DNS ou reseau
+        # 2. Liste blanche stricte (methode + chemin exact ou motif strict) AVANT toute resolution DNS ou reseau
         meth = (methode or "").upper()
         chemin_propre = _normaliser_chemin_strict(chemin)
-        if (meth, chemin_propre) not in self._liste_blanche:
+        autorise = (meth, chemin_propre) in self._liste_blanche or any(
+            m == meth and motif.fullmatch(chemin_propre) is not None
+            for m, motif in self._motifs_liste_blanche
+        )
+        if not autorise:
             raise CheminInterditEdrError(f"Chemin API EDR hors liste blanche : {meth} {chemin_propre}")
 
         # 3. Delai global + cadence 360 req/min

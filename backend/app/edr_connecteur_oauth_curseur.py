@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
+import re
 import urllib.parse
 
 from . import edr_import, edr_moteur
@@ -42,6 +43,17 @@ LISTE_BLANCHE: frozenset[tuple[str, str]] = frozenset({
     ("POST", CHEMIN_LOGICIELS),
     ("POST", CHEMIN_CVES),
 })
+
+MOTIF_ID_ENDPOINT = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+MOTIF_CHEMIN_ASSETS_ENDPOINT = re.compile(
+    r"^/nebula/v1/endpoints/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/assets$"
+)
+MOTIFS_LISTE_BLANCHE: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("GET", MOTIF_CHEMIN_ASSETS_ENDPOINT),
+)
+MAX_LONGUEUR_MARQUE_MODELE = 100
 
 PAGE_MACHINES = 200
 PAGE_CVES = 1_000
@@ -203,10 +215,34 @@ def _extraire_total_count(payload: dict, partie: str) -> int | None:
     return val
 
 
+@dataclass(frozen=True)
+class MarqueModeleEdr:
+    marque: str | None = None
+    modele: str | None = None
+    avertissement: str | None = None
+
+
+def est_id_endpoint_valide(valeur: str | None) -> bool:
+    """Verifie le format UUID strict de l'identifiant avant toute construction d'URL."""
+    if not isinstance(valeur, str):
+        return False
+    return MOTIF_ID_ENDPOINT.fullmatch(valeur) is not None
+
+
+def _nettoyer_marque_modele(valeur, limite: int = MAX_LONGUEUR_MARQUE_MODELE) -> str | None:
+    """Nettoie (controle, invisibles et bidirectionnels) et borne marque/modele ; None si absent ou non texte."""
+    if not isinstance(valeur, str):
+        return None
+    sans_invisibles = edr_moteur._nettoyer_invisibles(valeur)
+    propre = " ".join(sans_invisibles.split()).strip()[:limite]
+    return propre or None
+
+
 class ConnecteurOAuthCurseur:
     """Connecteur API EDR generique par jeton OAuth2 client-credentials et curseurs."""
 
     liste_blanche: frozenset[tuple[str, str]] = LISTE_BLANCHE
+    motifs_liste_blanche: tuple[tuple[str, re.Pattern[str]], ...] = MOTIFS_LISTE_BLANCHE
 
     def _obtenir_jeton(self, client, client_id: str, client_secret: str) -> str:
         from . import edr_sync
@@ -351,6 +387,95 @@ class ConnecteurOAuthCurseur:
             "etat_cves": "lue" if lire_cves else "non_lue",
             "etat_logiciels": "lue" if lire_logiciels else "non_lue",
         }
+
+    def lire_marque_modele(
+        self,
+        client,
+        *,
+        client_id: str,
+        client_secret: str,
+        account_id: str,
+        ids_endpoints: list[str],
+    ) -> dict[str, MarqueModeleEdr]:
+        """Lit computer_info.manufacturer et computer_info.model par GET /nebula/v1/endpoints/{id}/assets.
+
+        Minimisation stricte : seul le couple (marque, modele) borne et nettoye est conserve ;
+        le reste de la reponse est immediatement oublie, jamais journalise ni renvoye.
+        Un identifiant hors format ne declenche aucun appel (C27).
+        """
+        from . import edr_sync
+
+        resultats: dict[str, MarqueModeleEdr] = {}
+        valides: list[str] = []
+        for id_edr in ids_endpoints:
+            if not est_id_endpoint_valide(id_edr):
+                resultats[id_edr] = MarqueModeleEdr(
+                    avertissement="Identifiant EDR hors format : marque et modèle non complétés."
+                )
+            elif id_edr not in resultats:
+                valides.append(id_edr)
+
+        if not valides:
+            return resultats
+
+        jeton = self._obtenir_jeton(client, client_id, client_secret)
+        entetes = {
+            "Authorization": f"Bearer {jeton}",
+            ENTETE_COMPTE: account_id,
+        }
+
+        for id_edr in valides:
+            if id_edr in resultats:
+                continue
+            chemin = f"/nebula/v1/endpoints/{id_edr}/assets"
+            try:
+                statut, donnees = client.requete(
+                    "GET",
+                    chemin,
+                    headers=entetes,
+                    partie="materiel",
+                )
+            except edr_sync.ReponseTropVolumineuseEdrError:
+                resultats[id_edr] = MarqueModeleEdr(
+                    avertissement="Réponse EDR trop volumineuse : marque et modèle non complétés."
+                )
+                continue
+            except edr_sync.ReponseInvalideEdrError:
+                resultats[id_edr] = MarqueModeleEdr(
+                    avertissement="Réponse EDR invalide : marque et modèle non complétés."
+                )
+                continue
+
+            if statut == 404:
+                resultats[id_edr] = MarqueModeleEdr(
+                    avertissement="Machine introuvable dans l'API EDR : marque et modèle non complétés."
+                )
+                continue
+            if statut != 200:
+                raise edr_sync.erreur_http_partie(statut, "materiel")
+
+            try:
+                payload = edr_sync.decoder_json_objet(donnees, "materiel")
+            except edr_sync.StructureInattendueEdrError:
+                resultats[id_edr] = MarqueModeleEdr(
+                    avertissement="Réponse EDR mal formée : marque et modèle non complétés."
+                )
+                continue
+            finally:
+                del donnees
+
+            ci = payload.get("computer_info")
+            marque = _nettoyer_marque_modele(ci.get("manufacturer")) if isinstance(ci, dict) else None
+            modele = _nettoyer_marque_modele(ci.get("model")) if isinstance(ci, dict) else None
+            del payload
+            avertissement = (
+                "Marque et modèle absents dans la réponse API EDR."
+                if marque is None and modele is None
+                else None
+            )
+            resultats[id_edr] = MarqueModeleEdr(marque=marque, modele=modele, avertissement=avertissement)
+
+        return resultats
 
     def collecter(
         self,

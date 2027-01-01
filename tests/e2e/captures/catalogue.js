@@ -1022,8 +1022,23 @@ export const CAPTURES = [
   { nom: "tickets-correctif-apercu", chemin: "/vulnerabilites", simuler: simulerApercuCertFr, preparer: feuilleImportAvis, hauteur: 1100 },
   { nom: "tickets-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte, cadre: "contenu", hauteur: 1400 },
   { nom: "tickets-avis-a-valider", chemin: "/vulnerabilites", simuler: simulerVeille, hauteur: 1000 },
-  // Changements EDR et encart Vu par l'EDR (PR 3 et PR 4/10) : donnees fictives ZZ-TEST-* / DEMO-*.
+  // Changements EDR et encart Vu par l'EDR (PR 3, PR 4 et PR 5/10) : donnees fictives ZZ-TEST-* / DEMO-*.
   { nom: "edr-changements-a-valider", chemin: "/materiel?vue=changements-edr", simuler: simulerChangementsEdrFiches, cadre: "contenu", hauteur: 1400 },
+  {
+    nom: "edr-changements-confirm-marque",
+    chemin: "/materiel?vue=changements-edr",
+    simuler: simulerChangementsEdrBilanConflit,
+    hauteur: 900,
+    preparer: async (page) => {
+      await page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-PC-001" }).check();
+      await page.getByLabel("Type pour la sélection").selectOption({ index: 1 });
+      await page.getByLabel("Entité").selectOption({ label: "ZZ-TEST-Entité A" });
+      await page.getByRole("button", { name: "Accepter la sélection..." }).click();
+      const dlg = page.getByRole("dialog");
+      await dlg.waitFor();
+      await dlg.getByRole("checkbox", { name: /Compléter marque et modèle/ }).check();
+    },
+  },
   {
     nom: "edr-changements-bilan-conflit",
     chemin: "/materiel?vue=changements-edr",
