@@ -405,17 +405,21 @@ def test_carte_validation_echange_et_restitution_completes(session: Session):
 
     carte_ech = confirmations.vue_carte(session, "c-ech-1", acc)
     recap_ech = {l["champ"]: l["valeur"] for l in carte_ech["recapitulatif"]}
+    libelles_ech = {l["champ"]: l["libelle"] for l in carte_ech["recapitulatif"]}
     assert "Camille Martin" in (recap_ech.get("salarie") or "")
-    assert "DEMO-PC-042" in (recap_ech.get("materiel") or "")
-    assert "Nova" in (recap_ech.get("materiel") or "")
+    assert "DEMO-PC-042" in (recap_ech.get("nouveaux_materiels") or "")
+    assert "Nova" in (recap_ech.get("nouveaux_materiels") or "")
+    assert libelles_ech.get("nouveaux_materiels") == "Nouveaux mat\u00e9riels"
     assert "DEMO-PC-011" in (recap_ech.get("anciens_materiels") or "")
-    assert "reforme" in (recap_ech.get("anciens_materiels") or "")
+    assert "r\u00e9form\u00e9" in (recap_ech.get("anciens_materiels") or "")
     assert "PC portable" in (recap_ech.get("besoins") or "")
     assert "Charte IT" in (recap_ech.get("charte") or "")
-    assert "anciens" in recap_ech
+    assert f"{data['ancien'].id} (r\u00e9form\u00e9)" in (recap_ech.get("anciens") or "")
 
     carte_rest = confirmations.vue_carte(session, "c-rest-1", acc)
     recap_rest = {l["champ"]: l["valeur"] for l in carte_rest["recapitulatif"]}
+    libelles_rest = {l["champ"]: l["libelle"] for l in carte_rest["recapitulatif"]}
+    assert libelles_rest.get("materiel") == "Mat\u00e9riel"
     assert "DEMO-PC-011" in (recap_rest.get("materiel") or "")
     assert "DEMO-TEL-019" in (recap_rest.get("materiel") or "")
     assert "Tout" in (recap_rest.get("asset_ids") or "")
@@ -636,8 +640,8 @@ def test_anciens_echanges_lus_controle_portee(session: Session):
     ]}
     texte = confirmations._anciens_echanges_lus(session, contenu, scope_e1)
     assert "DEMO-PC-011" in texte
-    assert "-> stock" in texte
-    assert f"{a_e2.id} : introuvable -> reforme" in texte
+    assert "-> remis en stock" in texte
+    assert f"{a_e2.id} : introuvable -> r\u00e9form\u00e9" in texte
     assert "DEMO-E2-1" not in texte
     assert "DEMO-SN-E2" not in texte
 

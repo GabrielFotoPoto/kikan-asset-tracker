@@ -254,7 +254,7 @@ GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 CONTEXTE_DE = {"besoins": ("salarie",), "besoins_correction": ("salarie",),
                "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
-               "echanges_preparations": ("salarie", "materiel", "anciens_materiels", "besoins", "charte"),
+               "echanges_preparations": ("salarie", "nouveaux_materiels", "anciens_materiels", "besoins", "charte"),
                "restitutions_preparations": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
                "ticket_statut": ("ticket", "salarie", "notification"),
@@ -542,6 +542,7 @@ CHAMPS = {
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
 CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel",
+                   "nouveaux_materiels": "Nouveaux matériels",
                    "anciens_materiels": "Anciens matériels repris", "besoins": "Besoins soldés",
                    "charte": "Charte",
                    "application": "Application",
@@ -981,6 +982,9 @@ FIGES = {"assets.modifier": {"echeance_renouvellement": "Modifiable seulement pa
 LIER_SANS_MODIFIER = "Lier une fiche salarié existante, sans la modifier"
 
 
+DESTINATIONS_LISIBLES = {"rendu": "rendu", "stock": "remis en stock", "reforme": "réformé"}
+
+
 def _texte(valeur) -> str | None:
     """Valeur lisible sur la carte : une liste (numeros du materiel, des besoins) separee par des virgules, un booleen en
     oui ou non."""
@@ -990,7 +994,8 @@ def _texte(valeur) -> str | None:
         morceaux = []
         for v in valeur:
             if isinstance(v, dict) and "asset_id" in v:
-                morceaux.append(f"{v['asset_id']} ({v.get('destination', 'rendu')})")
+                code = v.get("destination", "rendu")
+                morceaux.append(f"{v['asset_id']} ({DESTINATIONS_LISIBLES.get(code, code)})")
             else:
                 morceaux.append(str(v))
         valeur = ", ".join(morceaux)
