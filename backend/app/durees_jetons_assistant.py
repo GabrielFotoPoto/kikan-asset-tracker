@@ -34,6 +34,7 @@ CLES = {
     "conservation_technique_heures": "assistant_conservation_technique_heures",
     "jeton_duree_max_jours": "jeton_duree_max_jours",
     "jeton_duree_defaut_jours": "jeton_duree_defaut_jours",
+    "preparation_signature_validite_heures": "preparation_signature_validite_heures",
 }
 
 # (defaut, minimum, maximum)
@@ -44,6 +45,7 @@ BORNES = {
     "conservation_technique_heures": (24, 1, 168),
     "jeton_duree_max_jours": (365, 1, 365),
     "jeton_duree_defaut_jours": (90, 1, 365),
+    "preparation_signature_validite_heures": (72, 1, 720),
 }
 
 UNITES = {
@@ -53,6 +55,7 @@ UNITES = {
     "conservation_technique_heures": "h",
     "jeton_duree_max_jours": "j",
     "jeton_duree_defaut_jours": "j",
+    "preparation_signature_validite_heures": "h",
 }
 
 COHERENCE_JETON_MSG = "La durée proposée par défaut ne peut pas dépasser la durée maximale d'un jeton."
@@ -94,6 +97,10 @@ def jeton_duree_defaut_jours(session: Session) -> int:
     return min(_lire_champ(session, "jeton_duree_defaut_jours"), jeton_duree_max_jours(session))
 
 
+def preparation_signature_validite_heures(session: Session) -> int:
+    return _lire_champ(session, "preparation_signature_validite_heures")
+
+
 def lire(session: Session) -> dict[str, int]:
     valeurs = {champ: _lire_champ(session, champ) for champ in BORNES}
     valeurs["jeton_duree_defaut_jours"] = min(valeurs["jeton_duree_defaut_jours"], valeurs["jeton_duree_max_jours"])
@@ -132,6 +139,11 @@ class DureesJetonsAssistantIn(BaseModel):
         default=None,
         ge=BORNES["jeton_duree_defaut_jours"][1],
         le=BORNES["jeton_duree_defaut_jours"][2],
+    )
+    preparation_signature_validite_heures: StrictInt | None = Field(
+        default=None,
+        ge=BORNES["preparation_signature_validite_heures"][1],
+        le=BORNES["preparation_signature_validite_heures"][2],
     )
 
 

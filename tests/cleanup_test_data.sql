@@ -18,6 +18,17 @@ DELETE FROM ticket_comments WHERE ticket_id IN (SELECT id FROM tickets WHERE tit
 DELETE FROM tickets WHERE titre LIKE 'ZZ%' OR user_id IN (SELECT id FROM tu) OR reference LIKE 'ANON-%';
 DELETE FROM ticket_natures WHERE code LIKE 'zz%';
 DELETE FROM besoins WHERE user_id IN (SELECT id FROM tu) OR assignment_id IN (SELECT id FROM ta);
+CREATE TEMP TABLE tp AS
+  SELECT id FROM preparations_mouvement
+  WHERE user_id IN (SELECT id FROM tu)
+     OR assignment_id IN (SELECT id FROM ta)
+     OR id IN (
+       SELECT preparation_id FROM preparation_actifs
+       WHERE asset_id IN (SELECT id FROM assets WHERE numero_serie LIKE 'ZZ%' OR marque LIKE 'ZZ%' OR source = 'glpi' OR source LIKE 'zz%')
+     );
+DELETE FROM preparation_actifs WHERE preparation_id IN (SELECT id FROM tp)
+   OR asset_id IN (SELECT id FROM assets WHERE numero_serie LIKE 'ZZ%' OR marque LIKE 'ZZ%' OR source = 'glpi' OR source LIKE 'zz%');
+DELETE FROM preparations_mouvement WHERE id IN (SELECT id FROM tp);
 DELETE FROM signatures WHERE assignment_id IN (SELECT id FROM ta);
 DELETE FROM echange_retours WHERE assignment_id IN (SELECT id FROM ta);
 DELETE FROM assignment_assets WHERE assignment_id IN (SELECT id FROM ta);

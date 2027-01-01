@@ -63,6 +63,7 @@ DEFAUTS = {
     "conservation_technique_heures": 24,
     "jeton_duree_max_jours": 365,
     "jeton_duree_defaut_jours": 90,
+    "preparation_signature_validite_heures": 72,
 }
 
 ok = 0

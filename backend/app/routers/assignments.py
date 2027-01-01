@@ -43,8 +43,10 @@ from ..models import (
     EmployeeStatus,
     Entite,
     Policy,
+    PreparationMouvement,
     Signature,
     User,
+    utcnow,
 )
 from ..pdf_template import load_template
 from ..docname import heure_locale, nom_document
@@ -55,7 +57,7 @@ from ..signature_image import (
     SignatureImageError,
     prepare_signature,
 )
-from .. import acces_remise, remise_service, trace_export, webhooks
+from .. import acces_remise, preparations_service, remise_service, trace_export, webhooks
 from ..arrivees import Refus
 from ..charte import resolve_policy
 from ..signing import seal_pdf
@@ -265,96 +267,32 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
         signature_png, image_meta, methode = prepare_signature(data.consent, data.signature_image)
     except SignatureImageError as exc:
         raise HTTPException(400, str(exc)) from exc
-    signataire = f"{user.prenom} {user.nom}".strip()  # deduit de la fiche, jamais saisi librement
-    entite = session.get(Entite, user.entite_id) if user.entite_id else None
-    charte_pdf = read_pdf(policy) if policy and policy.fichier_ref else None   # empreinte controlee a la lecture
-    template = load_template(session)
-    acces_items = acces_fp = None
-    if acces_remise.include_access(session):
-        acces_items = acces_remise.snapshot(session, user.id)
-        acces_fp = acces_remise.fingerprint(acces_items)
-        if data.acces_empreinte and data.acces_empreinte != acces_fp:
-            raise HTTPException(409, "Les accès applicatifs ont changé depuis l'affichage : rechargez l'écran avant de signer")
-
-    now = datetime.utcnow()
-    assignment = Assignment(user_id=user.id, policy_id=policy.id if policy else None, cree_par=account.username,
-                            statut="en_cours", type="echange")
-    session.add(assignment)
-    session.flush()   # pas de commit : les verrous sont gardes jusqu'au commit final
-
-    # Nouveau materiel : affecte.
-    for asset in nouveaux:
-        asset.statut = AssetStatus.affecte
-        asset.maj_le = now
-        session.add(asset)
-        session.add(AssignmentAsset(assignment_id=assignment.id, asset_id=asset.id))
-    # Ancien materiel : rendu, remis en stock ou reforme (au choix), date de retour par actif, rattache a l'echange.
-    ouvertes: set[int] = set()
-    for asset in anciens:
-        asset.statut = {"rendu": AssetStatus.rendu, "stock": AssetStatus.stock, "reforme": AssetStatus.reforme}[destinations[asset.id]]
-        asset.maj_le = now
-        if destinations[asset.id] == "stock" and asset.echeance_renouvellement is not None:
-            # Remis en stock, l'ancien materiel vient d'etre remplace : son echeance ne doit pas le faire reapparaitre
-            # comme a renouveler (rendu et reforme en sortent deja). La trace va dans l'historique des reports.
-            session.add(EcheanceReport(asset_id=asset.id, ancienne=asset.echeance_renouvellement, nouvelle=None,
-                                       motif="Échange de matériel : remis en stock", par=account.username))
-            asset.echeance_renouvellement = None
-        session.add(asset)
-        for link in detenus[asset.id][1]:
-            link.date_retour = now
-            session.add(link)
-            ouvertes.add(link.assignment_id)
-        session.add(EchangeRetour(assignment_id=assignment.id, asset_id=asset.id, destination=destinations[asset.id]))
-    session.flush()
-    # Une affectation se cloture quand tout son materiel est parti.
-    fermees = []
-    for aid in sorted(ouvertes):
-        liens = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == aid)).all()
-        if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in liens):
-            ancienne = session.get(Assignment, aid)
-            ancienne.date_restitution = now
-            ancienne.statut = "restitue"
-            session.add(ancienne)
-            fermees.append(aid)
-    settled = settle(session, data.besoin_ids, user.id, assignment.id, account.username)
-
-    pdf = build_receipt(
-        user={"nom": user.nom, "prenom": user.prenom, "matricule": user.matricule},
-        entite_nom=entite.nom if entite else None,
-        assets=[_fiche(a) for a in nouveaux], restitues=[_fiche(a) for a in anciens],
-        policy_text=policy.texte if policy and not charte_pdf else None,
-        charte_info={"titre": policy.titre, "version": policy.version, "sha256": policy.sha256,
-                     "nb_pages": policy.nb_pages} if charte_pdf else None,
-        charte_pdf=charte_pdf,
-        title="Accusé d'échange de matériel", kind="echange",
-        signature_png=signature_png, signataire=signataire, temoin=account.username, signed_at=now,
-        template=template, acces=acces_items,
-    )
-    sealed = seal_pdf(pdf, reason="Échange de matériel", name=signataire)
-    reference = store_document(nom_document(session, user, now), sealed,
-                               meta_for("Echange", heure_locale(now).year, assignment.id, entite, user, now))
-    signature = Signature(
-        assignment_id=assignment.id, signataire=signataire, methode=methode, horodatage=now,
-        empreinte_doc=hashlib.sha256(sealed).hexdigest(),
-        audit_json={
-            "type": "echange", "note": data.note, "nb_actifs": len(nouveaux), "nb_restitues": len(anciens),
-            "assets_restitues": [a.id for a in anciens], "devenirs": {str(k): v for k, v in destinations.items()},
-            "affectations_cloturees": fermees,
-            "temoin": account.username, "ip": client_ip(request),
-            "user_agent": (request.headers.get("user-agent") or "")[:200],
-            "image": image_meta, "traits": data.strokes, "duree_ms": data.duration_ms,
-            "acces": None if acces_items is None else {"nb": len(acces_items), "sha256": acces_fp},
-            "modele_pdf": None if template["vide"] else {"sha256": template["sha256"], "logo": bool(template["logo"])},
-            "charte": {"id": policy.id, "titre": policy.titre, "version": policy.version,
-                       "sha256": policy.sha256, "entite_id": policy.entite_id} if charte_pdf else None,
-        },
-        ged_reference=reference,
-    )
-    session.add(signature)
-    # Evenements sortants : la nouvelle remise, puis chaque ancienne remise restituee ; depose apres commit seulement.
-    webhooks.declarer(session, "remise.signee", assignment.id)
-    for ancienne_id in sorted(ouvertes):
-        webhooks.declarer(session, "restitution.signee", ancienne_id)
+    try:
+        signature, assignment, settled, _ = preparations_service.executer_echange_signe(
+            session,
+            user=user,
+            nouveaux=nouveaux,
+            anciens=anciens,
+            destinations=destinations,
+            detenus=detenus,
+            besoin_ids=data.besoin_ids,
+            policy=policy,
+            acteur=account.username,
+            note=data.note,
+            signature_png=signature_png,
+            image_meta=image_meta,
+            methode=methode,
+            strokes=data.strokes,
+            duration_ms=data.duration_ms,
+            acces_empreinte=data.acces_empreinte,
+            ip=client_ip(request),
+            user_agent=request.headers.get("user-agent") or "",
+            settle_fn=settle,
+            read_pdf_fn=read_pdf,
+            now=datetime.utcnow(),
+        )
+    except Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
     session.commit()
     session.refresh(signature)
     audit(account.username, "echange", target=str(assignment.id), detail=f"{len(nouveaux)} remis, {len(anciens)} restitues")
@@ -391,6 +329,186 @@ def list_assignments(session: Session = Depends(get_session), user_id: int | Non
                 "id": asset.id, "type": asset.type, "marque": asset.marque, "modele": asset.modele,
                 "identifiant_interne": asset.identifiant_interne, "destination": r.destination})
     return [AssignmentOut(**a.model_dump(), date_signature=signed.get(a.id), restitues=retours.get(a.id, [])) for a in rows]
+
+
+class SignerPreparationRequest(BaseModel):
+    consent: bool = False
+    signature_image: str | None = Field(default=None, max_length=MAX_B64_CHARS)
+    acces_empreinte: str | None = Field(default=None, max_length=64)
+    strokes: int | None = Field(default=None, ge=0, le=1000)
+    duration_ms: int | None = Field(default=None, ge=0, le=600000)
+
+
+def _serialiser_preparation(session: Session, prep: PreparationMouvement, *, detail: bool = False) -> dict:
+    user = session.get(User, prep.user_id)
+    entite = session.get(Entite, user.entite_id) if user and user.entite_id else None
+    now = utcnow()
+    statut = "expiree" if prep.statut == "a_signer" and prep.expire_le <= now else prep.statut
+    nouveaux_ids = list(prep.nouveaux_ids_json or [])
+    anciens_cfg = list(prep.anciens_json or [])
+    anciens_ids = [int(x["asset_id"]) for x in anciens_cfg]
+    assets = {a.id: a for a in session.exec(select(Asset).where(Asset.id.in_(set(nouveaux_ids) | set(anciens_ids)))).all()} if (nouveaux_ids or anciens_ids) else {}
+    dest_map = {int(x["asset_id"]): x.get("destination", "rendu") for x in anciens_cfg}
+    res = {
+        "id": prep.id,
+        "type": prep.type,
+        "statut": statut,
+        "user_id": prep.user_id,
+        "salarie": f"{user.prenom} {user.nom}".strip() if user else "",
+        "matricule": user.matricule if user else None,
+        "cree_par": prep.cree_par,
+        "cree_le": prep.cree_le,
+        "expire_le": prep.expire_le,
+        "note": prep.note,
+        "nouveaux": [_fiche(assets[aid]) for aid in nouveaux_ids if aid in assets],
+        "anciens": [{**_fiche(assets[aid]), "destination": dest_map.get(aid, "rendu")} for aid in anciens_ids if aid in assets],
+        "besoin_ids": list(prep.besoin_ids_json or []),
+        "joindre_charte": prep.joindre_charte,
+        "assignment_id": prep.assignment_id,
+    }
+    if detail and user is not None:
+        policy = session.get(Policy, prep.policy_id) if prep.policy_id else (resolve_policy(session, user.entite_id) if prep.joindre_charte else None)
+        besoins = session.exec(select(Besoin).where(Besoin.id.in_(prep.besoin_ids_json)).order_by(Besoin.id)).all() if prep.besoin_ids_json else []
+        situation_valide = True
+        erreur_situation = None
+        try:
+            preparations_service.verifier_situation_preparation(session, prep, now=now, verrou=False)
+        except Refus as exc:
+            situation_valide = False
+            erreur_situation = exc.message
+        res.update({
+            "signature_obligatoire": HANDWRITTEN_REQUIRED,
+            "situation_valide": situation_valide,
+            "erreur_situation": erreur_situation,
+            "salarie_detail": {
+                "id": user.id, "prenom": user.prenom, "nom": user.nom, "matricule": user.matricule,
+                "service": user.service, "entite": entite.nom if entite else None,
+                "statut": user.statut.value if hasattr(user.statut, "value") else user.statut,
+            },
+            "charte": {"id": policy.id, "titre": policy.titre, "version": policy.version, "nb_pages": policy.nb_pages} if policy else None,
+            "acces_remise": acces_remise.recap_view(session, user.id) if prep.type == "echange" else None,
+            "besoins": [{"id": b.id, "type": b.type, "gamme": b.gamme, "quantite": b.quantite} for b in besoins],
+        })
+    return res
+
+
+@router.get("/preparations", dependencies=[Depends(require_roles("informatique"))])
+def list_preparations(session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    """Liste des preparations a signer ou recemment expirees du perimetre."""
+    q = select(PreparationMouvement).join(User, User.id == PreparationMouvement.user_id).where(
+        PreparationMouvement.statut.in_(("a_signer", "expiree"))
+    )
+    if not scope.globale:
+        if not scope.ids:
+            return []
+        q = q.where(User.entite_id.in_(scope.ids))
+    rows = session.exec(q.order_by(PreparationMouvement.id.desc())).all()
+    return [_serialiser_preparation(session, p) for p in rows]
+
+
+@router.get("/preparations/{prep_id}", dependencies=[Depends(require_roles("informatique"))])
+def get_preparation(prep_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep)):
+    prep = session.get(PreparationMouvement, prep_id)
+    user = session.get(User, prep.user_id) if prep else None
+    if prep is None or user is None or not scope.allows(user.entite_id):
+        raise HTTPException(404, "Préparation introuvable")
+    return _serialiser_preparation(session, prep, detail=True)
+
+
+@router.post("/preparations/{prep_id}/annuler", dependencies=[Depends(require_roles("informatique"))])
+def annuler_preparation(prep_id: int, session: Session = Depends(get_session),
+                        account: Account = Depends(get_current_account), scope: Scope = Depends(scope_dep)):
+    try:
+        prep = preparations_service.annuler_preparation(session, scope, prep_id, acteur=account.username)
+    except Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    session.commit()
+    audit(account.username, "preparation_annulee", target=f"preparations/{prep.id}", detail=prep.type)
+    return {"id": prep.id, "statut": prep.statut}
+
+
+@router.post("/preparations/{prep_id}/signer", response_model=Signature, status_code=201,
+             dependencies=[Depends(require_roles("informatique"))])
+def signer_preparation(prep_id: int, data: SignerPreparationRequest, request: Request,
+                       session: Session = Depends(get_session), account: Account = Depends(get_current_account),
+                       scope: Scope = Depends(scope_dep)):
+    """Execute et signe une preparation d'echange ou de restitution sous verrous."""
+    prep_init = session.get(PreparationMouvement, prep_id)
+    user_init = session.get(User, prep_init.user_id) if prep_init else None
+    if prep_init is None or user_init is None or not scope.allows(user_init.entite_id):
+        raise HTTPException(404, "Préparation introuvable")
+
+    session.exec(select(User).where(User.id == prep_init.user_id).with_for_update().execution_options(populate_existing=True)).first()
+    prep = session.exec(select(PreparationMouvement).where(PreparationMouvement.id == prep_id).with_for_update().execution_options(populate_existing=True)).first()
+    if prep is None:
+        raise HTTPException(404, "Préparation introuvable")
+    try:
+        user, nouveaux, anciens, detenus, besoins, policy = preparations_service.verifier_situation_preparation(session, prep)
+    except Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+
+    try:
+        signature_png, image_meta, methode = prepare_signature(data.consent, data.signature_image)
+    except SignatureImageError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    now = utcnow()
+    if prep.type == "echange":
+        destinations = {int(x["asset_id"]): x.get("destination", "rendu") for x in (prep.anciens_json or [])}
+        try:
+            signature, assignment, settled, _ = preparations_service.executer_echange_signe(
+                session,
+                user=user,
+                nouveaux=nouveaux,
+                anciens=anciens,
+                destinations=destinations,
+                detenus=detenus,
+                besoin_ids=list(prep.besoin_ids_json or []),
+                policy=policy,
+                acteur=account.username,
+                note=prep.note,
+                signature_png=signature_png,
+                image_meta=image_meta,
+                methode=methode,
+                strokes=data.strokes,
+                duration_ms=data.duration_ms,
+                acces_empreinte=data.acces_empreinte,
+                ip=client_ip(request),
+                user_agent=request.headers.get("user-agent") or "",
+                settle_fn=settle,
+                read_pdf_fn=read_pdf,
+                preparation=prep,
+                now=now,
+            )
+        except Refus as exc:
+            raise HTTPException(exc.code, exc.message) from exc
+        session.commit()
+        session.refresh(signature)
+        audit(account.username, "echange", target=str(assignment.id), detail=f"preparation={prep.id}, {len(nouveaux)} remis, {len(anciens)} restitues")
+        if settled:
+            audit(account.username, "besoins_soldes", target=str(assignment.id), detail=f"{settled} besoin(s)")
+        return signature
+
+    held_all = [(asset, link.assignment_id) for asset in anciens for link in detenus[asset.id][1]]
+    signature, cible_aid, _ = preparations_service.executer_restitution_signee(
+        session,
+        user=user,
+        held=held_all,
+        acteur=account.username,
+        signature_png=signature_png,
+        image_meta=image_meta,
+        methode=methode,
+        strokes=data.strokes,
+        duration_ms=data.duration_ms,
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent") or "",
+        preparation=prep,
+        now=now,
+    )
+    session.commit()
+    session.refresh(signature)
+    audit(account.username, "restitution", target=str(cible_aid), detail=f"preparation={prep.id}, {len(anciens)} restitue(s)")
+    return signature
 
 
 @router.get("/{assignment_id}", response_model=Assignment)

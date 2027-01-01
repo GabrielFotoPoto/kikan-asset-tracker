@@ -198,6 +198,7 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/besoins"), ("PUT", "/v1/besoins/{besoin_id}"), ("POST", "/v1/besoins/{besoin_id}/statut"),
                                    ("POST", "/v1/users/{id_externe}/depart"), ("POST", "/v1/users/{id_externe}/depart/cloture"),
                                    ("POST", "/v1/remises"), ("POST", "/v1/remises/{remise_id}/non-restitution"),
+                                   ("POST", "/v1/echanges/preparations"), ("POST", "/v1/restitutions/preparations"),
                                    ("POST", "/v1/users/{id_externe}/applications"),
                                    ("DELETE", "/v1/acces-applicatifs/{acces_id}"),
                                    ("POST", "/v1/assets/{id_externe}/report-echeance"),
@@ -315,7 +316,8 @@ def test_chaque_operation_a_un_libelle():
             assert r.operation_de(genre, resultat) in r.OPERATIONS
     assert set(r.OPERATIONS) == {"users.creer", "users.completer", "users.lier", "assets.creer", "assets.modifier", "assets.lier",
                                  "arrivees.creer", "corrections.salarie", "besoins.creer", "besoins_correction.besoin", "statuts.besoin", "departs.declarer",
-                                 "clotures.depart", "remises.creer", "non_restitutions.constater", "acces.attribuer",
+                                 "clotures.depart", "remises.creer", "non_restitutions.constater",
+                                 "echanges_preparations.creer", "restitutions_preparations.creer", "acces.attribuer",
                                  "retraits_acces.retirer", "echeances.reporter",
                                  "application_creation.creer", "application_modification.modifier",
                                  "application_suppression.supprimer",
@@ -920,7 +922,9 @@ def test_remise_et_constat_ont_chacun_leur_espace_de_cibles():
 
 def test_entite_d_une_remise_fournie_par_la_route():
     assert set(r.GENRES_ENTITE_DU_SALARIE) == {"besoins", "statuts", "besoins_correction",
-                                               "remises", "non_restitutions", "acces", "retraits_acces"}
+                                               "remises", "non_restitutions",
+                                               "echanges_preparations", "restitutions_preparations",
+                                               "acces", "retraits_acces"}
 
 
 def test_correction_besoin_regles_et_carte_avant_apres():
@@ -1080,3 +1084,17 @@ def test_carte_maj_appareil_les_etats_se_suivent():
     debut = champs.index("etat_avant")
     assert champs[debut:debut + 4] == ["etat_avant", "pilote_avant", "etat", "pilote"]
     assert champs[-2:] == ["reference", "ligne_id"]
+
+
+def test_carte_echange_preparation_libelles_distincts():
+    lignes = r.recapitulatif(
+        "echanges_preparations.creer",
+        {"anciens": [{"asset_id": 1, "destination": "stock"}]},
+        contexte={"anciens_materiels": "DEMO-PC-011 -> stock"},
+    )
+    libelles = [l["libelle"] for l in lignes]
+    assert len(libelles) == len(set(libelles))
+    par_champ = _par_champ(lignes)
+    assert par_champ["anciens"]["libelle"] == "Num\u00e9ros des anciens mat\u00e9riels"
+    assert par_champ["anciens_materiels"]["libelle"] == "Anciens mat\u00e9riels repris"
+
