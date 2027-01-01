@@ -72,8 +72,11 @@ def avec_source(session: Session, reference: str | None, copie: dict | None) -> 
     return {**copie, "url_source": _lien(session, certfr.analyser_reference(reference))}
 
 
-def _lien(session: Session, ref: certfr.ReferenceCertFr) -> str:
+def lien_pour(session: Session, ref: certfr.ReferenceCertFr) -> str:
     return certfr.construire_url_page(ref, hote=svc.correctif_certfr_hote(session))
+
+
+_lien = lien_pour
 
 
 def _code_echec(exc: certfr.ErreurCertFr) -> str:

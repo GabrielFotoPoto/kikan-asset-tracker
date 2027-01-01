@@ -380,8 +380,8 @@ def main():
         "deploiement": call("POST", f"/v1/tickets/{ref}/correctif/deploiement?dry_run=true", {
             "date_deploiement": str(date.today()), "outil": "z", "corriges_attendus": 0}, **ia),
         "actualisation": call("POST", f"/v1/tickets/{ref}/correctif/actualisation?dry_run=true", {}, **ia),
-        "apercu": call("POST", "/v1/correctifs/apercu?dry_run=true", {}, **ia),
-        "PUT correctifs": call("PUT", "/v1/correctifs/zzcb-1?dry_run=true", {}, **ia),
+        "apercu": call("POST", "/v1/correctifs/apercu?dry_run=true", {"reference": "CERTFR-2026-AVI-0001"}, **ia),
+        "PUT correctifs": call("PUT", "/v1/correctifs/zzcb-1?dry_run=true", {"reference": "CERTFR-2026-AVI-0001"}, **ia),
     }
     for nom, (s, b) in refus.items():
         show("403 : " + nom, s == 403, (s, b))
