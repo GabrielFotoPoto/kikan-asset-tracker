@@ -392,6 +392,8 @@ export default {
   "jetons.durees.delegation_fin_visible_min_aide": "10 min by default. How long the end reason stays visible after a reload.",
   "jetons.durees.conservation_technique_heures": "Retention of ended requests and delegations (hours, 1 to 168)",
   "jetons.durees.conservation_technique_heures_aide": "24 h by default. Kikan deletes them afterwards. The audit log is not affected.",
+  "jetons.durees.preparation_signature_validite_heures": "Validity of pending preparations (hours, 1 to 720)",
+  "jetons.durees.preparation_signature_validite_heures_aide": "72 h by default. After that, the preparation expires without changing stock.",
   "jetons.durees.jeton_duree_max_jours": "Maximum token validity (days, 1 to 365)",
   "jetons.durees.jeton_duree_max_jours_aide": "365 days by default. This is also the maximum allowed.",
   "jetons.durees.jeton_duree_defaut_jours": "Default duration at creation (days, 1 to {max})",

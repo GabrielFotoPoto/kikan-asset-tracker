@@ -27,6 +27,7 @@ export const BORNES_DUREES_JETONS_ASSISTANT = {
   conservation_technique_heures: { defaut: 24, min: 1, max: 168 },
   jeton_duree_max_jours: { defaut: 365, min: 1, max: 365 },
   jeton_duree_defaut_jours: { defaut: 90, min: 1, max: 365 },
+  preparation_signature_validite_heures: { defaut: 72, min: 1, max: 720 },
 };
 
 export const CLES_DUREES_JETONS_ASSISTANT = Object.keys(BORNES_DUREES_JETONS_ASSISTANT);
