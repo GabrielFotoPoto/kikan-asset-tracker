@@ -254,7 +254,8 @@ GENRES_ENTITE_DU_SALARIE = GENRES_BESOIN + GENRES_REMISE + GENRES_ACCES
 CONTEXTE_DE = {"besoins": ("salarie",), "besoins_correction": ("salarie",),
                "statuts": ("salarie", "besoin"), "departs": ("salarie",), "clotures": ("salarie",),
                "remises": ("salarie", "materiel", "besoins"), "non_restitutions": ("salarie", "materiel"),
-               "echanges_preparations": ("salarie",), "restitutions_preparations": ("salarie",),
+               "echanges_preparations": ("salarie", "materiel", "anciens_materiels", "besoins", "charte"),
+               "restitutions_preparations": ("salarie", "materiel"),
                "acces": ("salarie", "application"), "retraits_acces": ("salarie", "application"), "echeances": ("materiel",),
                "ticket_statut": ("ticket", "salarie", "notification"),
                "ticket_commentaire": ("ticket", "statut_ticket", "salarie", "notification"),
@@ -382,6 +383,7 @@ CHAMPS = {
     "echanges_preparations": (("id_externe", "Identifiant externe de la préparation"),
                               ("salarie_id_externe", "Identifiant externe du salarié"),
                               ("nouveaux_ids", "Nouveaux matériels remis"),
+                              ("anciens", "Anciens matériels repris"),
                               ("besoin_ids", "Numéros des besoins soldés"),
                               ("joindre_charte", "Joindre la charte"),
                               ("note", "Note")),
@@ -539,7 +541,9 @@ CHAMPS = {
     **suppressions.CHAMPS,
 }
 # Lignes de la carte relues par Kikan (jamais dans le contenu ni renvoyees a l'assistant).
-CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel", "besoins": "Besoins soldés",
+CHAMPS_CONTEXTE = {"salarie": "Salarié", "besoin": "Besoin", "materiel": "Matériel",
+                   "anciens_materiels": "Anciens matériels repris", "besoins": "Besoins soldés",
+                   "charte": "Charte",
                    "application": "Application",
                    "ticket": "Titre du ticket", "statut_ticket": "Statut actuel du ticket",
                    "notification": "Notification e-mail au salarié",
@@ -983,7 +987,13 @@ def _texte(valeur) -> str | None:
     if isinstance(valeur, bool):
         return "oui" if valeur else "non"
     if isinstance(valeur, list):
-        valeur = ", ".join(str(v) for v in valeur)
+        morceaux = []
+        for v in valeur:
+            if isinstance(v, dict) and "asset_id" in v:
+                morceaux.append(f"{v['asset_id']} ({v.get('destination', 'rendu')})")
+            else:
+                morceaux.append(str(v))
+        valeur = ", ".join(morceaux)
     return None if valeur in (None, "") else str(valeur)
 
 

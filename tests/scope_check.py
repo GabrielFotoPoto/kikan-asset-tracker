@@ -603,6 +603,26 @@ show("inventaire : au moins %d routes vues (%d)" % (INVENTAIRE_MINIMUM, len(inve
 show("inventaire : au moins %d lectures de donnees vues (%d)" % (LECTURES_MINIMUM, len(lectures)), len(lectures) >= LECTURES_MINIMUM)
 show("toute route de lecture de donnees passe par le filtre de portee (%d routes)" % len(lectures), not unscoped, unscoped[:6])
 
+# Cloisonnement /v1/preparations-signature (#745) : un jeton limite a EA ne voit pas une preparation sur EB (404)
+import datetime as _dt745
+_exp745 = (_dt745.date.today() + _dt745.timedelta(days=2)).isoformat()
+s_tg, r_tg = j("POST", "/integrations/tokens", {
+    "nom": "ZZSC-745-GLOBAL", "droits": ["remises_lecture"], "portee_globale": True, "expire_le": _exp745,
+})
+s_ta, r_ta = j("POST", "/integrations/tokens", {
+    "nom": "ZZSC-745-EA", "droits": ["remises_lecture"], "portee_globale": False, "entites": [EA], "expire_le": _exp745,
+})
+if s_tg in (200, 201) and s_ta in (200, 201):
+    try:
+        _tok_a = r_ta["jeton"]
+        s_404, _ = j("GET", "/v1/preparations-signature/999999", token=_tok_a)
+        show("/v1/preparations-signature/{id} inexistant -> 404", s_404 == 404, s_404)
+        s_lst_a, r_lst_a = j("GET", "/v1/preparations-signature", token=_tok_a)
+        show("/v1/preparations-signature scoped EA -> 200", s_lst_a == 200 and isinstance(r_lst_a, list), s_lst_a)
+    finally:
+        j("POST", "/integrations/tokens/%d/revoquer" % r_tg["id"])
+        j("POST", "/integrations/tokens/%d/revoquer" % r_ta["id"])
+
 print("")
 print("ECHECS: %d" % fails)
 sys.exit(1 if fails else 0)

@@ -27,7 +27,7 @@ fichiers (suppression PJ, mise en quarantaine) ne s'executent qu'apres le commit
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from . import arrivees, correctifs_appareils, ordre_verrous, suppressions_regles as regles, tickets as tickets_svc
+from . import arrivees, correctifs_appareils, ordre_verrous, preparations_service, suppressions_regles as regles, tickets as tickets_svc
 from .confirmation_regles import empreinte_etat
 from .lectures_regles import TICKET_SENSIBLE
 from .models import Asset, AssetStatus, AssignmentAsset, Attachment, Entite, Ticket, User
@@ -80,11 +80,13 @@ _REFUS_MATERIEL_DEJA_REMIS = "Déjà remis : passez-le au statut réformé"
 
 def _raison_refus_suppression_materiel(session: Session, obj: Asset) -> tuple[int, str | None]:
     nb_aff = count(session, AssignmentAsset, AssignmentAsset.asset_id == obj.id)
-    if not nb_aff:
-        return 0, None
-    if obj.statut == AssetStatus.non_restitue:
-        return nb_aff, _REFUS_MATERIEL_NON_RESTITUE
-    return nb_aff, _REFUS_MATERIEL_DEJA_REMIS
+    if nb_aff:
+        if obj.statut == AssetStatus.non_restitue:
+            return nb_aff, _REFUS_MATERIEL_NON_RESTITUE
+        return nb_aff, _REFUS_MATERIEL_DEJA_REMIS
+    if preparations_service.actif_dans_preparation_active(session, obj.id):
+        return 0, "Visé par une préparation à signer"
+    return 0, None
 
 
 def _raison_refus_reforme_materiel(obj: Asset) -> str | None:
@@ -284,7 +286,9 @@ def _preparer_materiel(session: Session, item: dict, scope) -> dict:
     if raison:
         if obj.statut == AssetStatus.non_restitue:
             raise arrivees.Refus(409, _REFUS_MATERIEL_NON_RESTITUE)
-        raise arrivees.Refus(409, _REFUS_MATERIEL_DEJA_REMIS)
+        if nb_aff:
+            raise arrivees.Refus(409, _REFUS_MATERIEL_DEJA_REMIS)
+        raise arrivees.Refus(409, raison)
     ents = _entites(session)
     entite_code = ents.get(obj.entite_id) if obj.entite_id is not None else None
     contenu = {

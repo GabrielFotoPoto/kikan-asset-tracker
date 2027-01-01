@@ -40,7 +40,6 @@ def upgrade() -> None:
         sa.Column("type", sa.String(), nullable=False),
         sa.Column("statut", sa.String(), nullable=False, server_default="a_signer"),
         sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id"), nullable=False),
-        sa.Column("entite_id", sa.Integer(), sa.ForeignKey("entite.id"), nullable=True),
         sa.Column("nouveaux_ids_json", sa.JSON(), nullable=False),
         sa.Column("anciens_json", sa.JSON(), nullable=False),
         sa.Column("besoin_ids_json", sa.JSON(), nullable=False),
@@ -58,7 +57,6 @@ def upgrade() -> None:
     op.create_index("ix_preparations_mouvement_type", "preparations_mouvement", ["type"])
     op.create_index("ix_preparations_mouvement_statut", "preparations_mouvement", ["statut"])
     op.create_index("ix_preparations_mouvement_user_id", "preparations_mouvement", ["user_id"])
-    op.create_index("ix_preparations_mouvement_entite_id", "preparations_mouvement", ["entite_id"])
     op.create_index("ix_preparations_mouvement_expire_le", "preparations_mouvement", ["expire_le"])
     op.create_index("ix_preparations_mouvement_assignment_id", "preparations_mouvement", ["assignment_id"])
 
@@ -78,7 +76,6 @@ def downgrade() -> None:
 
     op.drop_index("ix_preparations_mouvement_assignment_id", table_name="preparations_mouvement")
     op.drop_index("ix_preparations_mouvement_expire_le", table_name="preparations_mouvement")
-    op.drop_index("ix_preparations_mouvement_entite_id", table_name="preparations_mouvement")
     op.drop_index("ix_preparations_mouvement_user_id", table_name="preparations_mouvement")
     op.drop_index("ix_preparations_mouvement_statut", table_name="preparations_mouvement")
     op.drop_index("ix_preparations_mouvement_type", table_name="preparations_mouvement")

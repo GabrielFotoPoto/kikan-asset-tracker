@@ -375,7 +375,6 @@ class PreparationMouvement(SQLModel, table=True):
     type: str = Field(index=True)                       # echange | restitution
     statut: str = Field(default="a_signer", index=True) # a_signer | signee | annulee | expiree
     user_id: int = Field(foreign_key="users.id", index=True)
-    entite_id: Optional[int] = Field(default=None, foreign_key="entite.id", index=True)
     nouveaux_ids_json: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     anciens_json: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     besoin_ids_json: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))

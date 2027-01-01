@@ -176,79 +176,27 @@ def restituer(
         signature_png, image_meta, methode = prepare_signature(data.consent, data.signature_image)
     except SignatureImageError as exc:
         raise _erreur_signature(exc) from exc
-    signataire = f"{user.prenom} {user.nom}".strip()  # deduit de la fiche, jamais saisi librement
 
-    entite = session.get(Entite, user.entite_id) if user.entite_id else None
-    assets = [a for a, _ in held]
-    assignment_ids = {aid for _, aid in held}
-
-    now = datetime.utcnow()
-    template = load_template(session)
-    pdf = build_receipt(
-        user={"nom": user.nom, "prenom": user.prenom, "matricule": user.matricule},
-        entite_nom=entite.nom if entite else None,
-        assets=[{"type": a.type, "marque": a.marque, "modele": a.modele,
-                 "numero_serie": a.numero_serie, "identifiant_interne": a.identifiant_interne}
-                for a in assets],
-        title="Accusé de restitution de matériel",
-        kind="restitution",
+    from .. import preparations_service
+    signature, _, _ = preparations_service.executer_restitution_signee(
+        session,
+        user=user,
+        held=held,
+        acteur=account.username,
         signature_png=signature_png,
-        signataire=signataire,
-        temoin=account.username,
-        signed_at=now,
-        template=template,
-    )
-    sealed = seal_pdf(pdf, reason="Restitution de matériel", name=signataire)
-    empreinte = hashlib.sha256(sealed).hexdigest()
-
-    # Rangement par annee (AAAA/...) sur le stockage actif (volume, partage SMB ou WebDAV).
-    reference = store_document(nom_document(session, user, now), sealed,
-                               meta_for("Restitution", heure_locale(now).year, None, entite, user, now))
-
-    # Marque les actifs rendus, avec leur date de retour (par actif : l'affectation ne se cloture que si tout est rendu).
-    for asset, aid in held:
-        asset.statut = AssetStatus.rendu
-        asset.maj_le = now
-        session.add(asset)
-        link = session.get(AssignmentAsset, (aid, asset.id))
-        if link is not None:
-            link.date_retour = now
-            session.add(link)
-
-    # Cloture les affectations entierement restituees (ordre deterministe des identifiants).
-    for aid in sorted(assignment_ids):
-        links = session.exec(
-            select(AssignmentAsset).where(AssignmentAsset.assignment_id == aid)
-        ).all()
-        if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in links):
-            assignment = session.get(Assignment, aid)
-            assignment.date_restitution = now
-            assignment.statut = "restitue"
-            session.add(assignment)
-
-    signature = Signature(
-        assignment_id=sorted(assignment_ids)[0],
-        signataire=signataire,
+        image_meta=image_meta,
         methode=methode,
-        horodatage=now,
-        empreinte_doc=empreinte,
-        # Faisceau de preuves : l'image n'est PAS stockee en base (elle reste dans le PDF scelle).
-        audit_json={"type": "restitution", "assignments": sorted(assignment_ids),
-                    "assets": [a.id for a in assets], "temoin": account.username,
-                    "ip": client_ip(request), "user_agent": (request.headers.get("user-agent") or "")[:200],
-                    "image": image_meta, "traits": data.strokes, "duree_ms": data.duration_ms},
-        ged_reference=reference,
+        strokes=data.strokes,
+        duration_ms=data.duration_ms,
+        ip=client_ip(request),
+        user_agent=request.headers.get("user-agent") or "",
+        build_receipt_fn=build_receipt,
+        seal_pdf_fn=seal_pdf,
+        store_document_fn=store_document,
+        load_template_fn=load_template,
+        webhook_declarer_fn=webhooks.declarer,
+        now=datetime.utcnow(),
     )
-    session.add(signature)
-
-    session.flush()
-    cloturer_si_vide(session, user)
-
-    # Evenements sortants : une remise concernee par restitution, depose apres commit seulement
-    # (la cloture automatique d'un depart, elle, est declaree par depart_service.cloturer_si_vide).
-    for ancienne_id in sorted(assignment_ids):
-        webhooks.declarer(session, "restitution.signee", ancienne_id)
-
     session.commit()
     session.refresh(signature)
     return signature

@@ -28,6 +28,7 @@ from sqlmodel import Session, select
 
 from . import durees_jetons_assistant
 from .arrivees import Refus
+from .audit import audit_en_file
 from .besoins_regles import OUVERTS
 from .detentions import conditions_detention
 from .models import (
@@ -36,11 +37,15 @@ from .models import (
     Assignment,
     AssignmentAsset,
     Besoin,
+    EcheanceReport,
+    EchangeRetour,
     EmployeeStatus,
+    Entite,
     ExternalLink,
     Policy,
     PreparationActif,
     PreparationMouvement,
+    Signature,
     User,
     utcnow,
 )
@@ -69,35 +74,30 @@ def _detenus_map(session: Session, user_id: int) -> dict[int, tuple[Asset, list[
     return out
 
 
-def _verrouiller_user(session: Session, user_id: int) -> User | None:
-    return session.exec(
-        select(User).where(User.id == user_id).with_for_update().execution_options(populate_existing=True)
-    ).first()
+def _verrouiller_user(session: Session, user_id: int, *, verrou: bool = True) -> User | None:
+    stmt = select(User).where(User.id == user_id)
+    if verrou:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    return session.exec(stmt).first()
 
 
-def _verrouiller_assets(session: Session, asset_ids: list[int]) -> dict[int, Asset]:
+def _verrouiller_assets(session: Session, asset_ids: list[int], *, verrou: bool = True) -> dict[int, Asset]:
     if not asset_ids:
         return {}
-    rows = session.exec(
-        select(Asset)
-        .where(Asset.id.in_(sorted(set(asset_ids))))
-        .order_by(Asset.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).all()
+    stmt = select(Asset).where(Asset.id.in_(sorted(set(asset_ids)))).order_by(Asset.id)
+    if verrou:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    rows = session.exec(stmt).all()
     return {a.id: a for a in rows}
 
 
-def _verrouiller_besoins(session: Session, besoin_ids: list[int]) -> dict[int, Besoin]:
+def _verrouiller_besoins(session: Session, besoin_ids: list[int], *, verrou: bool = True) -> dict[int, Besoin]:
     if not besoin_ids:
         return {}
-    rows = session.exec(
-        select(Besoin)
-        .where(Besoin.id.in_(sorted(set(besoin_ids))))
-        .order_by(Besoin.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).all()
+    stmt = select(Besoin).where(Besoin.id.in_(sorted(set(besoin_ids)))).order_by(Besoin.id)
+    if verrou:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    rows = session.exec(stmt).all()
     return {b.id: b for b in rows}
 
 
@@ -256,7 +256,6 @@ def creer_preparation_echange(
         type="echange",
         statut="a_signer",
         user_id=user.id,
-        entite_id=user.entite_id,
         nouveaux_ids_json=nouveaux_uniq,
         anciens_json=[{"asset_id": aid, "destination": destinations[aid]} for aid in destinations],
         besoin_ids_json=besoins_uniq,
@@ -322,7 +321,6 @@ def creer_preparation_restitution(
         type="restitution",
         statut="a_signer",
         user_id=user.id,
-        entite_id=user.entite_id,
         nouveaux_ids_json=[],
         anciens_json=[{"asset_id": aid, "destination": "rendu"} for aid in cibles_ids],
         besoin_ids_json=[],
@@ -347,22 +345,23 @@ def verifier_situation_preparation(
     prep: PreparationMouvement,
     *,
     now: datetime | None = None,
+    verrou: bool = True,
 ) -> tuple[User, list[Asset], list[Asset], dict[int, tuple[Asset, list[AssignmentAsset]]], list[Besoin], Policy | None]:
-    """Verifie sous verrous que la preparation est signable et que la situation n'a pas change."""
+    """Verifie (sous verrous par defaut) que la preparation est signable et que la situation n'a pas change."""
     maintenant = now or utcnow()
     if prep.statut != "a_signer":
         raise Refus(409, "Cette préparation a déjà été signée ou annulée")
     if prep.expire_le <= maintenant:
         raise Refus(409, "Cette préparation a expiré")
 
-    user = _verrouiller_user(session, prep.user_id)
+    user = _verrouiller_user(session, prep.user_id, verrou=verrou)
     if user is None:
         raise Refus(409, SITUATION_MODIFIEE_MSG)
 
     nouveaux_ids = list(prep.nouveaux_ids_json or [])
     anciens_ids = [int(item["asset_id"]) for item in (prep.anciens_json or [])]
     tous_ids = sorted(set(nouveaux_ids) | set(anciens_ids))
-    locked_assets = _verrouiller_assets(session, tous_ids)
+    locked_assets = _verrouiller_assets(session, tous_ids, verrou=verrou)
     if len(locked_assets) != len(tous_ids):
         raise Refus(409, SITUATION_MODIFIEE_MSG)
 
@@ -371,7 +370,7 @@ def verifier_situation_preparation(
     detenus = _detenus_map(session, user.id)
 
     besoin_ids = list(prep.besoin_ids_json or [])
-    locked_besoins = _verrouiller_besoins(session, besoin_ids)
+    locked_besoins = _verrouiller_besoins(session, besoin_ids, verrou=verrou)
     if len(locked_besoins) != len(set(besoin_ids)):
         raise Refus(409, SITUATION_MODIFIEE_MSG)
     besoins = [locked_besoins[bid] for bid in besoin_ids]
@@ -404,7 +403,7 @@ def annuler_preparation(session: Session, scope: Scope, prep_id: int, *, acteur:
 
 
 def expirer_et_purger(session: Session, maintenant: datetime | None = None) -> dict[str, int]:
-    """Expire les preparations echues et purge les preparations expirees/annulees au-dela de la conservation technique."""
+    """Expire les preparations echues (avec trace au journal) et purge les preparations closes d'apres traite_le."""
     now = maintenant or utcnow()
     expirees = 0
     for prep in session.exec(
@@ -415,6 +414,7 @@ def expirer_et_purger(session: Session, maintenant: datetime | None = None) -> d
         prep.statut = "expiree"
         prep.traite_le = now
         session.add(prep)
+        audit_en_file(session, "systeme", "preparation_expiree", target=f"preparations/{prep.id}", detail=prep.type)
         expirees += 1
     session.flush()
 
@@ -423,12 +423,11 @@ def expirer_et_purger(session: Session, maintenant: datetime | None = None) -> d
     supprimees = 0
     for prep in session.exec(
         select(PreparationMouvement).where(
-            PreparationMouvement.statut.in_(("expiree", "annulee")),
-            PreparationMouvement.expire_le <= limite,
+            PreparationMouvement.statut.in_(("signee", "annulee", "expiree")),
+            PreparationMouvement.traite_le.is_not(None),
+            PreparationMouvement.traite_le <= limite,
         )
     ).all():
-        if prep.traite_le and prep.traite_le > limite:
-            continue
         for pa in session.exec(
             select(PreparationActif).where(PreparationActif.preparation_id == prep.id)
         ).all():
@@ -444,6 +443,38 @@ def expirer_et_purger(session: Session, maintenant: datetime | None = None) -> d
         supprimees += 1
     session.flush()
     return {"expirees": expirees, "supprimees": supprimees}
+
+
+def actifs_dans_preparation_active(session: Session, asset_ids: list[int], now: datetime | None = None) -> set[int]:
+    """Retourne les asset_id actuellement vises par une preparation active (a_signer et non expiree)."""
+    if not asset_ids:
+        return set()
+    maintenant = now or utcnow()
+    rows = session.exec(
+        select(PreparationActif.asset_id)
+        .join(PreparationMouvement, PreparationMouvement.id == PreparationActif.preparation_id)
+        .where(
+            PreparationActif.asset_id.in_(sorted(set(asset_ids))),
+            PreparationMouvement.statut == "a_signer",
+            PreparationMouvement.expire_le > maintenant,
+        )
+    ).all()
+    return set(rows)
+
+
+def actif_dans_preparation_active(session: Session, asset_id: int, now: datetime | None = None) -> bool:
+    return asset_id in actifs_dans_preparation_active(session, [asset_id], now=now)
+
+
+def retirer_actifs_non_actifs(session: Session, asset_ids: list[int]) -> None:
+    """Retire les lignes preparation_actifs d'actifs dont les preparations ne sont plus actives avant suppression."""
+    if not asset_ids:
+        return
+    for pa in session.exec(
+        select(PreparationActif).where(PreparationActif.asset_id.in_(sorted(set(asset_ids))))
+    ).all():
+        session.delete(pa)
+    session.flush()
 
 
 def supprimer_preparations_salarie(session: Session, user_id: int) -> int:
@@ -482,8 +513,14 @@ def sous_requete_badge(asset_id_col, now: datetime | None = None):
     )
 
 
-def badges_actifs(session: Session, asset_ids: list[int], *, voir_salarie: bool) -> dict[int, dict]:
-    """Retourne les preparations actives par asset_id (nom du salarie masque hors role informatique)."""
+def badges_actifs(
+    session: Session,
+    asset_ids: list[int],
+    *,
+    voir_salarie: bool,
+    scope: Scope | None = None,
+) -> dict[int, dict]:
+    """Retourne les preparations actives par asset_id (type seul si salarie hors perimetre ou voir_salarie=False)."""
     if not asset_ids:
         return {}
     now = utcnow()
@@ -499,9 +536,255 @@ def badges_actifs(session: Session, asset_ids: list[int], *, voir_salarie: bool)
     ).all()
     out: dict[int, dict] = {}
     for pa, prep, user in rows:
-        info: dict = {"type": prep.type, "role": pa.role}
-        if voir_salarie:
+        info: dict = {"type": prep.type}
+        if voir_salarie and (scope is None or scope.allows(user.entite_id)):
+            info["role"] = pa.role
             info["preparation_id"] = prep.id
             info["salarie"] = f"{user.prenom} {user.nom}".strip()
         out[pa.asset_id] = info
     return out
+
+
+def _fiche_asset(asset: Asset) -> dict:
+    return {
+        "type": asset.type,
+        "marque": asset.marque,
+        "modele": asset.modele,
+        "numero_serie": asset.numero_serie,
+        "identifiant_interne": asset.identifiant_interne,
+    }
+
+
+def executer_echange_signe(
+    session: Session,
+    *,
+    user: User,
+    nouveaux: list[Asset],
+    anciens: list[Asset],
+    destinations: dict[int, str],
+    detenus: dict[int, tuple[Asset, list[AssignmentAsset]]],
+    besoin_ids: list[int],
+    policy: Policy | None,
+    acteur: str,
+    note: str | None,
+    signature_png: bytes | None,
+    image_meta: dict | None,
+    methode: str,
+    strokes: int | None,
+    duration_ms: int | None,
+    acces_empreinte: str | None,
+    ip: str | None,
+    user_agent: str,
+    settle_fn,
+    build_receipt_fn,
+    seal_pdf_fn,
+    store_document_fn,
+    load_template_fn,
+    read_pdf_fn,
+    webhook_declarer_fn,
+    preparation: PreparationMouvement | None = None,
+    now: datetime | None = None,
+) -> tuple[Signature, Assignment, int, set[int]]:
+    """Execution transactionnelle commune d'un echange signe (route directe et preparation)."""
+    from . import acces_remise
+    from .detentions import ligne_soldee
+    from .docname import heure_locale, nom_document
+    from .filestore import meta_for
+
+    maintenant = now or utcnow()
+    signataire = f"{user.prenom} {user.nom}".strip()
+    entite = session.get(Entite, user.entite_id) if user.entite_id else None
+    charte_pdf = read_pdf_fn(policy) if policy and policy.fichier_ref else None
+    template = load_template_fn(session)
+    acces_items = acces_fp = None
+    if acces_remise.include_access(session):
+        acces_items = acces_remise.snapshot(session, user.id)
+        acces_fp = acces_remise.fingerprint(acces_items)
+        if acces_empreinte and acces_empreinte != acces_fp:
+            raise Refus(409, "Les accès applicatifs ont changé depuis l'affichage : rechargez l'écran avant de signer")
+
+    assignment = Assignment(
+        user_id=user.id, policy_id=policy.id if policy else None,
+        cree_par=acteur, statut="en_cours", type="echange",
+    )
+    session.add(assignment)
+    session.flush()
+
+    for asset in nouveaux:
+        asset.statut = AssetStatus.affecte
+        asset.maj_le = maintenant
+        session.add(asset)
+        session.add(AssignmentAsset(assignment_id=assignment.id, asset_id=asset.id))
+
+    ouvertes: set[int] = set()
+    for asset in anciens:
+        dest = destinations[asset.id]
+        asset.statut = {"rendu": AssetStatus.rendu, "stock": AssetStatus.stock, "reforme": AssetStatus.reforme}[dest]
+        asset.maj_le = maintenant
+        if dest == "stock" and asset.echeance_renouvellement is not None:
+            session.add(EcheanceReport(
+                asset_id=asset.id, ancienne=asset.echeance_renouvellement, nouvelle=None,
+                motif="Échange de matériel : remis en stock", par=acteur,
+            ))
+            asset.echeance_renouvellement = None
+        session.add(asset)
+        for link in detenus[asset.id][1]:
+            link.date_retour = maintenant
+            session.add(link)
+            ouvertes.add(link.assignment_id)
+        session.add(EchangeRetour(assignment_id=assignment.id, asset_id=asset.id, destination=dest))
+    session.flush()
+
+    fermees = []
+    for aid in sorted(ouvertes):
+        liens = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == aid)).all()
+        if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in liens):
+            ancienne = session.get(Assignment, aid)
+            ancienne.date_restitution = maintenant
+            ancienne.statut = "restitue"
+            session.add(ancienne)
+            fermees.append(aid)
+
+    settled = settle_fn(session, besoin_ids, user.id, assignment.id, acteur)
+    pdf = build_receipt_fn(
+        user={"nom": user.nom, "prenom": user.prenom, "matricule": user.matricule},
+        entite_nom=entite.nom if entite else None,
+        assets=[_fiche_asset(a) for a in nouveaux],
+        restitues=[_fiche_asset(a) for a in anciens],
+        policy_text=policy.texte if policy and not charte_pdf else None,
+        charte_info={"titre": policy.titre, "version": policy.version, "sha256": policy.sha256,
+                     "nb_pages": policy.nb_pages} if charte_pdf else None,
+        charte_pdf=charte_pdf,
+        title="Accusé d'échange de matériel", kind="echange",
+        signature_png=signature_png, signataire=signataire, temoin=acteur, signed_at=maintenant,
+        template=template, acces=acces_items,
+    )
+    sealed = seal_pdf_fn(pdf, reason="Échange de matériel", name=signataire)
+    reference = store_document_fn(
+        nom_document(session, user, maintenant), sealed,
+        meta_for("Echange", heure_locale(maintenant).year, assignment.id, entite, user, maintenant),
+    )
+    audit_payload = {
+        "type": "echange", "note": note,
+        "nb_actifs": len(nouveaux), "nb_restitues": len(anciens),
+        "assets_restitues": [a.id for a in anciens],
+        "devenirs": {str(k): v for k, v in destinations.items()},
+        "affectations_cloturees": fermees,
+        "temoin": acteur, "ip": ip, "user_agent": user_agent[:200],
+        "image": image_meta, "traits": strokes, "duree_ms": duration_ms,
+        "acces": None if acces_items is None else {"nb": len(acces_items), "sha256": acces_fp},
+        "modele_pdf": None if template["vide"] else {"sha256": template["sha256"], "logo": bool(template["logo"])},
+        "charte": {"id": policy.id, "titre": policy.titre, "version": policy.version,
+                   "sha256": policy.sha256, "entite_id": policy.entite_id} if charte_pdf else None,
+    }
+    if preparation is not None:
+        audit_payload["preparation_id"] = preparation.id
+    signature = Signature(
+        assignment_id=assignment.id, signataire=signataire, methode=methode, horodatage=maintenant,
+        empreinte_doc=hashlib.sha256(sealed).hexdigest(),
+        audit_json=audit_payload, ged_reference=reference,
+    )
+    session.add(signature)
+    if preparation is not None:
+        preparation.statut = "signee"
+        preparation.assignment_id = assignment.id
+        preparation.traite_le = maintenant
+        preparation.traite_par = acteur
+        session.add(preparation)
+    webhook_declarer_fn(session, "remise.signee", assignment.id)
+    for ancienne_id in sorted(ouvertes):
+        webhook_declarer_fn(session, "restitution.signee", ancienne_id)
+    return signature, assignment, settled, ouvertes
+
+
+def executer_restitution_signee(
+    session: Session,
+    *,
+    user: User,
+    held: list[tuple[Asset, int]],
+    acteur: str,
+    signature_png: bytes | None,
+    image_meta: dict | None,
+    methode: str,
+    strokes: int | None,
+    duration_ms: int | None,
+    ip: str | None,
+    user_agent: str,
+    build_receipt_fn,
+    seal_pdf_fn,
+    store_document_fn,
+    load_template_fn,
+    webhook_declarer_fn,
+    preparation: PreparationMouvement | None = None,
+    now: datetime | None = None,
+) -> tuple[Signature, int, set[int]]:
+    """Execution transactionnelle commune d'une restitution signee (route directe et preparation)."""
+    from .depart_service import cloturer_si_vide
+    from .detentions import ligne_soldee
+    from .docname import heure_locale, nom_document
+    from .filestore import meta_for
+
+    maintenant = now or utcnow()
+    signataire = f"{user.prenom} {user.nom}".strip()
+    entite = session.get(Entite, user.entite_id) if user.entite_id else None
+    assets = [a for a, _ in held]
+    assignment_ids = {aid for _, aid in held}
+    template = load_template_fn(session)
+
+    pdf = build_receipt_fn(
+        user={"nom": user.nom, "prenom": user.prenom, "matricule": user.matricule},
+        entite_nom=entite.nom if entite else None,
+        assets=[_fiche_asset(a) for a in assets],
+        title="Accusé de restitution de matériel", kind="restitution",
+        signature_png=signature_png, signataire=signataire, temoin=acteur, signed_at=maintenant,
+        template=template,
+    )
+    sealed = seal_pdf_fn(pdf, reason="Restitution de matériel", name=signataire)
+    reference = store_document_fn(
+        nom_document(session, user, maintenant), sealed,
+        meta_for("Restitution", heure_locale(maintenant).year, None, entite, user, maintenant),
+    )
+
+    for asset, aid in held:
+        asset.statut = AssetStatus.rendu
+        asset.maj_le = maintenant
+        session.add(asset)
+        link = session.get(AssignmentAsset, (aid, asset.id))
+        if link is not None:
+            link.date_retour = maintenant
+            session.add(link)
+
+    for aid in sorted(assignment_ids):
+        links = session.exec(select(AssignmentAsset).where(AssignmentAsset.assignment_id == aid)).all()
+        if all(ligne_soldee(l, session.get(Asset, l.asset_id)) for l in links):
+            ancienne = session.get(Assignment, aid)
+            ancienne.date_restitution = maintenant
+            ancienne.statut = "restitue"
+            session.add(ancienne)
+
+    cible_aid = sorted(assignment_ids)[0]
+    audit_payload = {
+        "type": "restitution", "assignments": sorted(assignment_ids),
+        "assets": [a.id for a in assets], "temoin": acteur,
+        "ip": ip, "user_agent": user_agent[:200],
+        "image": image_meta, "traits": strokes, "duree_ms": duration_ms,
+    }
+    if preparation is not None:
+        audit_payload["preparation_id"] = preparation.id
+    signature = Signature(
+        assignment_id=cible_aid, signataire=signataire, methode=methode, horodatage=maintenant,
+        empreinte_doc=hashlib.sha256(sealed).hexdigest(),
+        audit_json=audit_payload, ged_reference=reference,
+    )
+    session.add(signature)
+    if preparation is not None:
+        preparation.statut = "signee"
+        preparation.assignment_id = cible_aid
+        preparation.traite_le = maintenant
+        preparation.traite_par = acteur
+        session.add(preparation)
+    session.flush()
+    cloturer_si_vide(session, user)
+    for ancienne_id in sorted(assignment_ids):
+        webhook_declarer_fn(session, "restitution.signee", ancienne_id)
+    return signature, cible_aid, assignment_ids

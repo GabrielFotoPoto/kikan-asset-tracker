@@ -352,3 +352,182 @@ def test_c6_c7_c9_signature_echange_et_restitution_partielle_et_concurrence(sess
     assert data["besoin"].statut == "satisfait"
     assert data["remise"].statut == "restitue"
     assert prep_ech.statut == "signee"
+
+
+def test_carte_validation_echange_et_restitution_completes(session: Session):
+    from app.models import Account, AccountScope, ApiDelegation, ApiToken, Confirmation, Policy, Role
+
+    data = _seed_base(session)
+    acc = Account(id=10, username="admin@exemple.test", role=Role.informatique, password_hash="x", actif=True)
+    tok = ApiToken(id=10, nom="assistant", token_hash="h", prefixe="kkn_test", source="glpi",
+                   droits="remises_ecriture", portee_globale=True, confirmation_requise=True,
+                   roles_delegants="informatique", actif=True, expire_le=date.today() + timedelta(days=30))
+    deleg = ApiDelegation(id=10, secret_hash="sh-1", token_id=10, account_id=10, jti="jti-1",
+                          cree_le=datetime.utcnow(), expire_le=datetime.utcnow() + timedelta(hours=2))
+    pol = Policy(titre="Charte IT", version="1.0", texte="Regles", fichier_ref="charte.pdf",
+                 statut="active", entite_id=data["e1"].id)
+    session.add_all([acc, tok, deleg, pol])
+    session.flush()
+    session.add(AccountScope(account_id=acc.id, entite_id=data["e1"].id))
+    from app import confirmation_regles as regles
+    session.add_all([
+        ExternalLink(systeme=regles.espace_liens("glpi", acc.id), objet="user", kikan_id=data["u1"].id, externe_id="U-1"),
+    ])
+    session.commit()
+
+    conf_ech = Confirmation(
+        id="c-ech-1", delegation_id=deleg.id, token_id=tok.id, account_id=acc.id, jti="jti-1", entite_id=data["e1"].id,
+        operation="echanges_preparations.creer", cible="/v1/echanges/preparations", version_contrat="1.99.0", statut="en_attente", empreinte="emp1",
+        cree_le=datetime.utcnow(), expire_le=datetime.utcnow() + timedelta(minutes=30),
+        contenu={
+            "id_externe": "ECH-1",
+            "salarie_id_externe": "U-1",
+            "nouveaux_ids": [data["nouveau"].id],
+            "anciens": [{"asset_id": data["ancien"].id, "destination": "reforme"}],
+            "besoin_ids": [data["besoin"].id],
+            "joindre_charte": True,
+            "note": "Remplacement",
+        },
+    )
+    conf_rest = Confirmation(
+        id="c-rest-1", delegation_id=deleg.id, token_id=tok.id, account_id=acc.id, jti="jti-1", entite_id=data["e1"].id,
+        operation="restitutions_preparations.creer", cible="/v1/restitutions/preparations", version_contrat="1.99.0", statut="en_attente", empreinte="emp2",
+        cree_le=datetime.utcnow(), expire_le=datetime.utcnow() + timedelta(minutes=30),
+        contenu={
+            "id_externe": "REST-1",
+            "salarie_id_externe": "U-1",
+            "asset_ids": None,
+            "note": "Depart",
+        },
+    )
+    session.add_all([conf_ech, conf_rest])
+    session.commit()
+
+    carte_ech = confirmations.vue_carte(session, "c-ech-1", acc)
+    recap_ech = {l["champ"]: l["valeur"] for l in carte_ech["recapitulatif"]}
+    assert "Camille Martin" in (recap_ech.get("salarie") or "")
+    assert "DEMO-PC-042" in (recap_ech.get("materiel") or "")
+    assert "Nova" in (recap_ech.get("materiel") or "")
+    assert "DEMO-PC-011" in (recap_ech.get("anciens_materiels") or "")
+    assert "reforme" in (recap_ech.get("anciens_materiels") or "")
+    assert "PC portable" in (recap_ech.get("besoins") or "")
+    assert "Charte IT" in (recap_ech.get("charte") or "")
+    assert "anciens" in recap_ech
+
+    carte_rest = confirmations.vue_carte(session, "c-rest-1", acc)
+    recap_rest = {l["champ"]: l["valeur"] for l in carte_rest["recapitulatif"]}
+    assert "DEMO-PC-011" in (recap_rest.get("materiel") or "")
+    assert "DEMO-TEL-019" in (recap_rest.get("materiel") or "")
+    assert "Tout" in (recap_rest.get("asset_ids") or "")
+
+
+def test_badges_actifs_masque_salarie_hors_perimetre(session: Session):
+    data = _seed_base(session)
+    # Materiel en E1, salarie en E2
+    data["nouveau"].entite_id = data["e1"].id
+    detenu_u2 = Asset(type="Ecran", marque="Nova", modele="24", numero_serie="SN-U2-1",
+                      identifiant_interne="DEMO-ECR-2", statut=AssetStatus.affecte, entite_id=data["e2"].id)
+    session.add_all([data["nouveau"], detenu_u2])
+    session.flush()
+    remise_u2 = Assignment(user_id=data["u2"].id, statut="en_cours", cree_par="admin", type="remise")
+    session.add(remise_u2)
+    session.flush()
+    session.add(AssignmentAsset(assignment_id=remise_u2.id, asset_id=detenu_u2.id))
+    session.commit()
+    scope_global = Scope(globale=True, ids=frozenset())
+    prep = preparations_service.creer_preparation_echange(
+        session, scope_global, data["u2"],
+        nouveaux_ids=[data["nouveau"].id],
+        anciens=[{"asset_id": detenu_u2.id, "destination": "rendu"}],
+        besoin_ids=[], joindre_charte=False, policy_id=None, note=None, cree_par="admin",
+    )
+    session.commit()
+
+    scope_e1 = Scope(globale=False, ids=frozenset({data["e1"].id}))
+    hors = preparations_service.badges_actifs(session, [data["nouveau"].id], voir_salarie=True, scope=scope_e1)
+    assert hors[data["nouveau"].id] == {"type": "echange"}
+
+    scope_e2 = Scope(globale=False, ids=frozenset({data["e2"].id}))
+    dedans = preparations_service.badges_actifs(session, [data["nouveau"].id], voir_salarie=True, scope=scope_e2)
+    assert dedans[data["nouveau"].id]["preparation_id"] == prep.id
+    assert dedans[data["nouveau"].id]["salarie"] == "Alex Dupont"
+
+
+def test_suppression_materiel_et_colonne_entite_id(session: Session):
+    from fastapi import HTTPException
+    from app.models import Account, Role
+    from app.routers import assets as assets_router
+
+    assert not hasattr(PreparationMouvement, "entite_id")
+    data = _seed_base(session)
+    scope = Scope(globale=False, ids=frozenset({data["e1"].id}))
+    acc = Account(id=1, username="tech@exemple.test", role=Role.informatique, password_hash="x")
+
+    prep = preparations_service.creer_preparation_echange(
+        session, scope, data["u1"],
+        nouveaux_ids=[data["nouveau"].id],
+        anciens=[{"asset_id": data["ancien"].id, "destination": "rendu"}],
+        besoin_ids=[], joindre_charte=False, policy_id=None, note=None, cree_par="tech",
+    )
+    session.commit()
+
+    with pytest.raises(HTTPException) as exc:
+        assets_router.delete_asset(data["nouveau"].id, session=session, scope=scope, account=acc)
+    assert exc.value.status_code == 409
+
+    lot_res = assets_router.delete_assets_batch(
+        assets_router.SuppressionLot(ids=[data["nouveau"].id], simulation=True),
+        session=session, scope=scope, account=acc,
+    )
+    assert lot_res["supprimes"] == []
+    assert len(lot_res["refuses"]) == 1
+
+    preparations_service.annuler_preparation(session, scope, prep.id, acteur="tech")
+    session.commit()
+
+    with patch("app.routers.assets.audit_scelle"):
+        assets_router.delete_asset(data["nouveau"].id, session=session, scope=scope, account=acc)
+    assert session.get(Asset, data["nouveau"].id) is None
+
+
+def test_expirer_et_purger_trois_etats_clos_et_trace_expiration(session: Session):
+    data = _seed_base(session)
+    scope = Scope(globale=False, ids=frozenset({data["e1"].id}))
+    now = datetime.utcnow()
+
+    prep_exp = preparations_service.creer_preparation_restitution(
+        session, scope, data["u1"], asset_ids=[data["ancien"].id], note=None, cree_par="tech",
+    )
+    prep_exp.expire_le = now - timedelta(hours=1)
+    session.add(prep_exp)
+
+    prep_ann = preparations_service.creer_preparation_restitution(
+        session, scope, data["u1"], asset_ids=[data["ancien2"].id], note=None, cree_par="tech",
+    )
+    prep_ann.expire_le = now + timedelta(days=20)
+    session.add(prep_ann)
+    session.commit()
+
+    preparations_service.annuler_preparation(session, scope, prep_ann.id, acteur="tech")
+    prep_ann.traite_le = now - timedelta(hours=25)
+    session.add(prep_ann)
+
+    prep_sig = PreparationMouvement(
+        type="restitution", statut="signee", user_id=data["u1"].id,
+        nouveaux_ids_json=[], anciens_json=[], besoin_ids_json=[],
+        joindre_charte=False, empreinte_etat="e", cree_par="tech",
+        cree_le=now - timedelta(hours=30), expire_le=now + timedelta(days=10),
+        traite_le=now - timedelta(hours=25), traite_par="tech",
+    )
+    session.add(prep_sig)
+    session.commit()
+
+    with patch("app.preparations_service.audit_en_file") as mock_audit:
+        res = preparations_service.expirer_et_purger(session, maintenant=now)
+    assert res["expirees"] == 1
+    assert res["supprimees"] == 2
+    assert mock_audit.called
+    assert session.get(PreparationMouvement, prep_ann.id) is None
+    assert session.get(PreparationMouvement, prep_sig.id) is None
+    assert session.get(PreparationMouvement, prep_exp.id).statut == "expiree"
+

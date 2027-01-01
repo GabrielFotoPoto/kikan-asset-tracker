@@ -1273,6 +1273,49 @@ show("journal : prolongations tracees sans jeton, sans identifiant de jeton, san
      bool(_prol) and all(not e.get("ip") and "zz-p5e" not in json.dumps(e) and "kikan_session" not in json.dumps(e) for e in _prol),
      str(len(_prol)))
 
+# Preparations d'echange et de restitution (#745) : 401/403/404 sur toutes les nouvelles routes
+for _m, _p, _payload in (
+    ("GET", "/assignments/preparations", None),
+    ("GET", "/assignments/preparations/999999", None),
+    ("POST", "/assignments/preparations/999999/annuler", None),
+    ("POST", "/assignments/preparations/999999/signer", {"consent": True}),
+):
+    _sa, _, _ = call(_m, _p, _payload)
+    _sr, _, _ = call(_m, _p, _payload, rh)
+    _sl, _, _ = call(_m, _p, _payload, lect)
+    show(f"preparations {_m} {_p} : anonyme 401, rh/lecture 403",
+         _sa == 401 and _sr == 403 and _sl == 403, f"HTTP {_sa}/{_sr}/{_sl}")
+
+for _m, _p, _payload in (
+    ("GET", "/assignments/preparations/999999", None),
+    ("POST", "/assignments/preparations/999999/annuler", None),
+    ("POST", "/assignments/preparations/999999/signer", {"consent": True}),
+):
+    _s404, _, _ = call(_m, _p, _payload, adm)
+    show(f"preparations {_m} {_p} : inexistant -> 404", _s404 == 404, f"HTTP {_s404}")
+
+_s_t745, _b_t745, _ = call("POST", "/integrations/tokens", {
+    "nom": "ZZTEST-745-SANS-DROIT",
+    "droits": ["assets_lecture"],
+    "portee_globale": True,
+    "expire_le": (datetime.date.today() + datetime.timedelta(days=2)).isoformat(),
+}, adm)
+if _s_t745 in (200, 201):
+    _j745 = json.loads(_b_t745)
+    _h745 = {"Authorization": f"Bearer {_j745['jeton']}"}
+    try:
+        for _m, _p, _payload in (
+            ("GET", "/v1/preparations-signature", None),
+            ("GET", "/v1/preparations-signature/999999", None),
+            ("POST", "/v1/echanges/preparations", {"id_externe": "ZZ-1", "salarie_id_externe": "ZZ-U", "nouveaux_ids": [1], "anciens": [{"asset_id": 1, "destination": "rendu"}]}),
+            ("POST", "/v1/restitutions/preparations", {"id_externe": "ZZ-2", "salarie_id_externe": "ZZ-U"}),
+        ):
+            _san, _, _ = call(_m, _p, _payload)
+            _s403, _, _ = call(_m, _p, _payload, headers=_h745)
+            show(f"/v1 {_m} {_p} : anonyme 401, sans droit 403", _san == 401 and _s403 == 403, f"HTTP {_san}/{_s403}")
+    finally:
+        call("POST", f"/integrations/tokens/{_j745['id']}/revoquer", token=adm)
+
 # Nettoyage : comptes de test desactives
 for acc_id in (id_rh, id_lect):
     call("PUT", f"/auth/accounts/{acc_id}", {"actif": False}, adm)

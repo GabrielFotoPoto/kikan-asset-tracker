@@ -28,7 +28,7 @@ from datetime import datetime
 from sqlalchemy import event
 from sqlmodel import Session, select
 
-from . import acces_service, correctifs_appareils, integration, ordre_verrous, revue_acces
+from . import acces_service, correctifs_appareils, integration, ordre_verrous, preparations_service, revue_acces
 from .importer import Portee, contient_hors_perimetre
 from .models import (
     AccountScope, ApiTokenScope, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin, Entite, ExternalLink,
@@ -152,6 +152,8 @@ def analyser(session: Session, lot: ImportLot, portee: Portee) -> dict:
     lies = lambda aid: [x for x in session.exec(select(AssignmentAsset).where(AssignmentAsset.asset_id == aid)).all()
                         if x.assignment_id not in ids_aff]
     bloque("actif(s) affecté(s) depuis l'import", sum(1 for a in actifs if lies(a.id)))
+    bloque("actif(s) visé(s) par une préparation à signer",
+           len(preparations_service.actifs_dans_preparation_active(session, [a.id for a in actifs])))
     bloque("actif(s) lié(s) à GLPI ou à un système externe",
            sum(1 for a in actifs if count(session, ExternalLink, ExternalLink.objet == "asset", ExternalLink.kikan_id == a.id)))
 
@@ -233,6 +235,7 @@ def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = Tr
             asset.statut = AssetStatus(prev)
             session.add(asset)
     correctifs_appareils.verrouiller_avant_suppression(session, actifs_ids)
+    preparations_service.retirer_actifs_non_actifs(session, actifs_ids)
     acces = acces_service.verrouiller_lignes(session, _ids(lot, "acces"))   # etat trace : celui juste avant la suppression
     acces_supprimes = [(a.user_id, a.application_id, (a.acces, a.note), None) for a in acces.values()]
     supprimes = 0

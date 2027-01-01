@@ -72,7 +72,7 @@ def list_assets(
     if statut is not None:
         stmt = stmt.where(Asset.statut == statut)
     items = actifs_listes(session.exec(stmt).all(), account)
-    badges = preparations_service.badges_actifs(session, [a.id for a in items], voir_salarie=True)
+    badges = preparations_service.badges_actifs(session, [a.id for a in items], voir_salarie=True, scope=scope)
     for item in items:
         if item.id in badges:
             item.preparation_active = badges[item.id]
@@ -179,7 +179,7 @@ def visible_asset(session: Session, scope: Scope, asset_id: int) -> Asset:
 def get_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
               account: Account = Depends(get_current_account)):
     item = actif_lu(visible_asset(session, scope, asset_id), account)
-    badges = preparations_service.badges_actifs(session, [item.id], voir_salarie=voit_notes(account))
+    badges = preparations_service.badges_actifs(session, [item.id], voir_salarie=voit_notes(account), scope=scope)
     if item.id in badges:
         item.preparation_active = badges[item.id]
     return item
@@ -227,9 +227,10 @@ def reformer_actifs_dans_transaction(session: Session, reformables: list[Asset])
 
 
 def supprimer_actif_dans_transaction(session: Session, obj: Asset) -> None:
-    """Supprime un actif jamais remis (et ses reports/liens) dans la transaction courante sans commit."""
+    """Supprime un actif jamais remis (et ses reports/liens/preparations closes) dans la transaction courante sans commit."""
     for report in session.exec(select(EcheanceReport).where(EcheanceReport.asset_id == obj.id)).all():
         session.delete(report)   # l'historique des reports d'echeance d'un actif jamais remis part avec lui
+    preparations_service.retirer_actifs_non_actifs(session, [obj.id])
     integration.retirer_liens(session, "asset", obj.id)
     session.flush()
     session.delete(obj)
@@ -307,6 +308,7 @@ def delete_assets_batch(
     if not data.simulation:
         stmt = stmt.with_for_update()
     locked = {a.id: a for a in session.exec(stmt).all()}
+    actifs_prep = preparations_service.actifs_dans_preparation_active(session, ids)
     for asset_id in ids:
         obj = locked.get(asset_id)
         if not obj or not scope.allows(obj.entite_id):
@@ -315,6 +317,8 @@ def delete_assets_batch(
             raison = ("Non restitué : conservé dans l'inventaire" if obj.statut == AssetStatus.non_restitue
                       else "Déjà remis : passez-le au statut réformé")
             refuses.append({"id": asset_id, "raison": raison, "identifiant": obj.identifiant_interne})
+        elif obj.id in actifs_prep:
+            refuses.append({"id": asset_id, "raison": "Visé par une préparation à signer", "identifiant": obj.identifiant_interne})
         else:
             supprimables.append(obj)
     supprimes_ids = [o.id for o in supprimables]
@@ -352,6 +356,8 @@ def delete_asset(asset_id: int, session: Session = Depends(get_session), scope: 
         ("Un matériel non restitué se conserve dans l'inventaire (son statut est figé)." if obj.statut == AssetStatus.non_restitue
          else "Un actif déjà remis se conserve : passez-le au statut réformé."),
     )
+    if preparations_service.actif_dans_preparation_active(session, obj.id):
+        raise HTTPException(409, "Cet actif est visé par une préparation à signer (annulez-la d'abord).")
     correctifs_appareils.verrouiller_avant_suppression(session, [obj.id])
     supprimer_actif_dans_transaction(session, obj)
     audit_scelle(session, account.username, "suppression", target=f"assets/{asset_id}")
