@@ -88,6 +88,11 @@ CODES: dict[str, str] = {
     "Le complément marque et modèle s'applique uniquement aux nouvelles machines.": "edr_changement_marque_nouvelles_seulement",
     "Limite de débit de l'API EDR atteinte (HTTP 429) : aucune fiche créée dans ce paquet. Réessayez plus tard ou décochez « Compléter marque et modèle ».": "edr_changement_marque_edr_429",
     "API EDR injoignable ou en erreur : aucune fiche créée dans ce paquet. Réessayez ou décochez « Compléter marque et modèle ».": "edr_changement_marque_edr_injoignable",
+    "suivre_dernier_utilisateur doit être un booléen": "edr_reglage_actif_booleen",
+    "Au plus 50 motifs de comptes ignorés sont autorisés": "edr_comptes_ignores_trop_nombreux",
+    "Motif de compte ignoré invalide (64 caractères max, exact ou préfixe terminé par *, sans expression régulière)": "edr_compte_ignore_invalide",
+    "Confirmez l'information préalable des salariés avant d'activer le suivi du dernier utilisateur.": "edr_dernier_utilisateur_confirmation_requise",
+    "L'activation du suivi du dernier utilisateur se fait uniquement à l'écran, après confirmation de l'information préalable des salariés.": "edr_dernier_utilisateur_ecran_seulement",
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (

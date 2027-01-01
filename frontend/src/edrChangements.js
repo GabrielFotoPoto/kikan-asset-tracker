@@ -31,6 +31,7 @@ export const GENRES_CHANGEMENT = [
   "rattachement",
   "serie_double",
   "plus_vue",
+  "utilisateur_different",
 ];
 
 // PR 4/10 : nouvelles machines, noms changes, series, rattachements et conflits (plus_vue reste un signalement).

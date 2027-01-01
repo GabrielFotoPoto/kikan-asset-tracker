@@ -238,6 +238,8 @@ def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = Tr
     supprimes = 0
     nb_tkt = 0
     revue_acces.effacer_lignes_salaries(session, salaries_ids)
+    from . import edr_socle
+    edr_socle.effacer_dernier_utilisateur_salaries(session, salaries_ids)
     for key, model in TRACKED.items():  # ordre : dependants d'abord
         for ref in _ids(lot, key):
             obj = acces.get(ref) if key == "acces" else session.get(model, tuple(ref) if key == "affectation_actif" else ref)

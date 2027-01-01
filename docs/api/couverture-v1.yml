@@ -974,7 +974,7 @@ routes:
     note: "Droit edr_lecture, jeton outil a portee globale."
   "PUT /edr/reglages":
     v1: "PUT /v1/edr/reglages"
-    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; conservation_jours allongement seulement (baisse a l'ecran) ; exclusion documentee : url_api reste modifiable uniquement a l'ecran (refusee sur /v1) ; audit scelle."
+    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; conservation_jours allongement seulement (baisse a l'ecran) ; exclusions documentees : url_api reste modifiable uniquement a l'ecran (refusee sur /v1), et suivre_dernier_utilisateur peut etre coupe (false) par /v1 mais jamais active (decision-ecran, 422, confirmation d'information prealable des salaries requise a l'ecran) ; aucune observation de dernier utilisateur renvoyee sur /v1 ; audit scelle."
   "GET /edr/sources":
     v1: "GET /v1/edr/sources"
     note: "Droit edr_lecture, jeton outil a portee globale ; compteurs uniquement."

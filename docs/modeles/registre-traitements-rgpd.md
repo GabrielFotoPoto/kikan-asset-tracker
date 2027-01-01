@@ -345,6 +345,14 @@ Par conception, Kikan fonctionne en **circuit fermé (*on-premise*)** sans tél�
 4. **Combien de temps** : la dernière mesure seulement, en mémoire (aucune table), perdue au redémarrage ; la mesure n'écrit aucune entrée dans le journal d'audit (`horloge.py:37`).
 5. **Comment l'effacer** : vider `KIKAN_HORLOGE_SERVEURS` et redémarrer l'API ; il n'y a rien d'autre à purger.
 
+**Fiche du suivi facultatif du dernier utilisateur EDR** *(à inscrire au registre de l'organisme et informer préalablement les salariés - ainsi que les représentants du personnel si le DPO le juge nécessaire - avant d'activer l'option ; désactivée par défaut ; détail dans [RGPD.md](../RGPD.md), section *Source d'inventaire et de vulnérabilités (EDR)*)* :
+
+1. **Quelle donnée** : identifiant technique Kikan du salarié actif reconnu comme dernier utilisateur d'un matériel (`edr_suivi.dernier_utilisateur_id`), date de première observation (`dernier_utilisateur_premiere_vue_le`) et date de dernière observation (`dernier_utilisateur_derniere_vue_le`). Une seule valeur par matériel, sans historique ni compteur de lectures, gardée uniquement tant qu'elle diffère de l'attributaire. Le texte brut reçu de l'EDR (`sam_account_name`, `last_user`, `display_name`), les comptes techniques ignorés, inconnus, homonymes ou salariés sortis ne sont jamais stockés, journalisés ni exposés dans `/v1`.
+2. **Pourquoi** : tenir l'attribution du matériel informatique à jour en proposant à l'informatique d'ouvrir le parcours habituel de remise ou d'échange dans *Changements EDR* (intérêt légitime, Art. 6.1.f RGPD ; ISO 27001 A.5.9). Ni surveillance, ni mesure de présence, ni temps de travail ; aucune affectation n'est modifiée automatiquement par l'EDR.
+3. **Qui la voit** : uniquement le rôle `informatique`, dans son périmètre d'entités (`404` neutre hors droits). Jamais exposée aux rôles `rh`, `lecture`, `demandeur` ni sur aucune route `/v1`.
+4. **Combien de temps** : au plus `30` jours après la dernière observation (réglable de `1` à `30` jours, défaut `30`), ou effacement immédiat dès que l'attribution concorde, que l'option est coupée, que le salarié est supprimé/purgé/sorti, ou que son compte est ajouté à la liste des comptes techniques ignorés.
+5. **Comment l'effacer** : coupure de l'option dans *Source EDR* ou via `PUT /v1/edr/reglages` (effacement immédiat de toutes les observations et décisions associées), purge automatique planifiée (`edr_socle.purger_dernier_utilisateur_expire`), et effacement/purge RGPD du salarié (`edr_socle.effacer_dernier_utilisateur_salaries` + clé étrangère `ON DELETE SET NULL`).
+
 ---
 
 ## 6. Mesures de sécurité techniques et organisationnelles (Article 32 du RGPD)

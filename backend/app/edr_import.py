@@ -42,6 +42,9 @@ from .audit import audit_scelle
 from .csv_io import EncodageIllisible, decoder_csv, sans_protection
 from .models import (
     Asset,
+    AssetStatus,
+    Assignment,
+    AssignmentAsset,
     EdrDecision,
     EdrMachine,
     EdrMachineCve,
@@ -49,6 +52,7 @@ from .models import (
     EdrSource,
     EdrSuivi,
     HorodatageUTC,
+    User,
     utcnow,
 )
 from .ordre_verrous import verrouiller_edr_machines
@@ -160,6 +164,7 @@ class MachineLue:
     os_type: Optional[str] = None
     os_version: Optional[str] = None
     type_propose_id: Optional[int] = None
+    dernier_utilisateur_id: Optional[int] = None
 
 
 @dataclass
@@ -274,6 +279,10 @@ class ReglagesEdrOut(BaseModel):
     max_logiciels_par_machine: int = edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT
     types_materiel_suivis_ids: list[int] = Field(default_factory=list)
     correspondance_ou: list[RegleCorrespondanceOu] = Field(default_factory=list)
+    suivre_dernier_utilisateur: bool = False
+    seuil_dernier_utilisateur_jours: int = edr_socle.SEUIL_DERNIER_UTILISATEUR_DEFAUT
+    conservation_dernier_utilisateur_jours: int = edr_socle.CONSERVATION_DERNIER_UTILISATEUR_DEFAUT
+    comptes_ignores: list[str] = Field(default_factory=lambda: list(edr_moteur.COMPTES_IGNORES_DEFAUT))
 
 
 class ReglagesEdrV1Out(ReglagesEdrOut):
@@ -348,6 +357,21 @@ class ReglagesEdrIn(BaseModel):
     correspondance_ou: Optional[list[RegleCorrespondanceOu]] = Field(
         default=None,
         max_length=edr_moteur.MAX_REGLES_CORRESPONDANCE_OU,
+    )
+    suivre_dernier_utilisateur: Optional[StrictBool] = None
+    seuil_dernier_utilisateur_jours: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("seuil_dernier_utilisateur_jours")[0],
+        le=_bornes_reglage("seuil_dernier_utilisateur_jours")[1],
+    )
+    conservation_dernier_utilisateur_jours: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("conservation_dernier_utilisateur_jours")[0],
+        le=_bornes_reglage("conservation_dernier_utilisateur_jours")[1],
+    )
+    comptes_ignores: Optional[list[str]] = Field(
+        default=None,
+        max_length=edr_moteur.MAX_COMPTES_IGNORES,
     )
 
 
@@ -869,6 +893,11 @@ def detail_reglages(avant: dict, apres: dict) -> Optional[str]:
             nb_apres = len(apres[champ] or [])
             mot = "règle" if nb_apres <= 1 else "règles"
             changements.append(f"correspondance_ou : {nb_avant} -> {nb_apres} {mot}")
+        elif champ == "comptes_ignores":
+            nb_avant = len(avant.get(champ) or [])
+            nb_apres = len(apres[champ] or [])
+            mot = "motif" if nb_apres <= 1 else "motifs"
+            changements.append(f"comptes_ignores : {nb_avant} -> {nb_apres} {mot}")
         else:
             changements.append(f"{champ} : {avant.get(champ)} -> {apres[champ]}")
     return " ; ".join(changements) if changements else None
@@ -1143,6 +1172,71 @@ def _synchroniser_suivis_par_serie(session: Session, source_id: int, maintenant:
                 if not sv.serie_reference:
                     sv.serie_reference = m.numero_serie
             session.add(sv)
+
+
+def _mettre_a_jour_dernier_utilisateur_suivis(
+    session: Session,
+    source_id: int,
+    machines: list[MachineLue],
+    maintenant: datetime,
+) -> None:
+    """Met a jour les 3 champs dernier utilisateur sur edr_suivi sans historique (C20, C22, C24, C35)."""
+    suivis_par_cle: dict[str, EdrSuivi] = {
+        sv.id_edr.casefold(): sv
+        for sv in session.exec(select(EdrSuivi).where(EdrSuivi.source_id == source_id)).all()
+    }
+    if not suivis_par_cle:
+        return
+    asset_ids = sorted({int(sv.asset_id) for sv in suivis_par_cle.values() if sv.asset_id is not None})
+    attributaire_par_asset: dict[int, int] = {}
+    if asset_ids:
+        lignes_det = session.exec(
+            select(AssignmentAsset.asset_id, Assignment.user_id)
+            .join(Assignment, Assignment.id == AssignmentAsset.assignment_id)
+            .join(Asset, Asset.id == AssignmentAsset.asset_id)
+            .where(
+                col(AssignmentAsset.asset_id).in_(asset_ids),
+                Assignment.statut == "en_cours",
+                Asset.statut == AssetStatus.affecte,
+                col(AssignmentAsset.date_retour).is_(None),
+            )
+        ).all()
+        for aid, uid in lignes_det:
+            if aid is not None and uid is not None:
+                attributaire_par_asset[int(aid)] = int(uid)
+
+    actifs_ids = {
+        int(uid)
+        for uid in session.exec(select(User.id).where(User.statut == "actif")).all()
+        if uid is not None
+    }
+
+    for lue in machines:
+        sv = suivis_par_cle.get(lue.id_edr.casefold())
+        if sv is None or sv.asset_id is None:
+            continue
+        uid = lue.dernier_utilisateur_id
+        if uid is not None and uid not in actifs_ids:
+            uid = None
+        attr_id = attributaire_par_asset.get(int(sv.asset_id))
+        if uid is None or uid == attr_id:
+            if (
+                sv.dernier_utilisateur_id is not None
+                or sv.dernier_utilisateur_premiere_vue_le is not None
+                or sv.dernier_utilisateur_derniere_vue_le is not None
+            ):
+                sv.dernier_utilisateur_id = None
+                sv.dernier_utilisateur_premiere_vue_le = None
+                sv.dernier_utilisateur_derniere_vue_le = None
+                session.add(sv)
+            continue
+        if sv.dernier_utilisateur_id == uid and sv.dernier_utilisateur_premiere_vue_le is not None:
+            sv.dernier_utilisateur_derniere_vue_le = maintenant
+        else:
+            sv.dernier_utilisateur_id = uid
+            sv.dernier_utilisateur_premiere_vue_le = maintenant
+            sv.dernier_utilisateur_derniere_vue_le = maintenant
+        session.add(sv)
 
 
 def importer(
@@ -1500,6 +1594,7 @@ def enregistrer_cliche_api(
     lire_cves: bool = False,
     lire_logiciels: bool = False,
     alerte_confirmee: Optional[dict] = None,
+    suivre_dernier_utilisateur: bool = False,
 ) -> tuple[str, dict, Optional[dict]]:
     """Ecrit atomiquement un cliche EDR issu de l'API dans la source unique en mode 'api'.
 
@@ -1647,6 +1742,8 @@ def enregistrer_cliche_api(
     paires_filles = [(m.id, lue) for m, lue in plan.mises_a_jour if m.id is not None] + nouvelles_ids
     _ecrire_filles_par_lots(session, paires_filles)
     _synchroniser_suivis_par_serie(session, int(source.id), maintenant)
+    if suivre_dernier_utilisateur:
+        _mettre_a_jour_dernier_utilisateur_suivis(session, int(source.id), lecture.machines, maintenant)
 
     session.flush()
     audit_scelle(

@@ -1,0 +1,811 @@
+# Kikan - suivi des actifs et remise de materiel signee
+# Copyright (C) 2026 Gabriel Chollet
+# Developpe avec l'assistance d'une IA (Gemini).
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+"""Tests TDD de l'etape 7 EDR (dernier utilisateur) : criteres C19-C25 et C29-C35."""
+import asyncio
+from datetime import date, datetime, timedelta
+import hashlib
+import json
+import os
+
+import pytest
+from sqlalchemy.pool import StaticPool
+from sqlmodel import Session, SQLModel, create_engine, select
+
+os.environ.setdefault(
+    "KIKAN_SECRET_KEY",
+    "cle-tests-unitaires-locale-sans-usage-securite-00000000",
+)
+
+from app import (
+    apitoken,
+    appsettings,
+    audit,
+    auth,
+    db,
+    edr_changements,
+    edr_connecteur_oauth_curseur as adapt,
+    edr_import,
+    edr_moteur,
+    edr_socle,
+    edr_sync,
+    purge,
+)
+from app.apitoken import ApiAuth
+from app.auth import hash_password
+from app.db import get_session
+from app.main import app
+from app.models import (
+    Account,
+    ApiToken,
+    Asset,
+    AssetStatus,
+    AssetType,
+    Assignment,
+    AssignmentAsset,
+    AuditLog,
+    EdrDecision,
+    EdrMachine,
+    EdrSource,
+    EdrSuivi,
+    Entite,
+    User,
+)
+from app.routers.users import supprimer_salarie_dans_transaction
+from app.scope import Scope
+
+
+def _engine_memoire():
+    eng = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    SQLModel.metadata.create_all(eng)
+    return eng
+
+
+def _creer_salarie(
+    session: Session,
+    *,
+    prenom: str,
+    nom: str,
+    matricule: str | None = None,
+    statut: str = "actif",
+    entite_id: int | None = None,
+    date_sortie=None,
+) -> User:
+    u = User(
+        prenom=prenom,
+        nom=nom,
+        matricule=matricule,
+        email=f"{prenom.lower()}.{nom.lower()}@exemple.test",
+        statut=statut,
+        entite_id=entite_id,
+        date_sortie=date_sortie,
+    )
+    session.add(u)
+    session.flush()
+    return u
+
+
+def _creer_materiel(
+    session: Session,
+    *,
+    identifiant: str,
+    serie: str,
+    statut: AssetStatus = AssetStatus.stock,
+    entite_id: int | None = None,
+    attributaire: User | None = None,
+) -> Asset:
+    a = Asset(
+        type="Portable",
+        marque="FabDemo",
+        modele="ModDemo",
+        identifiant_interne=identifiant,
+        numero_serie=serie,
+        statut=statut,
+        entite_id=entite_id,
+    )
+    session.add(a)
+    session.flush()
+    if attributaire is not None:
+        a.statut = AssetStatus.affecte
+        remise = Assignment(user_id=attributaire.id, statut="en_cours")
+        session.add(remise)
+        session.flush()
+        session.add(AssignmentAsset(assignment_id=remise.id, asset_id=a.id))
+        session.flush()
+    return a
+
+
+class _ClientApiFaux:
+    def __init__(self, endpoints: list[dict]):
+        self._endpoints = endpoints
+
+    def requete(self, methode, chemin, *, headers=None, body=None, partie=""):
+        if chemin == adapt.CHEMIN_TOKEN:
+            return 200, json.dumps({"access_token": "tok-test"}).encode("utf-8")
+        if chemin == adapt.CHEMIN_ENDPOINTS:
+            return 200, json.dumps({"endpoints": self._endpoints, "total_count": len(self._endpoints)}).encode("utf-8")
+        return 404, b"{}"
+
+
+class _DictPiegeUtilisateur(dict):
+    """Leve une AssertionError si un champ utilisateur est lu alors que l'option est coupee."""
+
+    def __init__(self, *args, interdites=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self._interdites = set(interdites)
+
+    def get(self, key, default=None):
+        if key in self._interdites:
+            raise AssertionError(f"Champ utilisateur lu a tort : {key}")
+        return super().get(key, default)
+
+    def __getitem__(self, key):
+        if key in self._interdites:
+            raise AssertionError(f"Champ utilisateur lu a tort : {key}")
+        return super().__getitem__(key)
+
+
+def _appeler_asgi(path: str, method: str = "PUT", corps: dict | None = None) -> tuple[int, bytes]:
+    charge = b"" if corps is None else json.dumps(corps).encode("utf-8")
+    scope = {
+        "type": "http",
+        "method": method,
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")] if corps is not None else [],
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 12345),
+    }
+    statut = 0
+    morceaux: list[bytes] = []
+    livre = False
+
+    async def receive():
+        nonlocal livre
+        if livre:
+            return {"type": "http.disconnect"}
+        livre = True
+        return {"type": "http.request", "body": charge, "more_body": False}
+
+    async def send(message):
+        nonlocal statut
+        if message["type"] == "http.response.start":
+            statut = message["status"]
+        elif message["type"] == "http.response.body":
+            morceaux.append(message.get("body", b""))
+
+    asyncio.run(app(scope, receive, send))
+    return statut, b"".join(morceaux)
+
+
+def _override_session_pour(engine):
+    def _ov():
+        with Session(engine) as s:
+            yield s
+
+    return _ov
+
+
+def _creer_compte(session: Session, username: str, role: str) -> Account:
+    acc = Account(username=username, password_hash=hash_password("Test-MotDePasse-123456!"), role=role, actif=True)
+    session.add(acc)
+    session.flush()
+    return acc
+
+
+# --- C19 : option coupee par defaut ---
+
+def test_c19_option_coupee_par_defaut_ne_lit_ni_ne_stocke_aucun_utilisateur():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        reglages = edr_socle.lire_reglages(session)
+        assert reglages["suivre_dernier_utilisateur"] is False
+        assert reglages["seuil_dernier_utilisateur_jours"] == 7
+        assert reglages["conservation_dernier_utilisateur_jours"] == 30
+        assert reglages["comptes_ignores"] == ["admin", "administrateur", "adm-*", "adm_*", "svc*"]
+
+        ad_piege = _DictPiegeUtilisateur({"machine": {"ou": "OU=Portables,DC=exemple,DC=test"}}, interdites=("user",))
+        agent_piege = _DictPiegeUtilisateur(
+            {
+                "machine_id": "11111111-1111-1111-1111-111111111111",
+                "host_name": "ZZ-TEST-PC-040",
+                "serial_number": "SN-ZZ-040",
+                "active_directory": ad_piege,
+            },
+            interdites=("last_user",),
+        )
+        machine_piege = _DictPiegeUtilisateur(
+            {"id": "11111111-1111-1111-1111-111111111111", "last_day_seen": "2026-12-01T10:00:00Z"},
+            interdites=("last_user",),
+        )
+        conn = adapt.ConnecteurOAuthCurseur()
+        collecte = conn.collecter(
+            _ClientApiFaux([{"agent": agent_piege, "machine": machine_piege}]),
+            client_id="cid",
+            client_secret="csec",
+            account_id="acc",
+            lire_cves=False,
+            lire_logiciels=False,
+            suivre_dernier_utilisateur=False,
+        )
+        assert len(collecte.machines) == 1
+        assert collecte.machines[0].dernier_utilisateur_id is None
+
+
+# --- C20 / C21 / C22 : rapprochement, seuil, 2 lectures, homonymes, sortis, comptes ignores ---
+
+def test_c20_c21_c22_rapprochement_moteur_et_comptes_ignores():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        camille = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-040")
+        sacha = _creer_salarie(session, prenom="Sacha", nom="Fictif", matricule="ZZ-TEST-041")
+        _creer_salarie(session, prenom="Alex", nom="Homonyme", matricule="ZZ-TEST-H1")
+        _creer_salarie(session, prenom="Alex", nom="Homonyme", matricule="ZZ-TEST-H2")
+        _creer_salarie(session, prenom="Morgan", nom="Sorti", matricule="ZZ-TEST-SORTI", statut="sorti")
+        session.commit()
+
+        index = edr_moteur.construire_index_salaries_actifs(session.exec(select(User)).all())
+        ignores = edr_moteur.COMPTES_IGNORES_DEFAUT
+
+        # C20 : matricule via sam_account_name
+        assert edr_moteur.resoudre_salarie_edr(
+            sam_account_name="ZZ-TEST-040", last_user=None, display_name=None, index=index, comptes_ignores=ignores
+        ) == camille.id
+        # C20 : matricule via last_user avec prefixe domaine
+        assert edr_moteur.resoudre_salarie_edr(
+            sam_account_name=None, last_user="EXEMPLE\\zz-test-040", display_name=None, index=index, comptes_ignores=ignores
+        ) == camille.id
+        # C20 : display_name dans les deux ordres sans casse ni accents
+        assert edr_moteur.resoudre_salarie_edr(
+            sam_account_name="autre", last_user=None, display_name="FICTIF sacha", index=index, comptes_ignores=ignores
+        ) == sacha.id
+        assert edr_moteur.resoudre_salarie_edr(
+            sam_account_name=None, last_user=None, display_name="Camille Exemple", index=index, comptes_ignores=ignores
+        ) == camille.id
+
+        # C22 : homonyme -> None
+        assert edr_moteur.resoudre_salarie_edr(
+            sam_account_name=None, last_user=None, display_name="Alex Homonyme", index=index, comptes_ignores=ignores
+        ) is None
+        # C22 : salarie sorti -> None
+        assert edr_moteur.resoudre_salarie_edr(
+            sam_account_name="ZZ-TEST-SORTI", last_user=None, display_name="Morgan Sorti", index=index, comptes_ignores=ignores
+        ) is None
+        # C22 : comptes techniques ignores (exact et prefixe *)
+        for cpt in ("admin", "ADMINISTRATEUR", "EXEMPLE\\adm-it", "adm_backup", "svc-edr"):
+            assert edr_moteur.resoudre_salarie_edr(
+                sam_account_name=cpt, last_user=cpt, display_name="Camille Exemple", index=index, comptes_ignores=ignores
+            ) is None
+
+
+def test_c20_c21_proposition_utilisateur_different_seuil_et_deux_lectures():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        ent = Entite(nom="Entite Demo", code="DEM")
+        session.add(ent)
+        session.flush()
+        alex = _creer_salarie(session, prenom="Alex", nom="Demo", matricule="ZZ-TEST-001", entite_id=ent.id)
+        camille = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-040", entite_id=ent.id)
+        asset = _creer_materiel(
+            session, identifiant="ZZ-TEST-PC-040", serie="SN-ZZ-040", entite_id=ent.id, attributaire=alex
+        )
+        edr_socle.enregistrer_reglages(
+            session,
+            {"actif": True, "mode": "api", "suivre_dernier_utilisateur": True, "seuil_dernier_utilisateur_jours": 7},
+        )
+        t0 = datetime(2026, 12, 1, 10, 0, 0)
+        src = EdrSource(nom="API EDR", mode="api", derniere_lecture_le=t0, dernier_statut="ok")
+        session.add(src)
+        session.flush()
+        m = EdrMachine(
+            source_id=src.id,
+            id_edr="ep-040",
+            nom_hote="ZZ-TEST-PC-040",
+            numero_serie="SN-ZZ-040",
+            derniere_vue_le=t0,
+        )
+        session.add(m)
+        sv = EdrSuivi(
+            source_id=src.id,
+            id_edr="ep-040",
+            asset_id=asset.id,
+            nom_reference="ZZ-TEST-PC-040",
+            serie_reference="SN-ZZ-040",
+            dernier_utilisateur_id=camille.id,
+            dernier_utilisateur_premiere_vue_le=t0,
+            dernier_utilisateur_derniere_vue_le=t0,  # 1 seule lecture
+        )
+        session.add(sv)
+        session.commit()
+
+        # C21 : une seule lecture -> aucune proposition
+        ch1 = edr_changements.calculer_changements(session, Scope(globale=True), maintenant=t0 + timedelta(days=10))
+        assert not any(p.genre == "utilisateur_different" for p in ch1.propositions)
+
+        # C21 : 2 lectures mais 5 jours (< 7) -> aucune proposition
+        sv.dernier_utilisateur_derniere_vue_le = t0 + timedelta(days=5)
+        session.add(sv)
+        session.commit()
+        ch2 = edr_changements.calculer_changements(session, Scope(globale=True), maintenant=t0 + timedelta(days=5))
+        assert not any(p.genre == "utilisateur_different" for p in ch2.propositions)
+
+        # C20 : 2 lectures et 8 jours (>= 7) -> proposition "utilisateur_different"
+        sv.dernier_utilisateur_derniere_vue_le = t0 + timedelta(days=8)
+        session.add(sv)
+        session.commit()
+        ch3 = edr_changements.calculer_changements(session, Scope(globale=True), maintenant=t0 + timedelta(days=8))
+        props = [p for p in ch3.propositions if p.genre == "utilisateur_different"]
+        assert len(props) == 1
+        p = props[0]
+        assert p.asset_id == asset.id
+        assert p.attributaire_actuel_id == alex.id
+        assert p.attributaire_actuel_nom == "Alex Demo"
+        assert p.utilisateur_reconnu_id == camille.id
+        assert p.utilisateur_reconnu_nom == "Camille Exemple"
+        assert p.jours_observation == 8
+        assert p.asset_statut == "affecte"
+        assert p.groupable is False
+        assert p.preselectionnable is False
+
+        # Cloisonnement par entite : autre entite -> rien
+        autre_ent = Entite(nom="Autre", code="AUT")
+        session.add(autre_ent)
+        session.flush()
+        ch_scope = edr_changements.calculer_changements(
+            session, Scope(globale=False, ids=frozenset({autre_ent.id})), maintenant=t0 + timedelta(days=8)
+        )
+        assert not any(x.genre == "utilisateur_different" for x in ch_scope.propositions)
+
+
+# --- C24 / C25 / C35 : coupure, purge, effacement RGPD, zero texte brut, compte nouvellement ignore ---
+
+def test_c24_coupure_purge_et_effacement_rgpd_salarie():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        camille = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-040")
+        sacha = _creer_salarie(session, prenom="Sacha", nom="Fictif", matricule="ZZ-TEST-041")
+        a1 = _creer_materiel(session, identifiant="ZZ-TEST-PC-040", serie="SN-ZZ-040")
+        a2 = _creer_materiel(session, identifiant="ZZ-TEST-PC-041", serie="SN-ZZ-041")
+        edr_socle.enregistrer_reglages(
+            session,
+            {
+                "actif": True,
+                "mode": "api",
+                "suivre_dernier_utilisateur": True,
+                "conservation_dernier_utilisateur_jours": 10,
+            },
+        )
+        t0 = datetime(2026, 11, 1, 10, 0, 0)
+        src = EdrSource(nom="API EDR", mode="api", derniere_lecture_le=t0, dernier_statut="ok")
+        session.add(src)
+        session.flush()
+        sv1 = EdrSuivi(
+            source_id=src.id,
+            id_edr="ep-040",
+            asset_id=a1.id,
+            dernier_utilisateur_id=camille.id,
+            dernier_utilisateur_premiere_vue_le=t0,
+            dernier_utilisateur_derniere_vue_le=t0 + timedelta(days=2),
+        )
+        sv2 = EdrSuivi(
+            source_id=src.id,
+            id_edr="ep-041",
+            asset_id=a2.id,
+            dernier_utilisateur_id=sacha.id,
+            dernier_utilisateur_premiere_vue_le=t0 + timedelta(days=15),
+            dernier_utilisateur_derniere_vue_le=t0 + timedelta(days=16),
+        )
+        session.add(sv1)
+        session.add(sv2)
+        session.commit()
+
+        # Purge apres 15 jours : sv1 expire (13 j > 10 j), sv2 conserve
+        nb = edr_socle.purger_dernier_utilisateur_expire(session, t0 + timedelta(days=17))
+        assert nb == 1
+        session.refresh(sv1)
+        session.refresh(sv2)
+        assert sv1.dernier_utilisateur_id is None
+        assert sv1.dernier_utilisateur_premiere_vue_le is None
+        assert sv1.dernier_utilisateur_derniere_vue_le is None
+        assert sv2.dernier_utilisateur_id == sacha.id
+
+        # Effacement RGPD du salarie (suppression) -> efface les 3 colonnes
+        supprimer_salarie_dans_transaction(session, sacha)
+        session.commit()
+        session.refresh(sv2)
+        assert sv2.dernier_utilisateur_id is None
+        assert sv2.dernier_utilisateur_premiere_vue_le is None
+        assert sv2.dernier_utilisateur_derniere_vue_le is None
+
+        # Coupure de l'option -> efface immediatement les observations et decisions utilisateur_different
+        sv1.dernier_utilisateur_id = camille.id
+        sv1.dernier_utilisateur_premiere_vue_le = t0
+        sv1.dernier_utilisateur_derniere_vue_le = t0 + timedelta(days=8)
+        dec = EdrDecision(
+            source_id=src.id,
+            id_edr="ep-040",
+            genre="utilisateur_different",
+            empreinte="emp-1",
+            decision="ignore",
+        )
+        session.add(sv1)
+        session.add(dec)
+        session.commit()
+
+        edr_socle.enregistrer_reglages(session, {"suivre_dernier_utilisateur": False})
+        session.commit()
+        session.refresh(sv1)
+        assert sv1.dernier_utilisateur_id is None
+        assert sv1.dernier_utilisateur_premiere_vue_le is None
+        assert sv1.dernier_utilisateur_derniere_vue_le is None
+        assert session.exec(select(EdrDecision).where(EdrDecision.genre == "utilisateur_different")).first() is None
+
+
+def test_c25_et_c35_sync_sans_texte_brut_et_effacement_compte_nouvellement_ignore():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        camille = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-040")
+        asset = _creer_materiel(session, identifiant="ZZ-TEST-PC-040", serie="SN-ZZ-040")
+        edr_socle.enregistrer_reglages(
+            session,
+            {"actif": True, "mode": "api", "suivre_dernier_utilisateur": True},
+        )
+        session.commit()
+
+        def _payload_ep(sam: str, display: str, last_u: str):
+            return [
+                {
+                    "agent": {
+                        "machine_id": "11111111-1111-1111-1111-111111111111",
+                        "host_name": "ZZ-TEST-PC-040",
+                        "serial_number": "SN-ZZ-040",
+                        "last_user": last_u,
+                        "active_directory": {
+                            "user": {
+                                "sam_account_name": sam,
+                                "display_name": display,
+                                "distinguished_name": "CN=SECRET,DC=exemple,DC=test",
+                            }
+                        },
+                    },
+                    "machine": {"id": "11111111-1111-1111-1111-111111111111", "last_day_seen": "2026-12-01T10:00:00Z"},
+                }
+            ]
+
+        conn = adapt.ConnecteurOAuthCurseur()
+        index = edr_moteur.construire_index_salaries_actifs(session.exec(select(User)).all())
+        c1 = conn.collecter(
+            _ClientApiFaux(_payload_ep("ZZ-TEST-040", "Camille Exemple", "EXEMPLE\\ZZ-TEST-040")),
+            client_id="cid",
+            client_secret="csec",
+            account_id="acc",
+            lire_cves=False,
+            lire_logiciels=False,
+            suivre_dernier_utilisateur=True,
+            comptes_ignores=edr_socle.comptes_ignores(session),
+            index_salaries=index,
+        )
+        assert c1.machines[0].dernier_utilisateur_id == camille.id
+
+        edr_import.enregistrer_cliche_api(
+            session,
+            c1.machines,
+            nom_source="API EDR",
+            cves_total=0,
+            cves_ignorees=0,
+            logiciels_total=0,
+            sans_date=0,
+            confirmer_disparitions=True,
+            acteur="systeme",
+            lire_cves=False,
+            lire_logiciels=False,
+            suivre_dernier_utilisateur=True,
+        )
+        session.commit()
+
+        sv = session.exec(select(EdrSuivi)).one()
+        assert sv.asset_id == asset.id
+        assert sv.dernier_utilisateur_id == camille.id
+
+        # C25 : aucun texte brut ni nom dans audit_log
+        logs = " ".join((a.detail or "") for a in session.exec(select(AuditLog)).all())
+        assert "Camille" not in logs
+        assert "EXEMPLE\\ZZ-TEST-040" not in logs
+        assert "CN=SECRET" not in logs
+
+        # C35 : ajout du prefixe zz-test-* aux comptes ignores -> synchro suivante efface l'observation
+        edr_socle.enregistrer_reglages(session, {"comptes_ignores": ["admin", "zz-test-*"]})
+        session.commit()
+        c2 = conn.collecter(
+            _ClientApiFaux(_payload_ep("ZZ-TEST-040", "Camille Exemple", "EXEMPLE\\ZZ-TEST-040")),
+            client_id="cid",
+            client_secret="csec",
+            account_id="acc",
+            lire_cves=False,
+            lire_logiciels=False,
+            suivre_dernier_utilisateur=True,
+            comptes_ignores=edr_socle.comptes_ignores(session),
+            index_salaries=index,
+        )
+        assert c2.machines[0].dernier_utilisateur_id is None
+        edr_import.enregistrer_cliche_api(
+            session,
+            c2.machines,
+            nom_source="API EDR",
+            cves_total=0,
+            cves_ignorees=0,
+            logiciels_total=0,
+            sans_date=0,
+            confirmer_disparitions=True,
+            acteur="systeme",
+            lire_cves=False,
+            lire_logiciels=False,
+            suivre_dernier_utilisateur=True,
+        )
+        session.commit()
+        session.refresh(sv)
+        assert sv.dernier_utilisateur_id is None
+        assert sv.dernier_utilisateur_premiere_vue_le is None
+        assert sv.dernier_utilisateur_derniere_vue_le is None
+
+
+# --- C29, C30, C31, C32, C33, C34 : validation HTTP interne et /v1 ---
+
+def test_c29_c30_c31_c32_validation_reglages_ecran_et_droits(monkeypatch):
+    eng = _engine_memoire()
+    monkeypatch.setattr(db, "engine", eng)
+    monkeypatch.setattr(audit, "engine_annexe", eng)
+    with Session(eng) as session:
+        acc_it = _creer_compte(session, "admin-it", "informatique")
+        acc_rh = _creer_compte(session, "user-rh", "rh")
+        session.commit()
+        session.refresh(acc_it)
+        session.refresh(acc_rh)
+
+    app.dependency_overrides[get_session] = _override_session_pour(eng)
+    try:
+        # Hors role informatique -> 404
+        app.dependency_overrides[auth.get_current_account] = lambda: acc_rh
+        st_rh, _ = _appeler_asgi("/edr/reglages", "PUT", {"seuil_dernier_utilisateur_jours": 10})
+        assert st_rh == 404
+
+        app.dependency_overrides[auth.get_current_account] = lambda: acc_it
+
+        # C29 : seuil hors [1, 90]
+        for invalide in (0, 91, -1, True):
+            st, _ = _appeler_asgi("/edr/reglages", "PUT", {"seuil_dernier_utilisateur_jours": invalide})
+            assert st == 422
+
+        # C30 : conservation hors [1, 30]
+        for invalide in (0, 31, -5, False):
+            st, _ = _appeler_asgi("/edr/reglages", "PUT", {"conservation_dernier_utilisateur_jours": invalide})
+            assert st == 422
+
+        # C31 : comptes ignores invalides
+        trop_de_motifs = [f"cpt-{i}" for i in range(51)]
+        for invalide in (trop_de_motifs, ["a" * 65], ["*adm"], ["adm*1"], ["^svc.*$"], ["*"], [""]):
+            st, _ = _appeler_asgi("/edr/reglages", "PUT", {"comptes_ignores": invalide})
+            assert st == 422
+
+        # C32 : activation sans confirmation serveur -> 422, rien ecrit
+        st_no_conf, _ = _appeler_asgi("/edr/reglages", "PUT", {"suivre_dernier_utilisateur": True})
+        assert st_no_conf == 422
+        with Session(eng) as s:
+            assert edr_socle.lire_reglages(s)["suivre_dernier_utilisateur"] is False
+
+        st_false_conf, _ = _appeler_asgi(
+            "/edr/reglages",
+            "PUT",
+            {"suivre_dernier_utilisateur": True, "confirmer_info_salaries_dernier_utilisateur": False},
+        )
+        assert st_false_conf == 422
+        with Session(eng) as s:
+            assert edr_socle.lire_reglages(s)["suivre_dernier_utilisateur"] is False
+
+        # C32 : activation avec confirmation explicite -> 200
+        st_ok, body_ok = _appeler_asgi(
+            "/edr/reglages",
+            "PUT",
+            {"suivre_dernier_utilisateur": True, "confirmer_info_salaries_dernier_utilisateur": True},
+        )
+        assert st_ok == 200
+        assert json.loads(body_ok)["suivre_dernier_utilisateur"] is True
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_c33_c34_exclusion_v1_et_absence_observation(monkeypatch):
+    eng = _engine_memoire()
+    monkeypatch.setattr(db, "engine", eng)
+    monkeypatch.setattr(audit, "engine_annexe", eng)
+    with Session(eng) as session:
+        acc_it = _creer_compte(session, "it-v1-test", "informatique")
+        camille = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-040")
+        asset = _creer_materiel(session, identifiant="ZZ-TEST-PC-040", serie="SN-ZZ-040")
+        src = EdrSource(nom="API EDR", mode="api", dernier_statut="ok")
+        session.add(src)
+        session.flush()
+        sv = EdrSuivi(
+            source_id=src.id,
+            id_edr="ep-040",
+            asset_id=asset.id,
+            dernier_utilisateur_id=camille.id,
+            dernier_utilisateur_premiere_vue_le=datetime(2026, 12, 1, 10, 0, 0),
+            dernier_utilisateur_derniere_vue_le=datetime(2026, 12, 10, 10, 0, 0),
+        )
+        session.add(sv)
+        tok_obj = ApiToken(
+            nom="Jeton EDR test",
+            prefixe="kikan_test_u",
+            source="edr",
+            token_hash="0" * 64,
+            droits="edr_lecture,edr_ecriture",
+            portee_globale=True,
+            confirmation_requise=False,
+            actif=True,
+            cree_par="it-v1-test",
+            responsable_id=int(acc_it.id),
+            expire_le=date.today() + timedelta(days=30),
+        )
+        session.add(tok_obj)
+        session.commit()
+        session.refresh(tok_obj)
+        sv_id = int(sv.id)
+
+    auth_v1 = ApiAuth(
+        token=tok_obj,
+        scope=Scope(globale=True),
+        droits=frozenset({"edr_lecture", "edr_ecriture"}),
+    )
+
+    app.dependency_overrides[get_session] = _override_session_pour(eng)
+    try:
+        app.dependency_overrides[apitoken.api_auth] = lambda: auth_v1
+
+        # C33 : activation par /v1 refusee en 422
+        st_act, _ = _appeler_asgi("/v1/edr/reglages", "PUT", {"suivre_dernier_utilisateur": True})
+        assert st_act == 422
+        with Session(eng) as s:
+            assert edr_socle.lire_reglages(s)["suivre_dernier_utilisateur"] is False
+
+        # Activer cote serveur puis verifier C34 (aucune observation en /v1)
+        with Session(eng) as s:
+            edr_socle.enregistrer_reglages(s, {"suivre_dernier_utilisateur": True})
+            s.commit()
+
+        for route in ("/v1/edr/reglages", "/v1/edr/sources", "/v1/edr/api/etat"):
+            st_g, body_g = _appeler_asgi(route, "GET")
+            assert st_g == 200
+            txt = body_g.decode("utf-8")
+            assert "Camille" not in txt
+            assert "dernier_utilisateur_id" not in txt
+            assert "utilisateur_reconnu" not in txt
+
+        # C33 : coupure par /v1 autorisee (200) + effacement immediat des observations
+        st_off, body_off = _appeler_asgi("/v1/edr/reglages", "PUT", {"suivre_dernier_utilisateur": False})
+        assert st_off == 200
+        assert json.loads(body_off)["suivre_dernier_utilisateur"] is False
+        with Session(eng) as s:
+            sv_apres = s.get(EdrSuivi, sv_id)
+            assert sv_apres.dernier_utilisateur_id is None
+            assert sv_apres.dernier_utilisateur_premiere_vue_le is None
+            assert sv_apres.dernier_utilisateur_derniere_vue_le is None
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_utilisateur_different_refuse_accepter_et_accepte_decisions_et_abandon_course(monkeypatch):
+    from app import anti_flood
+
+    eng = _engine_memoire()
+    monkeypatch.setattr(db, "engine", eng)
+    monkeypatch.setattr(audit, "engine_annexe", eng)
+    monkeypatch.setattr(anti_flood, "consommer", lambda *a, **kw: True)
+    with Session(eng) as session:
+        acc_it = _creer_compte(session, "it-dec", "informatique")
+        acc_rh = _creer_compte(session, "rh-dec", "rh")
+        camille = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-040")
+        asset = _creer_materiel(session, identifiant="ZZ-TEST-PC-040", serie="SN-ZZ-040")
+        edr_socle.enregistrer_reglages(
+            session, {"actif": True, "mode": "api", "suivre_dernier_utilisateur": True}
+        )
+        t0 = datetime(2026, 12, 1, 10, 0, 0)
+        src = EdrSource(nom="API EDR", mode="api", derniere_lecture_le=t0 + timedelta(days=10), dernier_statut="ok")
+        session.add(src)
+        session.flush()
+        session.add(
+            EdrMachine(
+                source_id=src.id,
+                id_edr="ep-040",
+                nom_hote="ZZ-TEST-PC-040",
+                numero_serie="SN-ZZ-040",
+                derniere_vue_le=t0 + timedelta(days=10),
+            )
+        )
+        session.add(
+            EdrSuivi(
+                source_id=src.id,
+                id_edr="ep-040",
+                asset_id=asset.id,
+                dernier_utilisateur_id=camille.id,
+                dernier_utilisateur_premiere_vue_le=t0,
+                dernier_utilisateur_derniere_vue_le=t0 + timedelta(days=10),
+            )
+        )
+        session.commit()
+        session.refresh(acc_it)
+        session.refresh(acc_rh)
+
+        # Course : coupure pendant une synchro en cours -> abandon detecte
+        avant_sync = edr_socle.lire_reglages(session)
+        edr_socle.enregistrer_reglages(session, {"suivre_dernier_utilisateur": False})
+        raison, _act = edr_sync._detecter_abandon(session, avant_sync, src.id)
+        assert raison == "reglages_modifies"
+        session.rollback()
+        session.refresh(acc_it)
+        session.refresh(acc_rh)
+
+        ch = edr_changements.calculer_changements(session, Scope(globale=True), maintenant=t0 + timedelta(days=10))
+        prop = next(p for p in ch.propositions if p.genre == "utilisateur_different")
+
+    app.dependency_overrides[get_session] = _override_session_pour(eng)
+    try:
+        # Hors role informatique -> 404
+        app.dependency_overrides[auth.get_current_account] = lambda: acc_rh
+        st_rh, _ = _appeler_asgi("/edr/changements", "GET")
+        assert st_rh == 404
+
+        app.dependency_overrides[auth.get_current_account] = lambda: acc_it
+
+        # Accepter sur utilisateur_different -> 422 (aucune affectation modifiee par l'EDR)
+        st_acc, _ = _appeler_asgi(
+            "/edr/changements/accepter",
+            "POST",
+            {
+                "lignes": [
+                    {
+                        "source_id": prop.source_id,
+                        "id_edr": prop.id_edr,
+                        "genre": "utilisateur_different",
+                        "empreinte_acceptation": prop.empreinte_acceptation,
+                    }
+                ]
+            },
+        )
+        assert st_acc == 422
+
+        # Decisions (plus_tard / ignore) autorisees
+        st_dec, _ = _appeler_asgi(
+            "/edr/changements/plus-tard",
+            "POST",
+            {
+                "lignes": [
+                    {
+                        "source_id": prop.source_id,
+                        "id_edr": prop.id_edr,
+                        "genre": "utilisateur_different",
+                        "empreinte": prop.empreinte,
+                    }
+                ]
+            },
+        )
+        assert st_dec == 200
+    finally:
+        app.dependency_overrides.clear()

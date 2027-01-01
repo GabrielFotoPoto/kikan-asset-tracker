@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, champErreur, downloadFile, errorText } from "../api.js";
 import { canWrite, useAuth } from "../auth.jsx";
 import { Feedback } from "../components/Notifications.jsx";
@@ -47,6 +47,7 @@ const COLONNES = [
 // Remises de materiel : creation dans une feuille (informatique), liste des affectations avec signature et PDF scelle.
 // Le lien ?user= (page Besoins, prochaine action d'un parcours) ouvre la feuille, le salarie deja choisi.
 export default function Assignments() {
+  const location = useLocation();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { tri, sens, taille, page, changerTri, choisirTri, inverserSens, changerTaille, changerPage } = useTableau(params, setParams, COLONNES);
@@ -79,8 +80,8 @@ export default function Assignments() {
   };
   useEffect(() => { load().catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); }); }, []);
 
-  const ouvrir = (id = "") => {
-    setUserId(id); setPicked([]); setCharte("auto"); setErrFeuille(null); setFeuilleOuverte(true);
+  const ouvrir = (id = "", initialPicked = []) => {
+    setUserId(id); setPicked(initialPicked); setCharte("auto"); setErrFeuille(null); setFeuilleOuverte(true);
   };
   const fermer = () => { setFeuilleOuverte(false); setErrFeuille(null); };
 
@@ -94,6 +95,18 @@ export default function Assignments() {
     const id = salariePreselectionne(userParam, users);
     if (id) ouvrir(id);
   }, [userParam, writable, items, users]);
+
+  // Preremplissage depuis Changements EDR (state de navigation, aucune donnee personnelle dans l'URL, C23).
+  const prefillLu = useRef(false);
+  useEffect(() => {
+    const pre = location.state?.prefillRemise;
+    if (!writable || items === null || !pre || prefillLu.current) return;
+    prefillLu.current = true;
+    const id = salariePreselectionne(String(pre.userId || ""), users);
+    const aid = Number(pre.assetId);
+    const initPicked = Number.isInteger(aid) && stock.some((s) => s.id === aid) ? [aid] : [];
+    if (id) ouvrir(id, initPicked);
+  }, [location.state, writable, items, users, stock]);
 
   const userName = (id) => {
     const u = users.find((x) => x.id === id);

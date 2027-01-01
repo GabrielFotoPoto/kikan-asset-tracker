@@ -499,6 +499,9 @@ class ConnecteurOAuthCurseur:
         max_cves_total: int = edr_import.MAX_CVES_TOTAL,
         max_logiciels_par_machine: int = edr_import.MAX_LOGICIELS_PAR_MACHINE,
         correspondance_ou: list[dict] | None = None,
+        suivre_dernier_utilisateur: bool = False,
+        comptes_ignores: list[str] | tuple[str, ...] | None = None,
+        index_salaries: edr_moteur.IndexSalariesEdr | None = None,
     ) -> CollecteEdrApi:
         """Collecte machines, puis CVE et/ou logiciels selon les parties actives."""
         from . import edr_sync
@@ -563,6 +566,22 @@ class ConnecteurOAuthCurseur:
                 else None
             )
             del ou_propre
+            dernier_utilisateur_id: int | None = None
+            if suivre_dernier_utilisateur:
+                ad_user = ad.get("user") if isinstance(ad.get("user"), dict) else {}
+                sam_brut = ad_user.get("sam_account_name")
+                display_brut = ad_user.get("display_name")
+                last_user_brut = agent.get("last_user")
+                if not last_user_brut:
+                    last_user_brut = machine.get("last_user")
+                dernier_utilisateur_id = edr_moteur.resoudre_salarie_edr(
+                    sam_account_name=sam_brut,
+                    last_user=last_user_brut,
+                    display_name=display_brut,
+                    index=index_salaries,
+                    comptes_ignores=comptes_ignores if comptes_ignores is not None else edr_moteur.COMPTES_IGNORES_DEFAUT,
+                )
+                del ad_user, sam_brut, display_brut, last_user_brut
             vue_le = _parser_horodatage(machine.get("last_day_seen"), limite_futur)
             if vue_le is None:
                 vue_le = _parser_horodatage(agent.get("at"), limite_futur)
@@ -579,6 +598,7 @@ class ConnecteurOAuthCurseur:
                     "os_version": os_version,
                     "type_propose_id": type_propose_id,
                     "a_ou": a_ou,
+                    "dernier_utilisateur_id": dernier_utilisateur_id,
                     "derniere_vue_le": vue_le,
                     "cves": [],
                     "cves_vues": set(),
@@ -597,6 +617,8 @@ class ConnecteurOAuthCurseur:
                 if a_ou and not existant["a_ou"]:
                     existant["a_ou"] = True
                     existant["type_propose_id"] = type_propose_id
+                if dernier_utilisateur_id is not None and existant["dernier_utilisateur_id"] is None:
+                    existant["dernier_utilisateur_id"] = dernier_utilisateur_id
                 # Une machine peut communiquer entre deux pages : on conserve la date la plus recente.
                 if vue_le is not None and (
                     existant["derniere_vue_le"] is None or vue_le > existant["derniere_vue_le"]
@@ -713,6 +735,7 @@ class ConnecteurOAuthCurseur:
                 os_type=m["os_type"],
                 os_version=m["os_version"],
                 type_propose_id=m["type_propose_id"],
+                dernier_utilisateur_id=m["dernier_utilisateur_id"],
                 derniere_vue_le=m["derniere_vue_le"],
                 cves=tuple(m["cves"]),
                 logiciels=tuple(m["logiciels"]),

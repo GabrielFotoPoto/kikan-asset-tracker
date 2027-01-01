@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { api, champErreur, downloadFile, errorText } from "../api.js";
 import PolicyViewer from "../components/PolicyViewer.jsx";
 import SelectionMateriel from "../components/SelectionMateriel.jsx";
@@ -53,13 +53,19 @@ function Materiel({ a }) {
 // Renouvellement du materiel d'un salarie en poste : le nouveau materiel est remis et l'ancien restitue en une seule operation,
 // avec un seul document signe sur la tablette. Reserve a l'informatique ; la date d'echeance n'est qu'un repere.
 export default function Renouveler() {
+  const location = useLocation();
   const [params] = useSearchParams();
+  const preEchange = location.state?.prefillEchange;
   const pad = useRef(null);
   const [users, setUsers] = useState([]);
   const [stock, setStock] = useState([]);
-  const [userId, setUserId] = useState(params.get("user") || "");
+  const [userId, setUserId] = useState(
+    preEchange?.userId ? String(preEchange.userId) : (params.get("user") || ""),
+  );
   const [recap, setRecap] = useState(null);
-  const [anciens, setAnciens] = useState({});     // { idActif: devenir }
+  const [anciens, setAnciens] = useState(
+    preEchange?.assetId ? { [Number(preEchange.assetId)]: "rendu" } : {},
+  );     // { idActif: devenir }
   const [nouveaux, setNouveaux] = useState([]);   // ids a remettre
   const [charte, setCharte] = useState(false);
   const [besoinIds, setBesoinIds] = useState([]);

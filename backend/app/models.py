@@ -1267,6 +1267,12 @@ class EdrSuivi(SQLModel, table=True):
     serie_reference: Optional[str] = Field(default=None, max_length=120)
     rattache_le: Optional[NaiveDatetime] = None
     derniere_vue_edr_le: Optional[NaiveDatetime] = Field(default=None, index=True)
+    dernier_utilisateur_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True),
+    )
+    dernier_utilisateur_premiere_vue_le: Optional[NaiveDatetime] = None
+    dernier_utilisateur_derniere_vue_le: Optional[NaiveDatetime] = Field(default=None, index=True)
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     maj_le: NaiveDatetime = Field(default_factory=utcnow)
 
@@ -1277,7 +1283,8 @@ class EdrDecision(SQLModel, table=True):
     __table_args__ = (
         UniqueConstraint("source_id", "id_edr", "genre", name="uq_edr_decisions_source_id_edr_genre"),
         CheckConstraint(
-            "genre IN ('nouvelle_machine', 'nom_change', 'serie_changee', 'rattachement', 'serie_double', 'plus_vue')",
+            "genre IN ('nouvelle_machine', 'nom_change', 'serie_changee', 'rattachement', "
+            "'serie_double', 'plus_vue', 'utilisateur_different')",
             name="ck_edr_decisions_genre",
         ),
         CheckConstraint("decision IN ('ignore', 'plus_tard')", name="ck_edr_decisions_decision"),

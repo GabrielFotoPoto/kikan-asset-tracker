@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.99.0"
+API_V1_VERSION = "1.101.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -7126,15 +7126,21 @@ def get_reglages_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = De
             summary="Modifier les reglages globaux de la source EDR",
             description="Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. "
                         "conservation_jours et conservation_sans_lecture_jours : allongement seulement par /v1 "
-                        "(une baisse se fait a l'ecran, 422).",
-            responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Reglages invalides ou baisse de conservation", 503: LECTURE_503}),
+                        "(une baisse se fait a l'ecran, 422). suivre_dernier_utilisateur : coupure (false) seulement "
+                        "par /v1 (l'activation se fait a l'ecran apres confirmation d'information des salaries, 422).",
+            responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Reglages invalides, baisse de conservation ou activation dernier utilisateur refusee", 503: LECTURE_503}),
             openapi_extra=_droit("edr_ecriture"))
 def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_run: bool = False,
                         auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("edr_ecriture")
     _exiger_portee_globale(auth)
     valeurs = data.model_dump(exclude_unset=True)
-    if "correspondance_ou" in valeurs:
+    if valeurs.get("suivre_dernier_utilisateur") is True:
+        raise HTTPException(
+            422,
+            "L'activation du suivi du dernier utilisateur se fait uniquement à l'écran, après confirmation de l'information préalable des salariés.",
+        )
+    if "correspondance_ou" in valeurs or "suivre_dernier_utilisateur" in valeurs:
         edr_socle.verrouiller_brique(session)
     appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
     avant = edr_socle.lire_reglages(session)
