@@ -95,8 +95,10 @@ def env_auth(monkeypatch):
     session = Session(engine)
     user = User(matricule="ZZ-TEST-1", nom="Test", prenom="Demo", email=TEST_EMAIL, statut=EmployeeStatus.actif)
     user_u = User(matricule="ZZ-TEST-2", nom="Test", prenom="Unicode", email="zz-test-u@exemple.test", statut=EmployeeStatus.actif)
+    user_p1 = User(matricule="ZZ-TEST-3", nom="Test", prenom="PlanUn", email="zz-test-p1@exemple.test", statut=EmployeeStatus.actif)
     session.add(user)
     session.add(user_u)
+    session.add(user_p1)
     session.flush()
     acc = Account(
         username=TEST_USER,
@@ -116,8 +118,18 @@ def env_auth(monkeypatch):
         email="zz-test-u@exemple.test",
         source_auth="local",
     )
+    acc_plan1 = Account(
+        username="zz-test-\U0001f511",
+        role=Role.demandeur,
+        actif=True,
+        hashed_password=_HASH_TEST_PASS_UNICODE,
+        user_id=user_p1.id,
+        email="zz-test-p1@exemple.test",
+        source_auth="local",
+    )
     session.add(acc)
     session.add(acc_unicode)
+    session.add(acc_plan1)
     session.commit()
 
     traces = []
@@ -160,7 +172,7 @@ def test_c1_login_identifiant_invalide_4xx_uniforme_sans_fuite(env_auth, caplog,
     st1, body1, h1 = _appeler_asgi(app, "/auth/login", brut_existant)
     st2, body2, h2 = _appeler_asgi(app, "/auth/login", brut_inconnu)
 
-    assert 400 <= st1 < 500
+    assert st1 == 422
     assert st1 == st2
     assert body1 == body2
     assert "set-cookie" not in h1 and "set-cookie" not in h2
@@ -179,10 +191,25 @@ def test_c2_login_mot_de_passe_demi_caractere_4xx_sans_connexion(env_auth, caplo
 
     statut, body, headers = _appeler_asgi(app, "/auth/login", brut)
 
-    assert 400 <= statut < 500
+    assert statut == 422
     assert "access_token" not in body and "set-cookie" not in headers
     assert TEST_PASS not in body
     assert traces == []
+    assert TEST_PASS not in caplog.text
+
+
+def test_c2_login_mot_de_passe_nul_sans_500_ni_connexion(env_auth, caplog):
+    app, _, _, _ = env_auth
+    caplog.set_level(logging.DEBUG)
+    brut = (
+        f'{{"username":"{TEST_USER}","password":"{TEST_PASS}\\u0000"}}'
+    ).encode("utf-8")
+
+    statut, body, headers = _appeler_asgi(app, "/auth/login", brut)
+
+    assert statut == 401
+    assert "access_token" not in body and "set-cookie" not in headers
+    assert TEST_PASS not in body
     assert TEST_PASS not in caplog.text
 
 
@@ -194,7 +221,7 @@ def test_c3_forgot_identifiant_invalide_4xx_sans_lien_ni_mail(env_auth, caplog, 
 
     statut, body, _ = _appeler_asgi(app, "/auth/forgot", brut)
 
-    assert 400 <= statut < 500
+    assert statut == 422
     assert TEST_EMAIL not in body
     assert session.exec(select(PasswordResetToken)).all() == []
     assert mails == []
@@ -213,6 +240,23 @@ def test_c4_login_et_forgot_unicode_valide_inchanges(env_auth):
 
     brut_forgot = json.dumps(
         {"identifiant": "zz-test-\u00e9t\u00e9"},
+        ensure_ascii=True,
+    ).encode("ascii")
+    st_f, _, _ = _appeler_asgi(app, "/auth/forgot", brut_forgot)
+    assert st_f == 202
+
+
+def test_c4_login_et_forgot_hors_bmp_valide_acceptes(env_auth):
+    app, _, _, _ = env_auth
+    brut_login = json.dumps(
+        {"username": "zz-test-\U0001f511", "password": TEST_PASS_UNICODE},
+        ensure_ascii=True,
+    ).encode("ascii")
+    statut, body, _ = _appeler_asgi(app, "/auth/login", brut_login)
+    assert statut == 200 and "access_token" in body
+
+    brut_forgot = json.dumps(
+        {"identifiant": "zz-test-\U0001f511"},
         ensure_ascii=True,
     ).encode("ascii")
     st_f, _, _ = _appeler_asgi(app, "/auth/forgot", brut_forgot)
