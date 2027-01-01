@@ -159,6 +159,7 @@ class MachineLue:
     logiciels: tuple[LogicielLu, ...]
     os_type: Optional[str] = None
     os_version: Optional[str] = None
+    type_propose_id: Optional[int] = None
 
 
 @dataclass
@@ -249,6 +250,12 @@ class ImportEdrOut(BaseModel):
     compte: CompteImportEdrOut
 
 
+class RegleCorrespondanceOu(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ou: str = Field(min_length=1, max_length=edr_moteur.MAX_LONGUEUR_MOTIF_OU)
+    type_id: StrictInt = Field(ge=1, le=2_147_483_647)
+
+
 class ReglagesEdrOut(BaseModel):
     actif: bool
     mode: str
@@ -266,6 +273,7 @@ class ReglagesEdrOut(BaseModel):
     max_cves_total: int = edr_socle.MAX_CVES_TOTAL_DEFAUT
     max_logiciels_par_machine: int = edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT
     types_materiel_suivis_ids: list[int] = Field(default_factory=list)
+    correspondance_ou: list[RegleCorrespondanceOu] = Field(default_factory=list)
 
 
 class ReglagesEdrV1Out(ReglagesEdrOut):
@@ -336,6 +344,10 @@ class ReglagesEdrIn(BaseModel):
     types_materiel_suivis_ids: Optional[list[Annotated[StrictInt, Field(ge=1, le=2_147_483_647)]]] = Field(
         default=None,
         max_length=edr_socle.MAX_TYPES_SUIVIS,
+    )
+    correspondance_ou: Optional[list[RegleCorrespondanceOu]] = Field(
+        default=None,
+        max_length=edr_moteur.MAX_REGLES_CORRESPONDANCE_OU,
     )
 
 
@@ -848,11 +860,17 @@ def _empreinte(
 
 def detail_reglages(avant: dict, apres: dict) -> Optional[str]:
     """Trace ancienne -> nouvelle valeur pour les seuls champs modifies ; None si rien ne change."""
-    changements = [
-        f"{champ} : {avant.get(champ)} -> {apres[champ]}"
-        for champ in sorted(apres.keys())
-        if avant.get(champ) != apres[champ]
-    ]
+    changements: list[str] = []
+    for champ in sorted(apres.keys()):
+        if avant.get(champ) == apres[champ]:
+            continue
+        if champ == "correspondance_ou":
+            nb_avant = len(avant.get(champ) or [])
+            nb_apres = len(apres[champ] or [])
+            mot = "règle" if nb_apres <= 1 else "règles"
+            changements.append(f"correspondance_ou : {nb_avant} -> {nb_apres} {mot}")
+        else:
+            changements.append(f"{champ} : {avant.get(champ)} -> {apres[champ]}")
     return " ; ".join(changements) if changements else None
 
 
@@ -1581,6 +1599,7 @@ def enregistrer_cliche_api(
                 "os_nom": lue.os_nom,
                 "os_type": lue.os_type,
                 "os_version": lue.os_version,
+                "type_propose_id": lue.type_propose_id,
                 "derniere_vue_le": lue.derniere_vue_le or maintenant,
                 "disparue_le": None,
             }
@@ -1603,6 +1622,7 @@ def enregistrer_cliche_api(
                 "os_nom": lue.os_nom,
                 "os_type": lue.os_type,
                 "os_version": lue.os_version,
+                "type_propose_id": lue.type_propose_id,
                 "derniere_vue_le": lue.derniere_vue_le or maintenant,
                 "disparue_le": None,
                 "cree_le": maintenant,

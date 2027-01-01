@@ -49,6 +49,21 @@ export function cleProposition(p) {
   return `${p.source_id}:${p.id_edr}:${p.genre}`;
 }
 
+export function preRemplirTypesProposes(propositions, typesParCleCourant = {}, typesActifs = []) {
+  const actifs = new Set(Array.isArray(typesActifs) ? typesActifs : []);
+  const suivant = {};
+  for (const p of propositions || []) {
+    if (!p || p.genre !== "nouvelle_machine" || p.masquee) continue;
+    const cle = cleProposition(p);
+    if (Object.prototype.hasOwnProperty.call(typesParCleCourant, cle)) {
+      suivant[cle] = typesParCleCourant[cle];
+    } else if (p.type_propose && (actifs.size === 0 || actifs.has(p.type_propose))) {
+      suivant[cle] = p.type_propose;
+    }
+  }
+  return suivant;
+}
+
 export function droitsChangementsEdr(role) {
   return role === "informatique";
 }

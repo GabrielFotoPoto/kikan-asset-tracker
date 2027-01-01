@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.98.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.99.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -109,9 +109,10 @@ Entrees (* = requis, =valeur par defaut) :
 - PropositionIn : nature_code:str?, criticite:str?, titre:str?, modele:str?, indisponible:bool
 - RechercheLignesIn : q:str="", decision:a_traiter|maintenu|a_retirer?, anomalies:bool, limit:int=200, offset:int
 - RechercheV1In : q*:str, limit:int=5
-- ReglagesEdrIn : actif:bool?, mode:csv|api?, lire_cves:bool?, lire_logiciels:bool?, frequence_heures:int?, delai_nouvel_essai_minutes:int?, duree_max_minutes:int?, seuil_obsolescence_jours:int?, seuil_alerte_heures:int?, conservation_jours:int?, conservation_sans_lecture_jours:int?, max_cves_par_machine:int?, max_cves_total:int?, max_logiciels_par_machine:int?, types_materiel_suivis_ids:[int]?
+- ReglagesEdrIn : actif:bool?, mode:csv|api?, lire_cves:bool?, lire_logiciels:bool?, frequence_heures:int?, delai_nouvel_essai_minutes:int?, duree_max_minutes:int?, seuil_obsolescence_jours:int?, seuil_alerte_heures:int?, conservation_jours:int?, conservation_sans_lecture_jours:int?, max_cves_par_machine:int?, max_cves_total:int?, max_logiciels_par_machine:int?, types_materiel_suivis_ids:[int]?, correspondance_ou:[RegleCorrespondanceOu]?
 - ReglagesGlpiIn : actif:bool?, types_computer:[str]?, types_phone:[str]?, entites:{str:int}?, champs:{str:str}?, entite_kikan:int?, entite_glpi:int?, profil:str?
 - ReglagesRappelsIn : actif:bool?, heure:int?, renouv:bool?, renouv_jours:int?, relance_renouv_jours:int?, depart:bool?, depart_jours:int?, relance_jours:int?, securite_dpo_heures:int?, nonrestit:bool?, nonrestit_sem:int?, purge:bool?, purge_sem:int?, revue:bool?, besoins:bool?, besoins_jours:int?, rapport:bool?, rapport_jour:int?, rapport_pj:aucune|xlsx|pdf?
+- RegleCorrespondanceOu : ou*:str, type_id*:int
 - RemiseIn : id_externe*:str, salarie_id_externe*:str, materiel_ids*:[int], besoin_ids:[int]
 - ReportEcheanceIn : echeance*:date?, motif:str?
 - RetraitAnomaliesLotIn : acces_ids*:[int]
@@ -232,7 +233,7 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - EntreeJournalOut : id:int, ts:date-time, actor:str, action:str, target:str?, status:int?, confirme_par:str?, chaine_seq:int?, chaine_empreinte:str?
 - EtapeDepartOut : cle:depart|materiel|restitution|acces|sorti, titre:str, qui:str, etat:fait|courante|a_venir|sans_objet, detail:str, retard_jours:int?
 - EtapeParcoursOut : cle:fiche|besoins|preparation|remise|acces, titre:str, qui:str, etat:fait|en_cours|a_faire, detail:str
-- EtatApiEdrOut : en_cours:bool, mode_actif:str, source_active:bool, url_configuree:bool, hote_autorise_configure:bool, secrets_configures:bool, dernier_statut:ok|erreur|a_confirmer?, dernier_motif:str?, derniere_lecture_le:str?, dernier_essai_le:str?, prochain_essai_le:str?, etat_cves:lue|non_lue, etat_logiciels:lue|non_lue, etat_cves_recue:lue|non_lue?, etat_logiciels_recue:lue|non_lue?, alerte_reduction:AlerteReductionEdrOut?, compte:CompteImportEdrOut?, cves_machine_inconnue:int?, logiciels_machine_inconnue:int?
+- EtatApiEdrOut : en_cours:bool, mode_actif:str, source_active:bool, url_configuree:bool, hote_autorise_configure:bool, secrets_configures:bool, dernier_statut:ok|erreur|a_confirmer?, dernier_motif:str?, derniere_lecture_le:str?, dernier_essai_le:str?, prochain_essai_le:str?, etat_cves:lue|non_lue, etat_logiciels:lue|non_lue, etat_cves_recue:lue|non_lue?, etat_logiciels_recue:lue|non_lue?, alerte_reduction:AlerteReductionEdrOut?, compte:CompteImportEdrOut?, cves_machine_inconnue:int?, logiciels_machine_inconnue:int?, ou_avec_unite:int?, ou_reconnues:int?, ou_sans_unite:int?
 - EtatLdapOut : configure:bool, manque:[str], port:int, tls:str, mot_de_passe_present:bool, autorite_ca_definie:bool, delai_sec:int, reglages:ReglagesLdapOut, actif:bool
 - EtatParametresOut : certificat_etat:present|absent, certificat:CertificatOut?, chaine:ChaineOut, autorite_de_temps:bool, horloge:HorlogeOut, horodatage:HorodatageOut, signature_manuscrite_obligatoire:bool, stockage:str, limites:LimitesOut
 - EtatPurgeAuditOut : planification_active:bool, retention_audit_mois:int, purge_audit_heure:int, derniere_execution:DerniereExecutionPurgeAuditOut?, prochaine_execution:str?
@@ -333,12 +334,13 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - RefuseeOut : ligne:int, motif:str
 - ReglageApplicationOut : application_id:int, nom:str, periode_mois:int?, periode_globale:int, periodes:[int], reference_max:int, derniere_revue:RevueRefOut?, apercu:{str:ApercuPeriodeApplicationOut}
 - ReglageRevueOut : periodes:[int], reference_max:int, preavis_jours:int, preavis_applique_jours:int, retrait_delai_jours:int, delai_date_limite_jours:int, allongement_signale_jours:int, rapport_alerte_heures:int, situation:SituationPeriodiqueOut, apercu:{str:ApercuPeriodeOut}, historique:[HistoriquePeriodeOut]
-- ReglagesEdrOut : actif:bool, mode:str, url_api:str, lire_cves:bool, lire_logiciels:bool, frequence_heures:int, delai_nouvel_essai_minutes:int, duree_max_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, conservation_sans_lecture_jours:int, max_cves_par_machine:int, max_cves_total:int, max_logiciels_par_machine:int, types_materiel_suivis_ids:[int]
-- ReglagesEdrV1Out : actif:bool, mode:str, url_api:str, lire_cves:bool, lire_logiciels:bool, frequence_heures:int, delai_nouvel_essai_minutes:int, duree_max_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, conservation_sans_lecture_jours:int, max_cves_par_machine:int, max_cves_total:int, max_logiciels_par_machine:int, types_materiel_suivis_ids:[int], simulation:bool
+- ReglagesEdrOut : actif:bool, mode:str, url_api:str, lire_cves:bool, lire_logiciels:bool, frequence_heures:int, delai_nouvel_essai_minutes:int, duree_max_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, conservation_sans_lecture_jours:int, max_cves_par_machine:int, max_cves_total:int, max_logiciels_par_machine:int, types_materiel_suivis_ids:[int], correspondance_ou:[RegleCorrespondanceOu]
+- ReglagesEdrV1Out : actif:bool, mode:str, url_api:str, lire_cves:bool, lire_logiciels:bool, frequence_heures:int, delai_nouvel_essai_minutes:int, duree_max_minutes:int, seuil_obsolescence_jours:int, seuil_alerte_heures:int, conservation_jours:int, conservation_sans_lecture_jours:int, max_cves_par_machine:int, max_cves_total:int, max_logiciels_par_machine:int, types_materiel_suivis_ids:[int], correspondance_ou:[RegleCorrespondanceOu], simulation:bool
 - ReglagesEmailsOut : actif:bool, port:int, securite:str, verifier_cert:bool, heure:int, renouv:bool, renouv_jours:int, relance_renouv_jours:int, depart:bool, depart_jours:int, relance_jours:int, securite_dpo_heures:int, nonrestit:bool, nonrestit_sem:int, purge:bool, purge_sem:int, revue:bool, besoins:bool, besoins_jours:int, rapport:bool, rapport_jour:int, rapport_pj:str
 - ReglagesGlpiOut : actif:bool, verifier_cert:bool, types_computer:[str], types_phone:[str], entites:{str:int}, champs:{str:str}, entite_kikan:int?, entite_glpi:int, profil:str
 - ReglagesLdapOut : actif:bool, attribut:str, groupe_defini:bool
 - ReglagesSsoOut : mode_local:str, creation_auto:bool, exiger_mfa:bool, role_it:str, role_rh:str, role_demandeur:str, demandeur_membres_tenant:bool, secret_expire:str, ttl:int
+- RegleCorrespondanceOu : ou:str, type_id:int
 - RemiseCreeeOut : simulation:bool, resultat:cree|inchange, id:int?, id_externe:str, signee:bool, materiel_ids:[int], besoins_soldes:[int], charte_jointe:bool, confirmation:ConfirmationProposeeOut?
 - RemiseOut : id:int, id_externe:str?, salarie_id_externe:str?, entite_code:str?, type:remise|echange, statut:en_cours|restitue, signee:bool, date_remise:date-time, date_signature:date-time?, date_restitution:date-time?, charte_jointe:bool, materiels:[MaterielRemiseOut], besoins_soldes:[int], documents:[remise|restitution|echange]
 - RenouvellementOut : id:int, type:str?, marque:str?, modele:str?, numero_serie:str?, identifiant_interne:str?, statut:AssetStatus, entite:str?, echeance:date, jours:int, situation:en_retard|ce_mois|a_venir

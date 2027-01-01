@@ -51,6 +51,7 @@ import {
   fusionnerBilansAcceptation,
   identifiantInterneFiche,
   libelleMachineDecision,
+  preRemplirTypesProposes,
   retirerLignesTraiteesSelection,
   validerAcceptation,
   validerAcceptationEvolution,
@@ -133,6 +134,8 @@ export default function ChangementsEdr() {
       definirChangementsEdr(ch?.source_active ? visibles.length : 0);
       const clesValides = new Set(visibles.filter((p) => p.genre === "nouvelle_machine").map(cleProposition));
       setSelection((cur) => new Set([...cur].filter((k) => clesValides.has(k))));
+      const typesListe = Array.isArray(ts) ? ts : [];
+      setTypesParCle((cur) => preRemplirTypesProposes(visibles, cur, typesListe));
       const clesNomsValides = new Set(visibles.filter((p) => p.genre === "nom_change").map(cleProposition));
       setSelectionNoms((cur) => new Set([...cur].filter((k) => clesNomsValides.has(k))));
       const clesChoixValides = new Set(visibles.filter(estGenreChoixFiche).map(cleProposition));

@@ -110,6 +110,8 @@ def modifier_reglages_edr(
 ):
     valeurs = data.model_dump(exclude_unset=True)
     actuelles = {champ: valeurs.pop(f"{champ}_actuelle", None) for champ in edr_socle.DUREES_CONSERVATION}
+    if "correspondance_ou" in valeurs:
+        edr_socle.verrouiller_brique(session)
     appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
     avant = edr_socle.lire_reglages(session)
     if any(
