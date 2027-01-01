@@ -243,8 +243,13 @@ try:
             sdb.commit()
             p_pg_id = p_pg.id
 
-        s_del_ko, _ = call("DELETE", f"/users/{u_tmp_id}", token=adm)
-        show("PostgreSQL DELETE /users/{id} avec preparation active -> 409", s_del_ko == 409, s_del_ko)
+        s_del_ko, b_del_ko = call("DELETE", f"/users/{u_tmp_id}", token=adm)
+        detail_del_ko = (b_del_ko or {}).get("detail", "") if isinstance(b_del_ko, dict) else str(b_del_ko)
+        show(
+            "PostgreSQL DELETE /users/{id} avec preparation active -> 409 (cite preparation)",
+            s_del_ko == 409 and "pr\u00e9paration" in detail_del_ko.lower(),
+            (s_del_ko, detail_del_ko),
+        )
 
         s_ann, _ = call("POST", f"/assignments/preparations/{p_pg_id}/annuler", token=adm)
         assert s_ann == 200, s_ann

@@ -161,13 +161,13 @@ def _empreinte_situation(
 
 
 def _resoudre_policy(
-    session: Session, user: User, joindre_charte: bool, policy_id: int | None, scope: Scope | None = None,
+    session: Session, user: User, joindre_charte: bool, policy_id: int | None, scope: Scope,
 ) -> Policy | None:
     if not joindre_charte:
         return None
     if policy_id is not None:
         policy = session.get(Policy, policy_id)
-        hors_portee = scope is not None and policy is not None and policy.entite_id is not None and not scope.allows(policy.entite_id)
+        hors_portee = policy is not None and policy.entite_id is not None and not scope.allows(policy.entite_id)
         if not policy or policy.statut != "active" or not policy.fichier_ref or hors_portee:
             raise Refus(422, "Charte inconnue ou archivée")
         return policy
@@ -442,6 +442,7 @@ def expirer_et_purger(session: Session, maintenant: datetime | None = None) -> d
             select(PreparationActif).where(PreparationActif.preparation_id == prep.id)
         ).all():
             session.delete(pa)
+        session.flush()
         for lien in session.exec(
             select(ExternalLink).where(
                 ExternalLink.objet == "preparation_mouvement",
@@ -523,6 +524,7 @@ def supprimer_preparations_salarie(session: Session, user_id: int) -> int:
             select(PreparationActif).where(PreparationActif.preparation_id == prep.id)
         ).all():
             session.delete(pa)
+        session.flush()
         for lien in session.exec(
             select(ExternalLink).where(
                 ExternalLink.objet == "preparation_mouvement",

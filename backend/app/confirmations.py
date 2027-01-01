@@ -866,13 +866,13 @@ def _anciens_echanges_lus(session: Session, contenu: dict, portee) -> str | None
     return " ; ".join(lignes) or None
 
 
-def _charte_echange_lue(session: Session, contenu: dict, user: User, portee=None) -> str:
+def _charte_echange_lue(session: Session, contenu: dict, user: User, portee) -> str:
     if not contenu.get("joindre_charte"):
         return "Non jointe"
     policy_id = contenu.get("policy_id")
     if policy_id is not None:
         policy = session.get(Policy, policy_id)
-        if policy is None or (portee is not None and policy.entite_id is not None and not portee.allows(policy.entite_id)):
+        if policy is None or (policy.entite_id is not None and not portee.allows(policy.entite_id)):
             return "introuvable"
     else:
         policy = resolve_policy(session, user.entite_id)
