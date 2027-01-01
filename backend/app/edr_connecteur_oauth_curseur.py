@@ -509,6 +509,7 @@ class ConnecteurOAuthCurseur:
         # Minimisation stricte : ni IP, ni MAC, ni utilisateur, ni alerte.
         # Projection au fil des pages : seuls les champs utiles sont conserves en memoire.
         limite_futur = utcnow() + timedelta(days=1)
+        regles_ou = edr_moteur.preparer_regles_ou(correspondance_ou)
         machines_par_id: dict[str, dict] = {}
         for item in self._iterer_elements(
             client,
@@ -557,8 +558,8 @@ class ConnecteurOAuthCurseur:
             ou_propre = edr_moteur.nettoyer_ou_edr(ad_machine.get("ou"))
             a_ou = ou_propre is not None
             type_propose_id = (
-                edr_moteur.resoudre_type_propose_ou(ou_propre, correspondance_ou)
-                if a_ou
+                edr_moteur.resoudre_type_propose_ou_preparees(ou_propre, regles_ou)
+                if a_ou and regles_ou
                 else None
             )
             del ou_propre

@@ -187,6 +187,84 @@ def test_moteur_dn_exact_parent_priorite():
     assert edr_moteur.resoudre_type_propose_ou("ou = portables , ou = postes , dc = exemple , dc = test", regles) == 2
 
 
+def test_moteur_dn_prefixe_cn_et_dc():
+    regles = [
+        {"ou": "DC=exemple,DC=test", "type_id": 1},
+        {"ou": "OU=Postes,DC=exemple,DC=test", "type_id": 2},
+    ]
+    # Regle OU=... reconnait une machine dont le DN commence par CN=...
+    assert (
+        edr_moteur.resoudre_type_propose_ou("CN=POSTE-1,OU=Postes,DC=exemple,DC=test", regles)
+        == 2
+    )
+    # Regle DC=... correspond a OU=Postes,DC=... et a CN=POSTE-1,OU=Autres,DC=...
+    assert (
+        edr_moteur.resoudre_type_propose_ou("OU=Autres,DC=exemple,DC=test", regles)
+        == 1
+    )
+    assert (
+        edr_moteur.resoudre_type_propose_ou("CN=POSTE-1,OU=Autres,DC=exemple,DC=test", regles)
+        == 1
+    )
+    assert (
+        edr_moteur.resoudre_type_propose_ou("OU=Postes,DC=exemple,DC=test", [{"ou": "DC=exemple,DC=test", "type_id": 1}])
+        == 1
+    )
+    # La regle la plus precise l'emporte, y compris avec CN= en tete
+    regles_avec_cn = regles + [{"ou": "CN=POSTE-1,OU=Postes,DC=exemple,DC=test", "type_id": 3}]
+    assert (
+        edr_moteur.resoudre_type_propose_ou("CN=POSTE-1,OU=Postes,DC=exemple,DC=test", regles_avec_cn)
+        == 3
+    )
+    # Cles canoniques en mode dn pour CN= et DC= (insensible a la casse et aux espaces autour de =)
+    assert edr_moteur.cle_normalisee_ou("CN=POSTE-1, OU=Postes, DC=exemple, DC=test") == (
+        "dn:cn=poste-1,ou=postes,dc=exemple,dc=test"
+    )
+    assert edr_moteur.cle_normalisee_ou("dc = exemple , dc = test") == "dn:dc=exemple,dc=test"
+
+
+def test_collecte_normalise_regles_ou_une_seule_fois(monkeypatch):
+    regles = [
+        {"ou": "DC=exemple,DC=test", "type_id": 1},
+        {"ou": "OU=Postes,DC=exemple,DC=test", "type_id": 2},
+        {"ou": "OU=Portables,OU=Postes,DC=exemple,DC=test", "type_id": 3},
+    ]
+    preparees = edr_moteur.preparer_regles_ou(regles)
+    assert (
+        edr_moteur.resoudre_type_propose_ou_preparees(
+            "CN=POSTE-1,OU=Portables,OU=Postes,DC=exemple,DC=test", preparees
+        )
+        == 3
+    )
+
+    appels = []
+    original = edr_moteur._segments_ou
+
+    def compter(brut: str):
+        appels.append(brut)
+        return original(brut)
+
+    monkeypatch.setattr(edr_moteur, "_segments_ou", compter)
+
+    endpoints = [
+        _endpoint_fictif(f"m-perf-{i}", f"POSTE-PERF-{i}", ou=f"CN=POSTE-PERF-{i},OU=Postes,DC=exemple,DC=test")
+        for i in range(5)
+    ]
+    conn = adaptateur.ConnecteurOAuthCurseur()
+    collecte = conn.collecter(
+        _FauxClientHttp(endpoints),
+        client_id="cid",
+        client_secret="csec",
+        account_id="acc",
+        lire_cves=False,
+        lire_logiciels=False,
+        correspondance_ou=regles,
+    )
+    assert all(m.type_propose_id == 2 for m in collecte.machines)
+    # 3 regles normalisees une fois + 5 OU machines = 8 appels (jamais 5 * (1 + 3) = 20)
+    assert len(appels) == len(regles) + len(endpoints)
+
+
 def test_moteur_dn_virgule_echappee_c28_11():
     regles = [
         {"ou": r"OU=Postes\, atelier,DC=exemple,DC=test", "type_id": 10},

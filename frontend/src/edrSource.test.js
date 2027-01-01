@@ -1009,10 +1009,33 @@ test("Etape 6 (C28) : normalisation cle OU (DN, virgule echappee, chemin) et val
     "dn:ou=portables,ou=postes,dc=exemple,dc=test",
   );
   assert.equal(
+    normaliserCleOuEdr("CN=POSTE-1, OU=Postes, DC=exemple, DC=test"),
+    "dn:cn=poste-1,ou=postes,dc=exemple,dc=test",
+  );
+  assert.equal(
+    normaliserCleOuEdr("DC=exemple, DC=test"),
+    "dn:dc=exemple,dc=test",
+  );
+  assert.equal(
     normaliserCleOuEdr("OU=Postes\\, atelier,DC=exemple,DC=test"),
     "dn:ou=postes\\, atelier,dc=exemple,dc=test",
   );
   assert.equal(normaliserCleOuEdr("Postes\\Portables"), "path:postes/portables");
+
+  // Doublon detecte aussi sur CN= et DC= en tete
+  const doublonCn = validerCorrespondanceOuEdr([
+    { ou: "CN=POSTE-1,OU=Postes,DC=exemple,DC=test", type_id: 1 },
+    { ou: "cn = poste-1 , ou = postes , dc = exemple , dc = test", type_id: 2 },
+  ]);
+  assert.equal(doublonCn.valide, false);
+  assert.ok(doublonCn.erreurs[1]);
+
+  const doublonDc = validerCorrespondanceOuEdr([
+    { ou: "DC=exemple,DC=test", type_id: 1 },
+    { ou: "dc = exemple , dc = test", type_id: 2 },
+  ]);
+  assert.equal(doublonDc.valide, false);
+  assert.ok(doublonDc.erreurs[1]);
 
   const ok = validerCorrespondanceOuEdr([
     { ou: "OU=Postes\\, atelier,DC=exemple,DC=test", type_id: 2 },

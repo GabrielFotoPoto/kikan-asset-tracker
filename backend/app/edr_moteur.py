@@ -74,7 +74,7 @@ _HEX32_RX = re.compile(r"^[0-9a-f]{32}$")
 MAX_REGLES_CORRESPONDANCE_OU = 100
 MAX_LONGUEUR_MOTIF_OU = 255
 MAX_LONGUEUR_OU_EDR = 512
-_OU_DN_PREFIX_RX = re.compile(r"^ou\s*=", re.IGNORECASE)
+_OU_DN_PREFIX_RX = re.compile(r"^(?:ou|cn|dc)\s*=", re.IGNORECASE)
 _OU_CONTROLE_RX = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
 
@@ -210,7 +210,7 @@ def _decouper_dn_ou(brut: str) -> tuple[str, ...]:
 
 
 def _segments_ou(brut: str) -> tuple[str, tuple[str, ...]]:
-    """Normalise une OU en (mode, segments) : 'dn' pour un DN LDAP (OU=...), 'path' pour un chemin (/ ou \\)."""
+    """Normalise une OU en (mode, segments) : 'dn' pour un DN LDAP (OU=/CN=/DC=), 'path' pour un chemin (/ ou \\)."""
     texte = brut.strip()
     if not texte:
         return "path", ()
@@ -233,9 +233,32 @@ def cle_normalisee_ou(ou: str) -> str:
     return f"dn:{','.join(segs)}" if mode == "dn" else f"path:{'/'.join(segs)}"
 
 
-def resoudre_type_propose_ou(ou_edr: object, correspondance: Iterable[dict] | None) -> int | None:
-    """Resout le type_id propose d'apres l'OU machine : exacte ou parente, la regle la plus precise l'emporte."""
+def preparer_regles_ou(
+    correspondance: Iterable[dict] | None,
+) -> tuple[tuple[str, tuple[str, ...], int], ...]:
+    """Normalise une seule fois les regles {ou, type_id} en tuples (mode, segments, type_id)."""
     if not correspondance:
+        return ()
+    preparees: list[tuple[str, tuple[str, ...], int]] = []
+    for regle in correspondance:
+        if not isinstance(regle, dict):
+            continue
+        motif = regle.get("ou")
+        type_id = regle.get("type_id")
+        if not isinstance(motif, str) or isinstance(type_id, bool) or not isinstance(type_id, int):
+            continue
+        mode_r, segs_r = _segments_ou(motif)
+        if segs_r:
+            preparees.append((mode_r, segs_r, type_id))
+    return tuple(preparees)
+
+
+def resoudre_type_propose_ou_preparees(
+    ou_edr: object,
+    regles_preparees: Iterable[tuple[str, tuple[str, ...], int]] | None,
+) -> int | None:
+    """Resout le type_id propose d'apres l'OU machine et des regles preparees par preparer_regles_ou."""
+    if not regles_preparees:
         return None
     propre = nettoyer_ou_edr(ou_edr)
     if propre is None:
@@ -245,14 +268,7 @@ def resoudre_type_propose_ou(ou_edr: object, correspondance: Iterable[dict] | No
         return None
     meilleur_score = 0
     meilleur_type: int | None = None
-    for regle in correspondance:
-        if not isinstance(regle, dict):
-            continue
-        motif = regle.get("ou")
-        type_id = regle.get("type_id")
-        if not isinstance(motif, str) or isinstance(type_id, bool) or not isinstance(type_id, int):
-            continue
-        mode_r, segs_r = _segments_ou(motif)
+    for mode_r, segs_r, type_id in regles_preparees:
         if not segs_r or mode_r != mode_m or len(segs_r) > len(segs_m):
             continue
         correspond = (
@@ -264,6 +280,13 @@ def resoudre_type_propose_ou(ou_edr: object, correspondance: Iterable[dict] | No
             meilleur_score = len(segs_r)
             meilleur_type = type_id
     return meilleur_type
+
+
+def resoudre_type_propose_ou(ou_edr: object, correspondance: Iterable[dict] | None) -> int | None:
+    """Resout le type_id propose d'apres l'OU machine : exacte ou parente, la regle la plus precise l'emporte."""
+    if not correspondance:
+        return None
+    return resoudre_type_propose_ou_preparees(ou_edr, preparer_regles_ou(correspondance))
 
 
 def normaliser_numero_serie(valeur: str | None) -> str | None:

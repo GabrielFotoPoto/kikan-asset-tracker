@@ -184,3 +184,169 @@ test("etape 6 : bilan a 3 nombres sans libelle d'OU (normal et 0 reconnue)", asy
     });
   }
 });
+
+test("etape 6 : type prerempli dans Changements EDR, modifie a la main, conserve au rechargement et envoye a l'acceptation", async ({ page }) => {
+  const EMP_1 = "1".repeat(64);
+  const EMP_2 = "2".repeat(64);
+  let nbChargements = 0;
+  let ligne2Reportee = false;
+  let corpsAcceptation = null;
+
+  await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(["Ordinateur portable", "Ordinateur fixe", "Serveur"]),
+    }));
+  await page.route(/\/api\/entites$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]),
+    }));
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    nbChargements += 1;
+    const propositions = [
+      {
+        source_id: 1,
+        machine_edr_id: 201,
+        id_edr: "edr-port-01",
+        genre: "nouvelle_machine",
+        empreinte: EMP_1,
+        nom_hote: "ZZ-TEST-PORT-01",
+        numero_serie: "DEMO-SN-2001",
+        os_nom: "Windows 11",
+        os_type: "desktop",
+        os_version: "24H2",
+        type_propose: "Ordinateur portable",
+        categorie: "poste",
+        etat: "absente",
+        a_part: false,
+        groupable: true,
+        preselectionnable: true,
+        asset_id: null,
+        candidats_asset_ids: [],
+        avant: null,
+        apres: "ZZ-TEST-PORT-01",
+        derniere_vue_le: "2026-12-31T08:00:00Z",
+        jours_absence: null,
+        masquee: false,
+        decision: null,
+        jusqu_au: null,
+      },
+    ];
+    if (!ligne2Reportee) {
+      propositions.push({
+        source_id: 1,
+        machine_edr_id: 202,
+        id_edr: "edr-fixe-02",
+        genre: "nouvelle_machine",
+        empreinte: EMP_2,
+        nom_hote: "ZZ-TEST-FIXE-02",
+        numero_serie: "DEMO-SN-2002",
+        os_nom: "Windows 11",
+        os_type: "desktop",
+        os_version: "24H2",
+        type_propose: "Ordinateur fixe",
+        categorie: "poste",
+        etat: "absente",
+        a_part: false,
+        groupable: true,
+        preselectionnable: true,
+        asset_id: null,
+        candidats_asset_ids: [],
+        avant: null,
+        apres: "ZZ-TEST-FIXE-02",
+        derniere_vue_le: "2026-12-31T08:00:00Z",
+        jours_absence: null,
+        masquee: false,
+        decision: null,
+        jusqu_au: null,
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source_active: true,
+        mode_actif: "api",
+        source_injoignable: false,
+        avertissement: null,
+        derniere_lecture_le: "2026-12-31T08:00:00Z",
+        seuil_obsolescence_jours: 30,
+        total_propositions: propositions.length,
+        nb_masquees: ligne2Reportee ? 1 : 0,
+        compteurs_par_genre: { nouvelle_machine: propositions.length },
+        propositions,
+        rattachees: [],
+      }),
+    });
+  });
+  await page.route(/\/api\/edr\/changements\/plus-tard$/, (route) => {
+    ligne2Reportee = true;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ nb_decisions: 1 }),
+    });
+  });
+  await page.route(/\/api\/edr\/changements\/accepter$/, (route) => {
+    corpsAcceptation = JSON.parse(route.request().postData() || "{}");
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        nb_crees: 1,
+        nb_conflits: 0,
+        resultats: [
+          {
+            source_id: 1,
+            id_edr: "edr-port-01",
+            genre: "nouvelle_machine",
+            statut: "cree",
+            asset_id: 901,
+            identifiant_interne: "ZZ-TEST-PORT-01",
+            message: null,
+            proposition_actuelle: null,
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.goto("/materiel?vue=changements-edr");
+  const selectPort = page.getByLabel("Type pour ZZ-TEST-PORT-01");
+  const selectFixe = page.getByLabel("Type pour ZZ-TEST-FIXE-02");
+  await expect(selectPort).toHaveValue("Ordinateur portable");
+  await expect(selectFixe).toHaveValue("Ordinateur fixe");
+
+  const titreNouvelles = page.getByRole("heading", { name: "Nouvelles machines" });
+  await expect(page.getByRole("table", { name: "Nouvelles machines proposées" })).toBeVisible();
+  await capturer(page, "changements-type-propose", 1280, titreNouvelles);
+
+  // Modifier a la main le type prerempli de la premiere ligne
+  await selectPort.selectOption("Ordinateur fixe");
+  await expect(selectPort).toHaveValue("Ordinateur fixe");
+
+  // Declencher un rechargement des donnees de la page (Plus tard sur la seconde ligne)
+  const ligneFixe = page.getByRole("row", { name: /ZZ-TEST-FIXE-02/ });
+  await ligneFixe.getByRole("button", { name: "Plus tard" }).click();
+  await expect(page.getByText("ZZ-TEST-FIXE-02")).toHaveCount(0);
+  expect(nbChargements).toBeGreaterThanOrEqual(2);
+
+  // La valeur modifiee a la main est conservee malgre le rechargement
+  await expect(selectPort).toHaveValue("Ordinateur fixe");
+
+  // Accepter la ligne et verifier que la valeur modifiee part dans le POST
+  await page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-PORT-01" }).check();
+  await page.getByLabel("Entité").selectOption({ label: "ZZ-TEST-Entité A" });
+  await page.getByRole("button", { name: "Accepter la sélection..." }).click();
+  await page.getByRole("button", { name: "Créer les fiches" }).click();
+
+  await expect(page.getByRole("table", { name: "Bilan de l'import" })).toBeVisible();
+  expect(corpsAcceptation).not.toBeNull();
+  expect(corpsAcceptation.lignes).toHaveLength(1);
+  expect(corpsAcceptation.lignes[0].id_edr).toBe("edr-port-01");
+  expect(corpsAcceptation.lignes[0].type).toBe("Ordinateur fixe");
+});

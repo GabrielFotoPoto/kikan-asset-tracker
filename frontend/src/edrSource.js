@@ -50,7 +50,7 @@ export const MAX_REGLES_OU_EDR = 100;
 export const MAX_LONGUEUR_MOTIF_OU_EDR = 255;
 
 const ENTIER_STRICT = /^\d+$/;
-const OU_DN_PREFIX = /^ou\s*=/i;
+const OU_DN_PREFIX = /^(?:ou|cn|dc)\s*=/i;
 const OU_CONTROLE_OU_INVISIBLE = /[\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/;
 
 function decouperDnOuEdr(brut) {
