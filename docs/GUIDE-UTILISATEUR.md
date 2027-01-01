@@ -44,7 +44,7 @@ entités et de leurs sous-entités. Ce qui est hors de leur périmètre n'appara
 Le menu de gauche est organisé en **5 espaces** selon votre rôle :
 
 - **Aujourd'hui** : écran d'accueil opérationnel (anciennement *Tableau de bord*) ;
-- **Parc** : *Matériel* en trois vues (sélecteur en haut de page) : *Inventaire*, *À renouveler* (informatique, avec compteur de retard) et *Prévisions* ; puis *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports et statistiques* ;
+- **Parc** : *Matériel* en quatre vues (sélecteur en haut de page) : *Inventaire*, *À renouveler* (informatique, avec compteur de retard), *Prévisions* et *Changements EDR* (informatique, avec compteur) ; puis *Besoins* (compteur pour informatique et lecture), *Remises*, *Rapports et statistiques* ;
 - **Personnes** : *Salariés* (compteur des arrivées prévues pour informatique et RH), *Entités*, *Accès et revues* (compteur d'anomalies), *Départs* (compteur des départs en cours pour informatique et RH), *Chartes* ;
 - **Support** (informatique uniquement) : accès direct aux tickets de support avec compteur des tickets ouverts ;
 - **Administration** (informatique uniquement, replié par défaut) : *Paramétrage*, *Comptes*, *RGPD*, *Import*, *Journal d'audit*, *Stockage et sauvegarde*.
@@ -195,6 +195,14 @@ Page **Matériel** : le bouton **Ajouter du matériel…**, en haut à droite, o
 - Les statuts **affecté**, **rendu** et **non restitué** viennent des remises, restitutions et constats de départ : on ne les saisit pas directement. Un matériel qui a déjà été remis ne se supprime pas ; on le passe en **réformé** (un matériel non restitué ne peut être ni réaffecté ni réformé tant qu'il n'est pas retrouvé).
 - **Sélection multiple** : une case par ligne, *Tout cocher (N)* (jusqu'à 500) et le filtre de type *Tous sauf ce type*. *Supprimer la sélection…* ouvre d'abord une fenêtre de confirmation avec le récapitulatif (ce qui serait supprimé, ce qui est refusé et pourquoi) ; *Réformer la sélection…* fonctionne de la même façon. La suppression d'un seul matériel (*Supprimer…* dans l'inspecteur) passe par la même fenêtre, le focus de départ sur *Annuler*.
 - **Retours en stock** : un matériel qui a déjà été remis, puis restitué et remis en stock, porte la pastille *Déjà remis, retour du …*. La case *Seulement les retours en stock*, dans la barre de filtres de la liste (visible par tous les rôles qui voient le matériel), les isole pour décider, matériel par matériel ou en lot, de les remettre en circulation ou de les réformer. Ce repérage est calculé à partir de l'historique des remises : il n'y a rien à saisir, et la pastille disparaît quand le matériel repart ou est réformé.
+- **Changements EDR** (vue *Changements EDR* sous *Parc > Matériel*, réservée au rôle `informatique`) : rassemble les propositions calculées à partir de la source EDR (vues *À valider* avec filtres par genre et catégorie, et *Vus par Kikan seulement*). Rien n'est écrit dans une fiche sans validation : les nouvelles machines s'acceptent par lot (200 lignes au plus, type et entité choisis, bilan ligne par ligne), et la sélection rapide ne coche jamais un serveur, une machine virtuelle, un mobile sans série ni une machine *À classer*. Les gestes *Ignorer* et *Plus tard* masquent une proposition (rétablissable depuis la liste des décisions). Si une fiche ou une valeur a changé depuis l'affichage (409), rien n'est écrit pour la ligne et elle est réaffichée avec sa valeur actuelle. Lorsque la source est désactivée, un message le signale sans appel ; lorsqu'elle est injoignable, la dernière copie reste visible avec sa date et un avertissement.
+- **Encart « Vu par l'EDR »** (inspecteur d'un matériel, réservé au rôle `informatique`) : affiche les informations techniques lues par la source EDR (nom d'hôte, numéro de série, système et version, dernière vue) avec la date de lecture, sans modifier la fiche Kikan.
+
+![Écran Changements EDR](captures/edr-changements-a-valider.png)
+
+![Bilan d'import EDR avec un conflit](captures/edr-changements-bilan-conflit.png)
+
+![Encart Vu par l'EDR dans l'inspecteur d'un matériel](captures/edr-vu-par-edr.png)
 
 ### 5.4 Remettre du matériel (informatique)
 
