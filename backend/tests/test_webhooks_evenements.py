@@ -237,8 +237,11 @@ def _remise(session, user, nb_actifs=1):
 
 def _recus_factices(monkeypatch):
     """PDF, scellement et rangement factices : le test vise le depot d'evenement, pas la generation de recu."""
+    from app import preparations_service
+
     for module in (assignments, lifecycle):
         monkeypatch.setattr(module, "prepare_signature", lambda consent, image: (None, {}, "confirmation"))
+    for module in (assignments, lifecycle, preparations_service):
         monkeypatch.setattr(module, "build_receipt", lambda **kw: b"%PDF-1.4 zz")
         monkeypatch.setattr(module, "seal_pdf", lambda pdf, reason=None, name=None: b"%PDF-1.4 scelle")
         monkeypatch.setattr(module, "store_document", lambda *a, **kw: "ZZ-TEST/2026/zz.pdf")
