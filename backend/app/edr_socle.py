@@ -567,7 +567,9 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
         ids_a_raz = verrouiller_edr_machines(session, col(EdrMachine.type_propose_id).is_not(None))
         if ids_a_raz:
             session.execute(
-                update(EdrMachine).where(col(EdrMachine.id).in_(ids_a_raz)).values(type_propose_id=None)
+                update(EdrMachine)
+                .where(col(EdrMachine.type_propose_id).is_not(None))
+                .values(type_propose_id=None)
             )
     return lire_reglages(session)
 

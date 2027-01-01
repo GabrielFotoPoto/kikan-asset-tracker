@@ -16,6 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Tests TDD pour l'etape 6/10 EDR : type de materiel propose d'apres l'unite d'organisation (C28.1 a C28.11).
 SQLite memoire, donnees fictives ZZ-TEST-* / exemple.test uniquement, aucun appel reseau. ASCII strict."""
+import asyncio
 from datetime import date, datetime, timedelta
 import json
 import os
@@ -27,18 +28,23 @@ os.environ.setdefault("KIKAN_ENV", "development")
 from fastapi import HTTPException  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 import pytest  # noqa: E402
+from sqlalchemy import event  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
 from app import (  # noqa: E402
+    apitoken,
     appsettings,
+    auth,
+    db,
     edr_changements,
     edr_connecteur_oauth_curseur as adaptateur,
     edr_import,
     edr_moteur,
     edr_socle,
     edr_sync,
+    main,
 )
 from app.apitoken import ApiAuth  # noqa: E402
 from app.models import (  # noqa: E402
@@ -713,3 +719,239 @@ def test_c28_10_bilan_ou_trois_nombres_sans_libelle(env):
         for entry in s.exec(select(AuditLog)).all():
             assert "OU=" not in (entry.detail or "")
             assert "Autre-Secret" not in (entry.detail or "")
+
+
+# --- Retouche 1 : remise a NULL sans clause IN non bornee, sous verrou ---
+
+
+def test_enregistrer_reglages_raz_sans_clause_in_non_bornee(env, monkeypatch):
+    t_fixe = env["t_fixe"]
+    t_port = env["t_port"]
+
+    with Session(env["engine"]) as s:
+        src = EdrSource(nom="API EDR", mode="api")
+        s.add(src)
+        s.flush()
+        for i in range(4):
+            s.add(
+                EdrMachine(
+                    source_id=int(src.id),
+                    id_edr=f"id-raz-{i}",
+                    nom_hote=f"POSTE-RAZ-{i}",
+                    derniere_vue_le=datetime(2026, 12, 31, 8, 0, 0),
+                    type_propose_id=t_fixe if i < 3 else None,
+                )
+            )
+        s.commit()
+
+    appels_verrou: list[int] = []
+    verrou_orig = edr_socle.verrouiller_edr_machines
+
+    def _spy_verrou(session, filtre, **kw):
+        ids = verrou_orig(session, filtre, **kw)
+        appels_verrou.append(len(ids))
+        return ids
+
+    monkeypatch.setattr(edr_socle, "verrouiller_edr_machines", _spy_verrou)
+
+    updates_sql: list[tuple[str, object]] = []
+
+    def _capturer_sql(_conn, _cursor, statement, parameters, _context, _executemany):
+        if "UPDATE edr_machines" in statement:
+            updates_sql.append((statement, parameters))
+
+    event.listen(env["engine"], "before_cursor_execute", _capturer_sql)
+    try:
+        with Session(env["engine"]) as s:
+            edr_socle.enregistrer_reglages(
+                s,
+                {"correspondance_ou": [{"ou": "OU=Portables,DC=exemple,DC=test", "type_id": t_port}]},
+            )
+            s.commit()
+
+        assert appels_verrou == [3]
+        assert len(updates_sql) == 1
+        sql_update, _params = updates_sql[0]
+        assert " IN (" not in sql_update.upper()
+        assert "TYPE_PROPOSE_ID IS NOT NULL" in sql_update.upper()
+
+        with Session(env["engine"]) as s:
+            valeurs = s.exec(select(EdrMachine.type_propose_id)).all()
+            assert len(valeurs) == 4
+            assert all(v is None for v in valeurs)
+
+        # Second changement alors que tout est deja NULL : aucun UPDATE inutile
+        updates_sql.clear()
+        appels_verrou.clear()
+        with Session(env["engine"]) as s:
+            edr_socle.enregistrer_reglages(s, {"correspondance_ou": []})
+            s.commit()
+        assert appels_verrou == [0]
+        assert updates_sql == []
+    finally:
+        event.remove(env["engine"], "before_cursor_execute", _capturer_sql)
+
+
+# --- Retouche 2 : tests HTTP ASGI sur PUT /edr/reglages et PUT /v1/edr/reglages ---
+
+
+def _appeler_asgi(app, path: str, method: str = "PUT", corps: dict | None = None) -> tuple[int, bytes]:
+    """Appel ASGI minimal, sans httpx ni TestClient."""
+    charge = b"" if corps is None else json.dumps(corps).encode("utf-8")
+    scope = {
+        "type": "http",
+        "method": method,
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")] if corps is not None else [],
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 12345),
+    }
+    statut = 0
+    morceaux: list[bytes] = []
+    livre = False
+
+    async def receive():
+        nonlocal livre
+        if livre:
+            return {"type": "http.disconnect"}
+        livre = True
+        return {"type": "http.request", "body": charge, "more_body": False}
+
+    async def send(message):
+        nonlocal statut
+        if message["type"] == "http.response.start":
+            statut = message["status"]
+        elif message["type"] == "http.response.body":
+            morceaux.append(message.get("body", b""))
+
+    asyncio.run(app(scope, receive, send))
+    return statut, b"".join(morceaux)
+
+
+def test_http_put_edr_reglages_correspondance_ou(env):
+    t_fixe = env["t_fixe"]
+    t_port = env["t_port"]
+    regle_initiale = [{"ou": "OU=Postes,DC=exemple,DC=test", "type_id": t_fixe}]
+
+    def _override_session():
+        with Session(env["engine"]) as s:
+            yield s
+
+    with Session(env["engine"]) as s:
+        it = s.get(Account, env["comptes"]["informatique"])
+        rh = s.get(Account, env["comptes"]["rh"])
+        lect = s.get(Account, env["comptes"]["lecture"])
+        dem = s.get(Account, env["comptes"]["demandeur"])
+
+    main.app.dependency_overrides[db.get_session] = _override_session
+    try:
+        # 1. Valeur valide enregistree et persistee (role informatique)
+        main.app.dependency_overrides[auth.get_current_account] = lambda: it
+        st, body = _appeler_asgi(main.app, "/edr/reglages", "PUT", {"correspondance_ou": regle_initiale})
+        assert st == 200
+        assert json.loads(body)["correspondance_ou"] == regle_initiale
+        with Session(env["engine"]) as s:
+            assert edr_socle.lire_reglages(s)["correspondance_ou"] == regle_initiale
+
+        # 2. Doublon refuse en 422 sans rien ecrire
+        doublon = [
+            {"ou": "OU=Portables,DC=exemple,DC=test", "type_id": t_port},
+            {"ou": "ou = portables , dc = exemple , dc = test", "type_id": t_fixe},
+        ]
+        st_dup, _ = _appeler_asgi(main.app, "/edr/reglages", "PUT", {"correspondance_ou": doublon})
+        assert st_dup == 422
+        with Session(env["engine"]) as s:
+            assert edr_socle.lire_reglages(s)["correspondance_ou"] == regle_initiale
+
+        # 3. Plus de 100 regles refuse en 422 sans rien ecrire
+        trop = [{"ou": f"OU=Groupe-{i},DC=exemple,DC=test", "type_id": t_port} for i in range(101)]
+        st_trop, _ = _appeler_asgi(main.app, "/edr/reglages", "PUT", {"correspondance_ou": trop})
+        assert st_trop == 422
+        with Session(env["engine"]) as s:
+            assert edr_socle.lire_reglages(s)["correspondance_ou"] == regle_initiale
+
+        # 4. Refus hors role informatique (404 neutre) sans rien ecrire
+        for compte_hors_droit in (rh, lect, dem):
+            main.app.dependency_overrides[auth.get_current_account] = lambda c=compte_hors_droit: c
+            st_404, _ = _appeler_asgi(
+                main.app,
+                "/edr/reglages",
+                "PUT",
+                {"correspondance_ou": [{"ou": "OU=Autres,DC=exemple,DC=test", "type_id": t_port}]},
+            )
+            assert st_404 == 404
+        with Session(env["engine"]) as s:
+            assert edr_socle.lire_reglages(s)["correspondance_ou"] == regle_initiale
+    finally:
+        main.app.dependency_overrides.clear()
+
+
+def test_http_put_v1_edr_reglages_correspondance_ou(env):
+    t_fixe = env["t_fixe"]
+    t_port = env["t_port"]
+    regle_initiale = [{"ou": "OU=Portables,DC=exemple,DC=test", "type_id": t_port}]
+
+    def _override_session():
+        with Session(env["engine"]) as s:
+            yield s
+
+    with Session(env["engine"]) as s:
+        tok = s.get(ApiToken, env["token_id"])
+        auth_ecriture = ApiAuth(
+            token=tok,
+            scope=_SCOPE_TOUT,
+            droits=frozenset({"edr_lecture", "edr_ecriture"}),
+        )
+        auth_lecture_seule = ApiAuth(
+            token=tok,
+            scope=_SCOPE_TOUT,
+            droits=frozenset({"edr_lecture"}),
+        )
+
+    main.app.dependency_overrides[db.get_session] = _override_session
+    try:
+        # 1. Valeur valide enregistree et persistee (droit edr_ecriture)
+        main.app.dependency_overrides[apitoken.api_auth] = lambda: auth_ecriture
+        st, body = _appeler_asgi(main.app, "/v1/edr/reglages", "PUT", {"correspondance_ou": regle_initiale})
+        assert st == 200
+        donnees = json.loads(body)
+        assert donnees["correspondance_ou"] == regle_initiale
+        assert donnees["simulation"] is False
+        with Session(env["engine"]) as s:
+            assert edr_socle.lire_reglages(s)["correspondance_ou"] == regle_initiale
+
+        # 2. Doublon refuse en 422 sans rien ecrire
+        doublon = [
+            {"ou": "OU=Postes,DC=exemple,DC=test", "type_id": t_fixe},
+            {"ou": "ou = postes , dc = exemple , dc = test", "type_id": t_port},
+        ]
+        st_dup, _ = _appeler_asgi(main.app, "/v1/edr/reglages", "PUT", {"correspondance_ou": doublon})
+        assert st_dup == 422
+        with Session(env["engine"]) as s:
+            assert edr_socle.lire_reglages(s)["correspondance_ou"] == regle_initiale
+
+        # 3. Plus de 100 regles refuse en 422 sans rien ecrire
+        trop = [{"ou": f"OU=Groupe-{i},DC=exemple,DC=test", "type_id": t_fixe} for i in range(101)]
+        st_trop, _ = _appeler_asgi(main.app, "/v1/edr/reglages", "PUT", {"correspondance_ou": trop})
+        assert st_trop == 422
+        with Session(env["engine"]) as s:
+            assert edr_socle.lire_reglages(s)["correspondance_ou"] == regle_initiale
+
+        # 4. Refus sans droit edr_ecriture (403) sans rien ecrire
+        main.app.dependency_overrides[apitoken.api_auth] = lambda: auth_lecture_seule
+        st_403, _ = _appeler_asgi(
+            main.app,
+            "/v1/edr/reglages",
+            "PUT",
+            {"correspondance_ou": [{"ou": "OU=Autres,DC=exemple,DC=test", "type_id": t_fixe}]},
+        )
+        assert st_403 == 403
+        with Session(env["engine"]) as s:
+            assert edr_socle.lire_reglages(s)["correspondance_ou"] == regle_initiale
+    finally:
+        main.app.dependency_overrides.clear()
