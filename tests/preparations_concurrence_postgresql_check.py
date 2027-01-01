@@ -164,7 +164,7 @@ try:
     show("carte de validation complete",
          s_carte == 200
          and "ZZ745Prenom ZZ745Nom" in (recap.get("salarie") or "")
-         and f"ZZ745-NV-{suf}" in (recap.get("materiel") or "")
+         and f"ZZ745-NV-{suf}" in (recap.get("nouveaux_materiels") or "")
          and f"ZZ745-ANC-{suf}" in (recap.get("anciens_materiels") or "")
          and "anciens" in recap,
          recap)

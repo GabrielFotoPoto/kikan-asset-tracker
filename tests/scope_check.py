@@ -606,12 +606,14 @@ show("toute route de lecture de donnees passe par le filtre de portee (%d routes
 # Cloisonnement /v1/preparations-signature et /assignments/preparations (#745) :
 # un jeton EA ou un informaticien limite a EA ne voit pas une preparation sur EB (404 et absente de la liste)
 import datetime as _dt745
-from fastapi.testclient import TestClient  # noqa: E402
+from types import SimpleNamespace as _NS745
+from fastapi import HTTPException as _HTTPExc745  # noqa: E402
 from sqlmodel import Session as _Session745  # noqa: E402
 from app import preparations_service as _prep_svc745  # noqa: E402
 from app.db import engine as _engine745  # noqa: E402
-from app.models import PreparationActif as _PrepActif745, PreparationMouvement as _PrepMvt745, User as _User745  # noqa: E402
-from app.scope import GLOBAL as _GLOBAL745, expand_scope as _expand_scope745, scope_dep as _scope_dep_fn745  # noqa: E402
+from app.models import Account as _Account745, PreparationActif as _PrepActif745, PreparationMouvement as _PrepMvt745, Role as _Role745, User as _User745  # noqa: E402
+from app.routers import assignments as _asg_router745  # noqa: E402
+from app.scope import GLOBAL as _GLOBAL745, expand_scope as _expand_scope745  # noqa: E402
 
 _exp745 = (_dt745.date.today() + _dt745.timedelta(days=2)).isoformat()
 s_tg, r_tg = j("POST", "/integrations/tokens", {
@@ -642,25 +644,25 @@ if s_tg in (200, 201) and s_ta in (200, 201):
              s_lst_a == 200 and isinstance(r_lst_a, list) and all(p["id"] != _prep_eb_id for p in r_lst_a),
              (s_lst_a, [p["id"] for p in (r_lst_a if isinstance(r_lst_a, list) else [])]))
 
-        app.dependency_overrides[_scope_dep_fn745] = lambda: _ea_scope
-        try:
-            _tc745 = TestClient(app)
-            _hdr_it = {"Authorization": f"Bearer {IT}"}
-            r_list = _tc745.get("/assignments/preparations", headers=_hdr_it)
+        with _Session745(_engine745) as _s745:
+            _acc_it = _Account745(id=999999, username="sec_sc_it", role=_Role745.informatique, password_hash="x")
+            _rows_ea = _asg_router745.list_preparations(session=_s745, scope=_ea_scope)
             show("/assignments/preparations informaticien limite EA : preparation EB absente",
-                 r_list.status_code == 200 and all(p["id"] != _prep_eb_id for p in r_list.json()),
-                 (r_list.status_code, r_list.text[:120]))
-            r_det = _tc745.get(f"/assignments/preparations/{_prep_eb_id}", headers=_hdr_it)
-            show("/assignments/preparations/{id} EB avec informaticien limite EA -> 404",
-                 r_det.status_code == 404, r_det.status_code)
-            r_ann = _tc745.post(f"/assignments/preparations/{_prep_eb_id}/annuler", headers=_hdr_it)
-            show("/assignments/preparations/{id}/annuler EB avec informaticien limite EA -> 404",
-                 r_ann.status_code == 404, r_ann.status_code)
-            r_sig = _tc745.post(f"/assignments/preparations/{_prep_eb_id}/signer", json={"consent": True}, headers=_hdr_it)
-            show("/assignments/preparations/{id}/signer EB avec informaticien limite EA -> 404",
-                 r_sig.status_code == 404, r_sig.status_code)
-        finally:
-            app.dependency_overrides.pop(_scope_dep_fn745, None)
+                 all(p["id"] != _prep_eb_id for p in _rows_ea), [p["id"] for p in _rows_ea])
+            for _label, _fn in [
+                ("GET /assignments/preparations/{id}", lambda: _asg_router745.get_preparation(_prep_eb_id, session=_s745, scope=_ea_scope)),
+                ("POST /assignments/preparations/{id}/annuler", lambda: _asg_router745.annuler_preparation(_prep_eb_id, session=_s745, account=_acc_it, scope=_ea_scope)),
+                ("POST /assignments/preparations/{id}/signer", lambda: _asg_router745.signer_preparation(
+                    _prep_eb_id, _asg_router745.SignerPreparationRequest(consent=True),
+                    _NS745(headers={}, client=_NS745(host="127.0.0.1")), session=_s745, account=_acc_it, scope=_ea_scope,
+                )),
+            ]:
+                _code745 = None
+                try:
+                    _fn()
+                except _HTTPExc745 as _exc745:
+                    _code745 = _exc745.status_code
+                show(f"{_label} EB avec informaticien limite EA -> 404", _code745 == 404, _code745)
     finally:
         if _prep_eb_id is not None:
             with _Session745(_engine745) as _s745:
