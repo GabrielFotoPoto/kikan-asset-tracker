@@ -299,9 +299,16 @@ export function fichesKikanPourProposition(p, assetsParId) {
 
 export function identifiantInterneFiche(p, assetsParId) {
   if (!p || p.asset_id == null) return null;
+  if (p.identifiant_interne_actuel) return p.identifiant_interne_actuel;
   const id = Number(p.asset_id);
   const asset = assetsParId instanceof Map ? assetsParId.get(id) : assetsParId?.[id];
-  return asset?.identifiant_interne || p.identifiant_interne_actuel || null;
+  return asset?.identifiant_interne || null;
+}
+
+export function cleResumeBilan(geste) {
+  return geste === "evolutions"
+    ? "materiel.edr.bilan_resume_appliquees"
+    : "materiel.edr.bilan_resume";
 }
 
 export function libelleMachineDecision(decision, propositions) {

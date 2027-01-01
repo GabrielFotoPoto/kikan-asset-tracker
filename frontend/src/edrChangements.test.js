@@ -25,6 +25,7 @@ import {
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
   cleProposition,
+  cleResumeBilan,
   cocherAbsentesAffichees,
   doitChargerKikanSeulement,
   droitsChangementsEdr,
@@ -142,15 +143,28 @@ test("PR 4 : validerAcceptationEvolution (unitaire, choix obligatoire sans defau
   });
 });
 
-test("identifiantInterneFiche renvoie l'etiquette actuelle de la fiche (distincte de p.avant)", () => {
+test("identifiantInterneFiche privilegie identifiant_interne_actuel et retombe sur /assets sinon", () => {
   const assetsParId = new Map([
-    [7, { id: 7, identifiant_interne: "DEMO-ETIQ-042" }],
+    [7, { id: 7, identifiant_interne: "DEMO-ETIQ-ANCIEN" }],
     [8, { id: 8, identifiant_interne: null }],
   ]);
-  const pNom = prop({ genre: "nom_change", asset_id: 7, avant: "DEMO-PC-1", apres: "DEMO-PC-NEW" });
-  assert.equal(identifiantInterneFiche(pNom, assetsParId), "DEMO-ETIQ-042");
+  const pFrais = prop({
+    genre: "nom_change",
+    asset_id: 7,
+    identifiant_interne_actuel: "DEMO-ETIQ-FRAIS",
+    avant: "DEMO-PC-1",
+    apres: "DEMO-PC-NEW",
+  });
+  assert.equal(identifiantInterneFiche(pFrais, assetsParId), "DEMO-ETIQ-FRAIS");
+  const pSansActuel = prop({ genre: "nom_change", asset_id: 7, avant: "DEMO-PC-1", apres: "DEMO-PC-NEW" });
+  assert.equal(identifiantInterneFiche(pSansActuel, assetsParId), "DEMO-ETIQ-ANCIEN");
   assert.equal(identifiantInterneFiche(prop({ genre: "nom_change", asset_id: 8, identifiant_interne_actuel: "DEMO-FALLBACK" }), assetsParId), "DEMO-FALLBACK");
   assert.equal(identifiantInterneFiche(prop({ genre: "nom_change", asset_id: 8 }), assetsParId), null);
+});
+
+test("cleResumeBilan choisit le resume selon le geste demande, pas selon le nombre applique", () => {
+  assert.equal(cleResumeBilan("evolutions"), "materiel.edr.bilan_resume_appliquees");
+  assert.equal(cleResumeBilan("nouvelles"), "materiel.edr.bilan_resume");
 });
 
 test("preselection : jamais pour serveur, VM, mobile sans serie ou a_classer", () => {

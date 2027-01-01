@@ -35,6 +35,7 @@ import {
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
   cleProposition,
+  cleResumeBilan,
   cocherAbsentesAffichees,
   doitChargerKikanSeulement,
   estConflitChangement,
@@ -254,7 +255,7 @@ export default function ChangementsEdr() {
         if (nettoyerNoms) setSelectionNoms(new Set());
         if (modeBilan === "toujours") {
           setNomsBilan(noms);
-          setBilan(res);
+          setBilan({ ...res, geste: "evolutions" });
         } else {
           const premier = res?.resultats?.[0];
           if (premier?.genre === "nom_change" && premier.identifiant_interne) {
@@ -269,7 +270,7 @@ export default function ChangementsEdr() {
         if (bilan409) {
           setNomsBilan(noms);
           setConflit409(estConflitChangement(bilan409) ? "changement" : "generique");
-          setBilan(bilan409);
+          setBilan({ ...bilan409, geste: "evolutions" });
           setSelection((cur) => retirerLignesTraiteesSelection(cur, bilan409.resultats));
           setSelectionNoms((cur) => retirerLignesTraiteesSelection(cur, bilan409.resultats));
           setDonnees((cur) => (cur ? {
@@ -436,7 +437,7 @@ export default function ChangementsEdr() {
       try {
         const res = await api.post("/edr/changements/accepter", verif.payload);
         setNomsBilan(noms);
-        setBilan(res);
+        setBilan({ ...res, geste: "nouvelles" });
         setSelection(new Set());
         await charger();
       } catch (ex) {
@@ -444,7 +445,7 @@ export default function ChangementsEdr() {
         if (bilan409) {
           setNomsBilan(noms);
           setConflit409(estConflitChangement(bilan409) ? "changement" : "generique");
-          setBilan(bilan409);
+          setBilan({ ...bilan409, geste: "nouvelles" });
           setSelection((cur) => retirerLignesTraiteesSelection(cur, bilan409.resultats));
           setDonnees((cur) => (cur ? {
             ...cur,
@@ -977,14 +978,14 @@ export default function ChangementsEdr() {
         <section className="card">
           <p role="status">
             <strong>
-              {(bilan.nb_appliques || 0) > 0 && (bilan.nb_crees || 0) === 0
+              {cleResumeBilan(bilan.geste) === "materiel.edr.bilan_resume_appliquees"
                 ? t("materiel.edr.bilan_resume_appliquees", {
-                    appliquees: tn("materiel.edr.nb_appliquees", bilan.nb_appliques),
-                    conflits: tn("materiel.edr.nb_conflits", bilan.nb_conflits),
+                    appliquees: tn("materiel.edr.nb_appliquees", bilan.nb_appliques || 0),
+                    conflits: tn("materiel.edr.nb_conflits", bilan.nb_conflits || 0),
                   })
                 : t("materiel.edr.bilan_resume", {
-                    creees: tn("materiel.edr.nb_creees", bilan.nb_crees),
-                    conflits: tn("materiel.edr.nb_conflits", bilan.nb_conflits),
+                    creees: tn("materiel.edr.nb_creees", bilan.nb_crees || 0),
+                    conflits: tn("materiel.edr.nb_conflits", bilan.nb_conflits || 0),
                   })}
             </strong>
           </p>

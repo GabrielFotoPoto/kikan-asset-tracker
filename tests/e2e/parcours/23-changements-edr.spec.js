@@ -710,3 +710,83 @@ test("Changements EDR (PR 4) : etiquette actuelle distincte du nom EDR, suffixe 
   await page.getByRole("button", { name: "Revenir à la liste" }).click();
   await expect(page.getByRole("checkbox", { name: "Sélectionner DEMO-PC-NOUV-042" })).toBeChecked();
 });
+
+test("Changements EDR (PR 4) : lot de noms entierement refuse en 409 affiche le resume appliquees", async ({ page }) => {
+  const empDec = "6".repeat(64);
+  const empAcc = "7".repeat(64);
+
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source_active: true,
+        mode_actif: "api",
+        source_injoignable: false,
+        avertissement: null,
+        derniere_lecture_le: "2026-12-31T06:00:00Z",
+        seuil_obsolescence_jours: 30,
+        total_propositions: 1,
+        nb_masquees: 0,
+        compteurs_par_genre: { nom_change: 1 },
+        propositions: [
+          {
+            source_id: 1, machine_edr_id: 205, id_edr: "edr-nom-409", genre: "nom_change",
+            empreinte: empDec, empreinte_acceptation: empAcc,
+            nom_hote: "DEMO-PC-CONFLIT", numero_serie: "DEMO-SN-0409",
+            os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+            categorie: "poste", etat: null, a_part: false, groupable: true, preselectionnable: true,
+            asset_id: 45, identifiant_interne_actuel: "DEMO-ETIQ-045", candidats_asset_ids: [],
+            avant: "DEMO-ETIQ-045", apres: "DEMO-PC-CONFLIT",
+            derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+          },
+        ],
+        rattachees: [],
+      }),
+    }));
+  await page.route(/\/api\/assets$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        { id: 45, identifiant_interne: "DEMO-ETIQ-045", numero_serie: "DEMO-SN-0409", type: "PC portable", statut: "affecte" },
+      ]),
+    }));
+  await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(["PC portable"]) }));
+  await page.route(/\/api\/entites$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]) }));
+  await page.route(/\/api\/edr\/changements\/accepter$/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        nb_crees: 0,
+        nb_appliques: 0,
+        nb_conflits: 1,
+        resultats: [
+          {
+            source_id: 1,
+            id_edr: "edr-nom-409",
+            genre: "nom_change",
+            statut: "conflit",
+            asset_id: 45,
+            identifiant_interne: null,
+            message: "La proposition ou la fiche a changé depuis l'affichage.",
+            proposition_actuelle: null,
+          },
+        ],
+      }),
+    }));
+
+  await page.goto("/materiel?vue=changements-edr");
+  const tableauEvolutions = page.getByRole("table", { name: "Changements sur des fiches existantes" });
+  const ligneNom = tableauEvolutions.getByRole("row", { name: /Nom changé/ });
+  await ligneNom.getByRole("checkbox", { name: "Sélectionner DEMO-PC-CONFLIT" }).check();
+  await page.getByRole("button", { name: "Accepter les noms sélectionnés..." }).click();
+  await page.getByRole("dialog").getByRole("button", { name: /^Accepter$/ }).click();
+
+  const resume = page.getByRole("status").filter({ hasText: /conflit/ });
+  await expect(resume).toContainText("0 changement appliqué, 1 conflit.");
+  await expect(resume).not.toContainText("fiche créée");
+});
