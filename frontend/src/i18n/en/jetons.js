@@ -105,6 +105,8 @@ export default {
   "jetons.droit.tickets_edition.court": "Edit tickets",
   "jetons.droit.correctifs_appareils_ecriture.libelle": "Add devices to security patch tickets and update their status (IT, assistant token only, each action approved in Kikan)",
   "jetons.droit.correctifs_appareils_ecriture.court": "Follow up devices",
+  "jetons.droit.correctifs_deploiement_ecriture.libelle": "Approve the general deployment of a security patch ticket (IT, assistant token only, each action approved in Kikan)",
+  "jetons.droit.correctifs_deploiement_ecriture.court": "General deployment",
   "jetons.droit.correctifs_creation.libelle": "Create a security patch ticket from a public CERT-FR advisory (IT, global scope, assistant token only, each action approved in Kikan)",
   "jetons.droit.correctifs_creation.court": "Create patches from advisories",
   "jetons.droit.tickets_proposition.libelle": "Suggest the type, severity and title of a ticket it created, without modifying it (local AI)",

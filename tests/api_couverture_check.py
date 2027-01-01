@@ -438,8 +438,8 @@ if fichier is not None:
 
     deploiement = declarees.get("POST /tickets/{ticket_id}/correctif/deploiement", {})
     confirmable = ("POST", "/v1/tickets/{reference}/correctif/deploiement") in confirmation_regles.CONFIRMABLES
-    show("deploiement general : la note dit le refus de l'assistant tant que la route n'est pas confirmable",
-         confirmable or "jeton assistant refuse" in deploiement.get("note", ""), deploiement.get("note", ""))
+    show("deploiement general : la note documente la confirmation et le droit dedie",
+         confirmable and "correctifs_deploiement_ecriture" in deploiement.get("note", ""), deploiement.get("note", ""))
     seuil = couverture.get("seuil_a_couvrir") if isinstance(couverture, dict) else None
     if isinstance(seuil, int) and totaux["a_couvrir"] < seuil:
         print(f"INFO le seuil peut baisser a {totaux['a_couvrir']} (seuil_a_couvrir dans docs/api/couverture-v1.yml)")

@@ -28,7 +28,7 @@ from .docname import jour_local
 from .models import Account, Asset, Entite, Ticket, TicketCorrectif, TicketCorrectifAppareil
 from .scope import Scope
 
-AJOUT, MAJ = regles.GENRES_CORRECTIF_APPAREILS
+AJOUT, MAJ, DEPLOIEMENT = regles.GENRES_CORRECTIF_APPAREILS
 APERCU_MAX = 25
 RESOLUTION_POSSIBLE = "La résolution du ticket devient possible (le ticket n'est pas résolu automatiquement)"
 RESTE_HORS_VUE = "Des appareils restent à traiter : le ticket ne peut pas être résolu"
@@ -153,8 +153,48 @@ def _ecrire_ligne(session: Session, contenu: dict, portee: Scope, account: Accou
     return _resultat(ticket, etat, traces)
 
 
+def _situation_deploiement(session: Session, ticket: Ticket, portee: Scope) -> str:
+    cor = _suivi(session, ticket.id)
+    visibles = appareils._lignes_visibles(session, ticket.id, portee)
+    etat_lignes = [(l.id, l.etat, l.antecedent, a.entite_id if a else None) for l, a in visibles]
+    return _situation(session, ticket, outil=cor.outil if cor else None, lignes=etat_lignes)
+
+
+def _demande_deploiement(contenu: dict) -> dict:
+    return {
+        "echecs": contenu.get("echecs") or [],
+        "echecs_identifiants": contenu.get("echecs_identifiants"),
+        "date_deploiement": date.fromisoformat(contenu["date_deploiement"]),
+        "outil": contenu["outil"],
+        "corriges_attendus": contenu["corriges_attendus"],
+    }
+
+
+def simuler_deploiement(session: Session, ticket_id: int, contenu: dict, portee: Scope,
+                        account: Account) -> tuple[dict, str, bool]:
+    tickets.retenir_comptes(session, account.id)
+    ticket = _ticket(session, Ticket.id == ticket_id)
+    visibles = appareils._lignes_visibles(session, ticket.id, portee)
+    rates = set(contenu.get("echecs") or []) | appareils._echecs_colles(visibles, contenu.get("echecs_identifiants") or "")
+    contenu = {**contenu, "echecs": sorted(rates), "echecs_identifiants": None}
+    etat = _situation_deploiement(session, ticket, portee)
+    appareils.deployer(session, account, ticket.id, scope=portee, **_demande_deploiement(contenu))
+    return contenu, etat, True
+
+
+def _ecrire_deploiement(session: Session, contenu: dict, portee: Scope, account: Account) -> dict:
+    ticket = _ticket(session, Ticket.reference == contenu["reference"], portee)
+    etat = _situation_deploiement(session, ticket, portee)
+    _, traces = appareils.deployer(session, account, ticket.id, scope=portee, **_demande_deploiement(contenu))
+    return _resultat(ticket, etat, traces)
+
+
 def ecrire(session: Session, genre: str, contenu: dict, portee: Scope, account: Account) -> dict:
-    return (_ecrire_ajout if genre == AJOUT else _ecrire_ligne)(session, contenu, portee, account)
+    if genre == AJOUT:
+        return _ecrire_ajout(session, contenu, portee, account)
+    if genre == MAJ:
+        return _ecrire_ligne(session, contenu, portee, account)
+    return _ecrire_deploiement(session, contenu, portee, account)
 
 
 # --- Carte ---
@@ -249,6 +289,49 @@ def _contexte_ligne(session: Session, ticket: Ticket, contenu: dict, account: Ac
     return lignes
 
 
+_ETATS_LISIBLES = {"a_faire": "à faire", "corrige": "corrigé", "en_echec": "en échec", "regression": "régression"}
+
+
+def _apercu_echecs(echoues_visibles: list, etats_apres: dict) -> list[dict]:
+    lignes = []
+    for rang, (ligne, actif) in enumerate(echoues_visibles[:APERCU_MAX]):
+        nom = _materiel(actif) if actif is not None else ligne.libelle
+        avant = _ETATS_LISIBLES.get(ligne.etat, ligne.etat)
+        apres = _ETATS_LISIBLES.get(etats_apres[ligne.id], etats_apres[ligne.id])
+        lignes.append({"champ": f"echecs.{rang}", "libelle": f"Appareil en échec {rang + 1}",
+                       "valeur": f"{nom} ({avant} -> {apres})"})
+    if len(echoues_visibles) > APERCU_MAX:
+        lignes.append({"champ": "echecs.suite", "libelle": "Autres appareils en échec",
+                       "valeur": f"+ {len(echoues_visibles) - APERCU_MAX} autres"})
+    return lignes
+
+
+def _contexte_deploiement(session: Session, ticket: Ticket, contenu: dict, portee: Scope, visibles: list) -> dict:
+    cor = _suivi(session, ticket.id)
+    lignes = [ligne for ligne, _ in visibles]
+    rates = set(contenu.get("echecs") or []) | appareils._echecs_colles(visibles, contenu.get("echecs_identifiants") or "")
+    corriges = [l for l in lignes if l.etat == "a_faire" and l.antecedent is None and l.id not in rates]
+    echoues_visibles = [(l, a) for l, a in visibles if l.id in rates and l.etat in ("a_faire", "corrige", "en_echec")]
+    echoues = [l for l, _ in echoues_visibles]
+    etats_apres = {l.id: ("corrige" if l.id not in rates else "regression" if l.antecedent == "regression" else "en_echec")
+                   for l in corriges + echoues}
+    laisses = appareils._laisses_de_cote(lignes, rates)
+    total_laisses = sum(laisses.values())
+    avant = _restants(visibles)
+    apres = sum((etats_apres.get(l.id, l.etat) not in traitement.SOLDES) for l in lignes)
+    outil_actuel = cor.outil if cor is not None and cor.outil and cor.outil != (contenu.get("outil") or "").strip() else None
+    return {
+        "corriges": str(len(corriges)),
+        "en_echec": str(len(echoues)),
+        "laisses": (f"{total_laisses} (pris en charge : {laisses['pris_en_charge']}, relancés : {laisses['relance']}, "
+                    f"régression : {laisses['regression']}, déjà échoué : {laisses['deja_echoue']})"
+                    if total_laisses else "0"),
+        "restants": f"{avant} -> {apres}",
+        "ancien_outil": outil_actuel,
+        "apercu": _apercu_echecs(echoues_visibles, etats_apres),
+    }
+
+
 def contexte(session: Session, genre: str, contenu: dict, portee: Scope, account: Account) -> dict:
     """Lignes de la carte relues dans le perimetre de la personne, jamais rendues a l'assistant."""
     ticket = session.exec(select(Ticket).where(Ticket.reference == contenu.get("reference"),
@@ -261,4 +344,6 @@ def contexte(session: Session, genre: str, contenu: dict, portee: Scope, account
                 "echeance": f"inchangée ({cor.echeance_le})" if cor else None}
     if genre == AJOUT:
         return {**communes, **_contexte_ajout(session, ticket, contenu, portee, visibles)}
+    if genre == DEPLOIEMENT:
+        return {**communes, **_contexte_deploiement(session, ticket, contenu, portee, visibles)}
     return {**communes, **_contexte_ligne(session, ticket, contenu, account, visibles)}

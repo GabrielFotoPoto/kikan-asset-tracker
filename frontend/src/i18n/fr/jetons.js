@@ -105,6 +105,8 @@ export default {
   "jetons.droit.tickets_edition.court": "Modifier les tickets",
   "jetons.droit.correctifs_appareils_ecriture.libelle": "Ajouter des appareils aux tickets de correctif et mettre à jour leur état (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
   "jetons.droit.correctifs_appareils_ecriture.court": "Suivre les appareils",
+  "jetons.droit.correctifs_deploiement_ecriture.libelle": "Valider le déploiement général d'un ticket de correctif (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
+  "jetons.droit.correctifs_deploiement_ecriture.court": "Déploiement général",
   "jetons.droit.correctifs_creation.libelle": "Créer un ticket de correctif depuis un avis public du CERT-FR (informatique, portée globale, jeton assistant seulement, chaque action validée dans Kikan)",
   "jetons.droit.correctifs_creation.court": "Créer des correctifs depuis un avis",
   "jetons.droit.tickets_proposition.libelle": "Proposer la nature, la criticité et le titre d'un ticket qu'il a créé, sans le modifier (IA locale)",
