@@ -26,7 +26,7 @@ import {
   ID_CONFIRMATION_SIMULEE, simulerAProposMaj, simulerAValider, simulerAccueilRole, simulerCarteConfirmation,
   simulerDemandePoste, simulerGlpi, simulerMaterielVide, simulerMotDePasseProvisoire, simulerNotification, simulerPremiereConnexion,
   simulerOubliMotDePasse, simulerRetraits, simulerRevueEnCours, simulerSsoActif, simulerTicketsVide,
-  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, simulerVeille, simulerVeilleEnEchec, simulerPropositionIa,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, simulerVeille, simulerVeilleEnEchec, simulerPropositionIa, simulerChangementsEdr,
 } from "./simulations.js";
 
 // Sections du parametrage : libelle (nom du rapport) et cle de l'adresse (/parametres?onglet=cle, liens de la liste des sections).
@@ -542,4 +542,6 @@ export const ECRANS = [
   { nom: "parametrage-jeton-assistant-q3", chemin: "/parametres?onglet=integrations", preparer: assistantJetonQ3 },
   { nom: "parametrage-jeton-assistant-verif", chemin: "/parametres?onglet=integrations", preparer: assistantJetonVerification },
   { nom: "parametrage-jeton-assistant-320px", chemin: "/parametres?onglet=integrations", largeur: 320, preparer: assistantJetonQ3 },
+  // Changements EDR (PR 3/10)
+  { nom: "parc-changements-edr", chemin: "/materiel?vue=changements-edr", simuler: simulerChangementsEdr },
 ];

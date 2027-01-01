@@ -37,7 +37,7 @@ export const A_VALIDER = { to: "/a-valider", get label() { return t("cadre.nav.a
 // ROLES_VUES donne les droits propres d'une vue (sinon la vue herite de la destination).
 export const SECTIONS = [
   { id: "parc", label: "Parc", items: [
-    { to: "/materiel", label: "Matériel", vues: ["/renouvellements", "/previsions"], badge: "retard", alerte: true },
+    { to: "/materiel", label: "Matériel", vues: ["/renouvellements", "/previsions", "/changements-edr"], badge: "retard", alerte: true },
     { to: "/machines-virtuelles", label: "Machines virtuelles", roles: IT },
     { to: "/besoins", label: "Besoins", badge: "besoins" },
     { to: "/remises", label: "Remises" },
@@ -73,7 +73,7 @@ export const visible = (item, role) =>
 
 // Droits propres d'un chemin jumeau (`vues`) : une vue peut etre plus restreinte que sa destination
 // (ex : /renouvellements reste reserve a l'informatique ; la fiche /renouveler en herite).
-export const ROLES_VUES = { "/renouvellements": IT };
+export const ROLES_VUES = { "/renouvellements": IT, "/changements-edr": IT };
 
 // Agrege les compteurs des entrees visibles d'un espace (affiche sur l'espace quand il est replie).
 // Ne somme que les valeurs numeriques positives effectivement recues du serveur (aucune invention pour les cles absentes).

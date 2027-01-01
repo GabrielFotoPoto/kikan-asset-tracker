@@ -446,3 +446,80 @@ export async function simulerPropositionIa(page) {
     } } });
   });
 }
+
+// Changements EDR et encart Vu par l'EDR (PR 3/10) : donnees strictement fictives (ZZ-TEST-*, DEMO-*).
+export async function simulerChangementsEdr(page) {
+  const emp = (c) => c.repeat(64);
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return json(route, {
+      source_active: true,
+      mode_actif: "api",
+      source_injoignable: false,
+      avertissement: null,
+      derniere_lecture_le: "2026-12-31T06:00:00Z",
+      seuil_obsolescence_jours: 30,
+      total_propositions: 5,
+      nb_masquees: 1,
+      compteurs_par_genre: { nouvelle_machine: 3, nom_change: 1, plus_vue: 1 },
+      propositions: [
+        {
+          source_id: 1, machine_edr_id: 101, id_edr: "edr-pc-001", genre: "nouvelle_machine",
+          empreinte: emp("a"), nom_hote: "ZZ-TEST-PC-001", numero_serie: "DEMO-SN-0001",
+          os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+          categorie: "poste", etat: "absente", a_part: false, groupable: true, preselectionnable: true,
+          asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-PC-001",
+          derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+        },
+        {
+          source_id: 1, machine_edr_id: 102, id_edr: "edr-mob-001", genre: "nouvelle_machine",
+          empreinte: emp("b"), nom_hote: "ZZ-TEST-MOB-001", numero_serie: null,
+          os_nom: "Android 15", os_type: "mobile", os_version: "15",
+          categorie: "mobile", etat: "sans_serie", a_part: true, groupable: true, preselectionnable: false,
+          asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-MOB-001",
+          derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+        },
+        {
+          source_id: 1, machine_edr_id: 103, id_edr: "edr-srv-001", genre: "nouvelle_machine",
+          empreinte: emp("c"), nom_hote: "ZZ-TEST-SRV-001", numero_serie: "DEMO-SN-0101",
+          os_nom: "Windows Server 2022", os_type: "server", os_version: "21H2",
+          categorie: "serveur", etat: "serveur", a_part: false, groupable: true, preselectionnable: false,
+          asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-SRV-001",
+          derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+        },
+        {
+          source_id: 1, machine_edr_id: 104, id_edr: "edr-pc-020", genre: "nom_change",
+          empreinte: emp("d"), nom_hote: "ZZ-TEST-PC-120", numero_serie: "DEMO-SN-0020",
+          os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+          categorie: "poste", etat: null, a_part: false, groupable: true, preselectionnable: false,
+          asset_id: 1, candidats_asset_ids: [], avant: "ZZ-TEST-PC-020", apres: "ZZ-TEST-PC-120",
+          derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+        },
+        {
+          source_id: 1, machine_edr_id: 105, id_edr: "edr-pc-050", genre: "plus_vue",
+          empreinte: emp("e"), nom_hote: "ZZ-TEST-PC-050", numero_serie: "DEMO-SN-0050",
+          os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+          categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
+          asset_id: 2, candidats_asset_ids: [], avant: "ZZ-TEST-PC-050", apres: "Plus vue depuis 45 jours",
+          derniere_vue_le: "2026-11-16T06:00:00Z", jours_absence: 45, masquee: false, decision: null, jusqu_au: null,
+        },
+      ],
+      rattachees: [],
+    });
+  });
+  await page.route(/\/api\/edr\/materiel\/\d+\/vu-par-edr$/, (route) =>
+    json(route, {
+      source_active: true,
+      vu: true,
+      source_injoignable: false,
+      avertissement: null,
+      source_nom: "DEMO-EDR",
+      derniere_lecture_le: "2026-12-31T06:00:00Z",
+      nom_hote: "ZZ-TEST-PC-120",
+      numero_serie: "DEMO-SN-0020",
+      os_nom: "Windows 11",
+      os_type: "desktop",
+      os_version: "24H2",
+      derniere_vue_le: "2026-12-31T06:00:00Z",
+    }));
+}

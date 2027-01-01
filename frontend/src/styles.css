@@ -1375,3 +1375,12 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
   .k-edr-prop-carte .k-empilable td.k-edr-prop-col-justif::before { max-width: none; }
   .k-edr-prop-carte .k-empilable .k-edr-prop-justif .k-badge { white-space: nowrap; }
 }
+.k-edr-avert { border-left: 4px solid var(--warn); }
+.k-edr-filtres { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-end; }
+.k-edr-filtres .k-champ { flex: 0 1 220px; }
+.k-edr-gestes { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.k-edr-type-select { min-width: 150px; }
+.k-edr-vu { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--line); }
+.k-edr-vu-entete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.k-edr-vu-entete h3 { margin: 0; font-size: var(--fs-2); }
+.k-edr-liste-confirm { margin: var(--sp-2) 0 0; padding-left: 1.25rem; max-height: 220px; overflow: auto; }

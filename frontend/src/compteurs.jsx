@@ -44,6 +44,9 @@ export function CompteursProvider({ role, children }) {
     api.get("/confirmations/compteur").then(mettre("confirmations")).catch(() => {});
     if (role === "informatique") {
       api.get("/tickets/compteurs").then((r) => mettre("tickets")(r.nouveaux || 0)).catch(() => {});
+      api.get("/edr/changements")
+        .then((r) => mettre("changements_edr")(r?.source_active ? (r.total_propositions || 0) : 0))
+        .catch(() => {});
     }
   }, [role]);
 

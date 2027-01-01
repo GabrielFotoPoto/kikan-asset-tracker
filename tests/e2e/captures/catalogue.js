@@ -25,7 +25,7 @@
 import { request as requeteExterne } from "@playwright/test";
 import {
   simulerDelegationActive, simulerDelegationAucunAssistant, simulerDelegationAucune, simulerDelegationProche, simulerPremiereConnexion, simulerRevueEnCours,
-  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE, simulerVeille,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE, simulerVeille, simulerChangementsEdr,
 } from "../accessibilite/simulations.js";
 import { delegationChoix, delegationCode, delegationCoupee, delegationTerminee } from "../lib/delegation-ecran.js";
 import { apiGet, apiPost } from "../lib/session.js";
@@ -1022,4 +1022,17 @@ export const CAPTURES = [
   { nom: "tickets-correctif-apercu", chemin: "/vulnerabilites", simuler: simulerApercuCertFr, preparer: feuilleImportAvis, hauteur: 1100 },
   { nom: "tickets-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte, cadre: "contenu", hauteur: 1400 },
   { nom: "tickets-avis-a-valider", chemin: "/vulnerabilites", simuler: simulerVeille, hauteur: 1000 },
+  // Changements EDR et encart Vu par l'EDR (PR 3/10) : donnees fictives ZZ-TEST-* / DEMO-*.
+  { nom: "edr-changements-a-valider", chemin: "/materiel?vue=changements-edr", simuler: simulerChangementsEdr, cadre: "contenu", hauteur: 1100 },
+  {
+    nom: "edr-vu-par-edr",
+    chemin: "/materiel",
+    simuler: simulerChangementsEdr,
+    cadre: "contenu",
+    hauteur: 1000,
+    preparer: async (page) => {
+      await page.locator("tbody tr").first().click();
+      await page.getByRole("heading", { name: "Vu par l'EDR" }).waitFor();
+    },
+  },
 ];
