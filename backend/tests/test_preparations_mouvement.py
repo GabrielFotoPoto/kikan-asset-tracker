@@ -223,7 +223,7 @@ def test_c4_materiel_modifie_entre_preparation_et_signature_409(session: Session
     with pytest.raises(Refus) as exc:
         preparations_service.verifier_situation_preparation(session, prep)
     assert exc.value.code == 409
-    assert "preparation_situation_modifiee" in exc.value.message or "changé" in exc.value.message
+    assert "preparation_situation_modifiee" in exc.value.message or "chang\u00e9" in exc.value.message
 
 
 def test_c5_preparation_expiree_et_purge(session: Session):
