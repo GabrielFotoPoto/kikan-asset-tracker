@@ -288,7 +288,7 @@ def _preparer_materiel(session: Session, item: dict, scope) -> dict:
             raise arrivees.Refus(409, _REFUS_MATERIEL_NON_RESTITUE)
         if nb_aff:
             raise arrivees.Refus(409, _REFUS_MATERIEL_DEJA_REMIS)
-        raise arrivees.Refus(409, raison)
+        raise arrivees.Refus(409, "Visé par une préparation à signer")
     ents = _entites(session)
     entite_code = ents.get(obj.entite_id) if obj.entite_id is not None else None
     contenu = {

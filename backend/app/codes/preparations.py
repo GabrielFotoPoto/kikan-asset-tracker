@@ -28,6 +28,8 @@ CODES: dict[str, str] = {
     "Cette préparation a déjà été signée ou annulée": "preparation_deja_traitee",
     "Cette préparation a expiré": "preparation_expiree",
     "Cette préparation est déjà close": "preparation_deja_close",
+    "Cet actif est visé par une préparation à signer (annulez-la d'abord).": "materiel_vise_par_preparation_active",
+    "Visé par une préparation à signer": "materiel_vise_par_preparation_active",
 }
 
 MOTIFS: list[tuple[re.Pattern[str], str]] = [
