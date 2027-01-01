@@ -47,6 +47,7 @@ import {
   validerAcceptation,
   validerAcceptationEvolution,
   validerAcceptationNoms,
+  aCodeErreurKikan,
 } from "./edrChangements.js";
 import { routeVisible } from "./nav.js";
 import fr from "./i18n/fr.js";
@@ -476,8 +477,30 @@ test("PR 5 : cles i18n option marque/modele, progression et echec paquet present
     "materiel.edr.opt_marque_modele",
     "materiel.edr.progression_paquet",
     "materiel.edr.echec_paquet_partiel",
+    "materiel.edr.echec_paquet_incertain",
+    "materiel.edr.echec_paquet_incertain_partiel",
   ]) {
     assert.ok(Object.hasOwn(fr, cle), `cle manquante en FR : ${cle}`);
     assert.ok(Object.hasOwn(en, cle), `cle manquante en EN : ${cle}`);
   }
+});
+
+test("PR 5 : aCodeErreurKikan distingue une erreur Kikan d'une coupure ou d'un 502/504 nginx", () => {
+  const errKikan = Object.assign(
+    new Error(JSON.stringify({ code: "edr_changement_marque_edr_429", detail: "Limite" })),
+    { status: 429 },
+  );
+  assert.equal(aCodeErreurKikan(errKikan), true);
+
+  const err504Html = Object.assign(new Error("<html>504 Gateway Time-out</html>"), { status: 504 });
+  assert.equal(aCodeErreurKikan(err504Html), false);
+
+  const err502Vide = Object.assign(new Error(""), { status: 502 });
+  assert.equal(aCodeErreurKikan(err502Vide), false);
+
+  const errReseau = new TypeError("Failed to fetch");
+  assert.equal(aCodeErreurKikan(errReseau), false);
+
+  const errSansCode = Object.assign(new Error(JSON.stringify({ detail: "Erreur" })), { status: 500 });
+  assert.equal(aCodeErreurKikan(errSansCode), false);
 });

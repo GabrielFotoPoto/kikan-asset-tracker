@@ -246,7 +246,7 @@ def test_connecteur_minimisation_nettoyage_et_bornes():
     assert info.marque is not None
     assert len(info.marque) == 100
     assert "\x00" not in info.marque and "\t" not in info.marque
-    assert info.marque.startswith("Demo Marque ")
+    assert info.marque.startswith("DemoMarque ")
     assert info.modele == "Latitude 5440 Pro"
     assert info.avertissement is None
     assert client.appels == [
@@ -699,3 +699,342 @@ def test_securite_aucun_verrou_pendant_reseau_puis_expire_all_et_conflit_409(env
         assert etapes.index("verrou_brique") < etapes.index("verrou_machines")
         assert etapes.index("verrou_machines") < etapes.index("expire_all")
         assert s.exec(select(Asset)).all() == []
+
+
+# --- 9. Corrections revue Codync (TDD) ---
+
+def test_delai_max_lecture_marque_modele_40s_et_depassement_503(env, monkeypatch):
+    assert hasattr(edr_changements, "DUREE_MAX_LECTURE_MARQUE_MODELE_SEC")
+    assert edr_changements.DUREE_MAX_LECTURE_MARQUE_MODELE_SEC <= 40.0
+    assert edr_changements.DUREE_MAX_LECTURE_MARQUE_MODELE_SEC == 40.0
+
+    # Simuler un depassement de l'echeance de 40 s dans ClientHttpEdr sans reseau reel
+    temps = [1000.0]
+    monkeypatch.setattr(edr_sync.time, "monotonic", lambda: temps[0])
+
+    orig_init = edr_sync.ClientHttpEdr.__init__
+    durees_capturees: list[float] = []
+
+    def _spy_init(self, *args, **kwargs):
+        durees_capturees.append(kwargs.get("duree_max_sec"))
+        return orig_init(self, *args, **kwargs)
+
+    monkeypatch.setattr(edr_sync.ClientHttpEdr, "__init__", _spy_init)
+
+    def _faux_obtenir_jeton(self, client, client_id, client_secret):
+        # Avance l'horloge au-dela du plafond de 40 s avant la requete GET assets
+        temps[0] += 41.0
+        return "tok-demo"
+
+    monkeypatch.setattr(adaptateur.ConnecteurOAuthCurseur, "_obtenir_jeton", _faux_obtenir_jeton)
+
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        _ajouter_machine(s, src, id_edr=_UUID_1, nom_hote="ZZ-TEST-TIMEOUT", numero_serie="DEMO-SN-TO")
+        s.commit()
+
+        p = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+        demande = edr_changements.AccepterChangementsEdrIn(
+            lignes=[
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=p.source_id,
+                    id_edr=p.id_edr,
+                    genre="nouvelle_machine",
+                    empreinte=p.empreinte_acceptation,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                )
+            ],
+            completer_marque_modele=True,
+        )
+        with pytest.raises(HTTPException) as exc:
+            edr_changements.accepter_changements(
+                s, demande, _SCOPE_TOUT, acteur="zz_test_it", account_id=env["it_id"], maintenant=_NOW
+            )
+        assert exc.value.status_code == 503
+        assert durees_capturees == [40.0]
+        assert s.exec(select(Asset)).all() == []
+
+
+def test_appels_edr_zero_pour_uuid_inconnu_empreinte_perimee_et_conflit_422(env, monkeypatch):
+    appels: list[list[str]] = []
+
+    def _spy_lecture(reglages, ids_endpoints, **kw):
+        appels.append(list(ids_endpoints))
+        return {}
+
+    monkeypatch.setattr(edr_changements, "_lire_marque_modele_edr", _spy_lecture)
+
+    uuid_inconnu = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+    uuid_conflit_1 = "22222222-2222-4222-8222-222222222221"
+    uuid_conflit_2 = "22222222-2222-4222-8222-222222222222"
+
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        _ajouter_machine(s, src, id_edr=_UUID_1, nom_hote="ZZ-TEST-VALID", numero_serie="DEMO-SN-VAL")
+        _ajouter_machine(s, src, id_edr=uuid_conflit_1, nom_hote="ZZ-TEST-DUP-1", numero_serie="DEMO-SN-DUP")
+        _ajouter_machine(s, src, id_edr=uuid_conflit_2, nom_hote="ZZ-TEST-DUP-2", numero_serie="DEMO-SN-DUP")
+        s.commit()
+
+        props = {p.id_edr: p for p in edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions}
+
+        # 1. UUID inconnu -> 409, zero appel EDR
+        dem_inconnu = edr_changements.AccepterChangementsEdrIn(
+            lignes=[
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=src.id,
+                    id_edr=uuid_inconnu,
+                    genre="nouvelle_machine",
+                    empreinte="a" * 64,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                )
+            ],
+            completer_marque_modele=True,
+        )
+        code, bilan = edr_changements.accepter_changements(
+            s, dem_inconnu, _SCOPE_TOUT, acteur="zz_test_it", account_id=env["it_id"], maintenant=_NOW
+        )
+        assert code == 409
+        assert bilan.nb_conflits == 1
+        assert appels == []
+
+        # 2. Empreinte perimee -> 409, zero appel EDR
+        dem_perimee = edr_changements.AccepterChangementsEdrIn(
+            lignes=[
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=src.id,
+                    id_edr=_UUID_1,
+                    genre="nouvelle_machine",
+                    empreinte="b" * 64,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                )
+            ],
+            completer_marque_modele=True,
+        )
+        code, bilan = edr_changements.accepter_changements(
+            s, dem_perimee, _SCOPE_TOUT, acteur="zz_test_it", account_id=env["it_id"], maintenant=_NOW
+        )
+        assert code == 409
+        assert bilan.nb_conflits == 1
+        assert appels == []
+
+        # 3. Lot avec conflit (C15) -> 422, zero appel EDR
+        dem_conflit = edr_changements.AccepterChangementsEdrIn(
+            lignes=[
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=src.id,
+                    id_edr=_UUID_1,
+                    genre="nouvelle_machine",
+                    empreinte=props[_UUID_1].empreinte_acceptation,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                ),
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=src.id,
+                    id_edr=uuid_conflit_1,
+                    genre="nouvelle_machine",
+                    empreinte="c" * 64,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                ),
+            ],
+            completer_marque_modele=True,
+        )
+        with pytest.raises(HTTPException) as exc:
+            edr_changements.accepter_changements(
+                s, dem_conflit, _SCOPE_TOUT, acteur="zz_test_it", account_id=env["it_id"], maintenant=_NOW
+            )
+        assert exc.value.status_code == 422
+        assert appels == []
+
+
+def test_appels_edr_lot_mixte_seule_ligne_valable_appelee(env, monkeypatch):
+    appels: list[list[str]] = []
+
+    def _faux_lecture(reglages, ids_endpoints, **kw):
+        appels.append(list(ids_endpoints))
+        return {
+            _UUID_1: adaptateur.MarqueModeleEdr(marque="DemoMarque", modele="Modele Mixte"),
+        }
+
+    monkeypatch.setattr(edr_changements, "_lire_marque_modele_edr", _faux_lecture)
+    uuid_inconnu = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        _ajouter_machine(s, src, id_edr=_UUID_1, nom_hote="ZZ-TEST-MIX-1", numero_serie="DEMO-SN-M1")
+        _ajouter_machine(s, src, id_edr=_UUID_2, nom_hote="ZZ-TEST-MIX-2", numero_serie="DEMO-SN-M2")
+        s.commit()
+
+        props = {p.id_edr: p for p in edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions}
+        demande = edr_changements.AccepterChangementsEdrIn(
+            lignes=[
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=src.id,
+                    id_edr=_UUID_1,
+                    genre="nouvelle_machine",
+                    empreinte=props[_UUID_1].empreinte_acceptation,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                ),
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=src.id,
+                    id_edr=_UUID_2,
+                    genre="nouvelle_machine",
+                    empreinte="f" * 64,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                ),
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=src.id,
+                    id_edr=uuid_inconnu,
+                    genre="nouvelle_machine",
+                    empreinte="e" * 64,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                ),
+            ],
+            completer_marque_modele=True,
+        )
+        code, bilan = edr_changements.accepter_changements(
+            s, demande, _SCOPE_TOUT, acteur="zz_test_it", account_id=env["it_id"], maintenant=_NOW
+        )
+        assert code == 409
+        assert appels == [[_UUID_1]]
+        assert bilan.nb_crees == 1
+        assert bilan.nb_conflits == 2
+        par_id = {r.id_edr: r for r in bilan.resultats}
+        assert par_id[_UUID_1].statut == "cree"
+        assert par_id[_UUID_1].marque == "DemoMarque"
+        assert par_id[_UUID_1].modele == "Modele Mixte"
+        assert par_id[_UUID_2].statut == "conflit"
+        assert par_id[uuid_inconnu].statut == "conflit"
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["source_desactivee", "mode_csv", "type_desactive", "entite_supprimee"],
+)
+def test_controles_reverifies_sous_verrou_apres_reseau(env, monkeypatch, mutation):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        _ajouter_machine(s, src, id_edr=_UUID_1, nom_hote="ZZ-TEST-REVERIF", numero_serie="DEMO-SN-RV")
+        s.commit()
+
+        p = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+
+        def _faux_lecture_avec_mutation(reglages, ids_endpoints, **kw):
+            with Session(env["engine"]) as s2:
+                if mutation == "source_desactivee":
+                    appsettings.put(s2, edr_socle.CLE_ACTIF, "0")
+                elif mutation == "mode_csv":
+                    appsettings.put(s2, edr_socle.CLE_MODE, "csv")
+                elif mutation == "type_desactive":
+                    tp = s2.exec(select(AssetType).where(AssetType.nom == "PC portable")).first()
+                    assert tp is not None
+                    tp.actif = False
+                    s2.add(tp)
+                elif mutation == "entite_supprimee":
+                    ent = s2.get(Entite, env["e1_id"])
+                    assert ent is not None
+                    s2.delete(ent)
+                s2.commit()
+            return {_UUID_1: adaptateur.MarqueModeleEdr(marque="DemoMarque", modele="Modele RV")}
+
+        monkeypatch.setattr(edr_changements, "_lire_marque_modele_edr", _faux_lecture_avec_mutation)
+
+        demande = edr_changements.AccepterChangementsEdrIn(
+            lignes=[
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=p.source_id,
+                    id_edr=p.id_edr,
+                    genre="nouvelle_machine",
+                    empreinte=p.empreinte_acceptation,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                )
+            ],
+            completer_marque_modele=True,
+        )
+        with pytest.raises(HTTPException) as exc:
+            edr_changements.accepter_changements(
+                s, demande, _SCOPE_TOUT, acteur="zz_test_it", account_id=env["it_id"], maintenant=_NOW
+            )
+        assert exc.value.status_code == 422
+        assert s.exec(select(Asset)).all() == []
+
+
+def test_connecteur_reponse_200_sans_marque_ni_modele_avertissement_et_fiche_creee(env, monkeypatch):
+    client = _FauxClientEdr({
+        ("POST", adaptateur.CHEMIN_TOKEN): (200, b'{"access_token": "tok-demo"}'),
+        ("GET", f"/nebula/v1/endpoints/{_UUID_1}/assets"): (200, b'{"computer_info": {}}'),
+    })
+    conn = adaptateur.ConnecteurOAuthCurseur()
+    res = conn.lire_marque_modele(
+        client,
+        client_id="cid",
+        client_secret="csec",
+        account_id="acc",
+        ids_endpoints=[_UUID_1],
+    )
+    info = res[_UUID_1]
+    assert info.marque is None
+    assert info.modele is None
+    assert info.avertissement is not None
+    assert "marque" in info.avertissement.lower()
+
+    monkeypatch.setattr(edr_changements, "_lire_marque_modele_edr", lambda *a, **kw: res)
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        _ajouter_machine(s, src, id_edr=_UUID_1, nom_hote="ZZ-TEST-VIDE", numero_serie="DEMO-SN-VIDE")
+        s.commit()
+
+        p = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions[0]
+        demande = edr_changements.AccepterChangementsEdrIn(
+            lignes=[
+                edr_changements.LigneAcceptationEdrIn(
+                    source_id=p.source_id,
+                    id_edr=p.id_edr,
+                    genre="nouvelle_machine",
+                    empreinte=p.empreinte_acceptation,
+                    type="PC portable",
+                    entite_id=env["e1_id"],
+                )
+            ],
+            completer_marque_modele=True,
+        )
+        code, bilan = edr_changements.accepter_changements(
+            s, demande, _SCOPE_TOUT, acteur="zz_test_it", account_id=env["it_id"], maintenant=_NOW
+        )
+        assert code == 200
+        assert bilan.nb_crees == 1
+        assert bilan.resultats[0].statut == "cree"
+        assert bilan.resultats[0].marque is None
+        assert bilan.resultats[0].modele is None
+        assert bilan.resultats[0].message == info.avertissement
+
+
+def test_connecteur_nettoyer_marque_modele_supprime_invisibles_et_bidirectionnels():
+    corps = json.dumps({
+        "computer_info": {
+            "manufacturer": "Demo\u200b\u202eMarque\ufeff\u200e",
+            "model": "Lat\u2066itude\u200f  5440\u202c",
+        }
+    }).encode("utf-8")
+    client = _FauxClientEdr({
+        ("POST", adaptateur.CHEMIN_TOKEN): (200, b'{"access_token": "tok-demo"}'),
+        ("GET", f"/nebula/v1/endpoints/{_UUID_1}/assets"): (200, corps),
+    })
+    conn = adaptateur.ConnecteurOAuthCurseur()
+    res = conn.lire_marque_modele(
+        client,
+        client_id="cid",
+        client_secret="csec",
+        account_id="acc",
+        ids_endpoints=[_UUID_1],
+    )
+    assert res[_UUID_1].marque == "DemoMarque"
+    assert res[_UUID_1].modele == "Latitude 5440"
+    assert res[_UUID_1].avertissement is None

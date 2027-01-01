@@ -622,6 +622,8 @@ export default {
   "materiel.edr.nb_non_traitees.one": "{n} not processed",
   "materiel.edr.nb_non_traitees.other": "{n} not processed",
   "materiel.edr.echec_paquet_partiel": "Stopped at batch {courant} / {total}: {deja_crees} already, {non_traitees}. {motif}",
+  "materiel.edr.echec_paquet_incertain": "No response received for this batch: the result is unknown. Check the list before retrying.",
+  "materiel.edr.echec_paquet_incertain_partiel": "Stopped at batch {courant} / {total}: {deja_crees} already; the result of this batch is unknown (no response received). Check the list before retrying.",
   "materiel.edr.nb_creees.one": "{n} record created",
   "materiel.edr.nb_creees.other": "{n} records created",
   "materiel.edr.nb_conflits.one": "{n} conflict",

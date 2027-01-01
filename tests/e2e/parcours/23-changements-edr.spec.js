@@ -910,3 +910,141 @@ test("Changements EDR (PR 5) : option marque et modele par paquets de 25, echec 
   await expect(tableauBilan).toContainText("DemoMarque Modele 14");
   await expect(tableauBilan).toContainText("Identifiant EDR hors format : marque et modèle non complétés.");
 });
+
+test("Changements EDR (PR 5) : 504 au premier paquet puis au second paquet annonce resultat inconnu et recharge la liste", async ({ page }) => {
+  const empBase = "7".repeat(64);
+  const props = Array.from({ length: 27 }, (_, i) => ({
+    source_id: 1,
+    machine_edr_id: 700 + i,
+    id_edr: `00000000-0000-4000-8000-${String(i + 101).padStart(12, "0")}`,
+    genre: "nouvelle_machine",
+    empreinte: empBase,
+    empreinte_acceptation: empBase,
+    nom_hote: `ZZ-TEST-GW-${String(i + 1).padStart(2, "0")}`,
+    numero_serie: `DEMO-SN-GW-${String(i + 1).padStart(2, "0")}`,
+    os_nom: "Windows 11",
+    os_type: "desktop",
+    os_version: "24H2",
+    categorie: "poste",
+    etat: "absente",
+    a_part: false,
+    groupable: true,
+    preselectionnable: true,
+    asset_id: null,
+    candidats_asset_ids: [],
+    avant: null,
+    apres: `ZZ-TEST-GW-${String(i + 1).padStart(2, "0")}`,
+    derniere_vue_le: "2026-12-31T06:00:00Z",
+    jours_absence: null,
+    masquee: false,
+    decision: null,
+    jusqu_au: null,
+  }));
+
+  let nbLectures = 0;
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    nbLectures += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source_active: true,
+        mode_actif: "api",
+        source_injoignable: false,
+        avertissement: null,
+        derniere_lecture_le: "2026-12-31T06:00:00Z",
+        seuil_obsolescence_jours: 30,
+        total_propositions: props.length,
+        nb_masquees: 0,
+        compteurs_par_genre: { nouvelle_machine: props.length },
+        propositions: props,
+        rattachees: [],
+      }),
+    });
+  });
+  await page.route(/\/api\/assets$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) }));
+  await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(["PC portable"]) }));
+  await page.route(/\/api\/entites$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]) }));
+
+  let modeEchec = "premier_504";
+  let appelAccept = 0;
+  await page.route(/\/api\/edr\/changements\/accepter$/, async (route) => {
+    appelAccept += 1;
+    const corps = route.request().postDataJSON();
+    if (modeEchec === "premier_504") {
+      return route.fulfill({
+        status: 504,
+        contentType: "text/html",
+        body: "<html><body>504 Gateway Time-out</body></html>",
+      });
+    }
+    if (appelAccept === 1) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          nb_crees: corps.lignes.length,
+          nb_appliques: 0,
+          nb_conflits: 0,
+          resultats: corps.lignes.map((l, idx) => ({
+            source_id: l.source_id,
+            id_edr: l.id_edr,
+            genre: l.genre,
+            statut: "cree",
+            asset_id: 950 + idx,
+            identifiant_interne: `ZZ-TEST-GW-${String(idx + 1).padStart(2, "0")}`,
+            marque: "DemoMarque",
+            modele: "Modele 14",
+            message: null,
+          })),
+        }),
+      });
+    }
+    return route.fulfill({
+      status: 504,
+      contentType: "text/html",
+      body: "<html><body>504 Gateway Time-out</body></html>",
+    });
+  });
+
+  await page.goto("/materiel?vue=changements-edr");
+  await page.getByRole("button", { name: "Cocher les lignes « Absente » affichées" }).click();
+  await page.getByLabel("Type pour la sélection").selectOption("PC portable");
+  await page.getByLabel("Entité").selectOption({ label: "ZZ-TEST-Entité A" });
+
+  // Cas 1 : 504 au premier paquet -> resultat inconnu, pas de "aucune fiche creee" / "non traitees", rechargement sans effacer l'erreur
+  const lecturesAvant1 = nbLectures;
+  await page.getByRole("button", { name: "Accepter la sélection..." }).click();
+  const dialog1 = page.getByRole("dialog");
+  await dialog1.getByRole("checkbox", { name: /Compléter marque et modèle/ }).check();
+  await dialog1.getByRole("button", { name: "Créer les fiches" }).click();
+
+  const alerte = page.locator(".k-edr-avert");
+  await expect(alerte).toBeVisible();
+  await expect(alerte).toContainText(/résultat.*inconnu/i);
+  await expect(alerte).toContainText(/vérifiez la liste/i);
+  await expect(alerte).not.toContainText(/aucune fiche créée/i);
+  await expect(alerte).not.toContainText(/non traitée/i);
+  expect(nbLectures).toBeGreaterThan(lecturesAvant1);
+
+  // Cas 2 : 504 au second paquet -> 25 fiches creees deja + resultat inconnu pour ce paquet, pas de "non traitees", rechargement sans effacer l'erreur
+  modeEchec = "second_504";
+  appelAccept = 0;
+  const lecturesAvant2 = nbLectures;
+  await page.getByRole("button", { name: "Accepter la sélection..." }).click();
+  const dialog2 = page.getByRole("dialog");
+  await dialog2.getByRole("checkbox", { name: /Compléter marque et modèle/ }).check();
+  await dialog2.getByRole("button", { name: "Créer les fiches" }).click();
+
+  await expect(alerte).toBeVisible();
+  await expect(alerte).toContainText("Arrêt au paquet 2 / 2 : 25 fiches créées déjà");
+  await expect(alerte).toContainText(/résultat de ce paquet est inconnu/i);
+  await expect(alerte).toContainText(/vérifiez la liste/i);
+  await expect(alerte).not.toContainText(/non traitée/i);
+  await expect(alerte).not.toContainText(/aucune fiche créée/i);
+  expect(nbLectures).toBeGreaterThan(lecturesAvant2);
+});

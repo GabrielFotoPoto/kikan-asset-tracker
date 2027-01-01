@@ -33,6 +33,7 @@ import {
   GENRES_CHANGEMENT,
   MAX_LIGNES_ACCEPTATION,
   MAX_LIGNES_MARQUE_MODELE,
+  aCodeErreurKikan,
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
   cleProposition,
@@ -462,7 +463,6 @@ export default function ChangementsEdr() {
       let totalCrees = 0;
       let typeConflit = null;
       let erreurPartielle = null;
-      let nbRechargement422 = false;
       try {
         for (let idx = 0; idx < paquets.length; idx += 1) {
           if (completerMarqueModele || paquets.length > 1) {
@@ -490,18 +490,28 @@ export default function ChangementsEdr() {
                 propositions: appliquerPropositionsActuelles(cur.propositions, bilan409.resultats),
               } : cur));
             } else {
+              const codeKikan = aCodeErreurKikan(ex);
               const msg = errorText(ex);
-              const nonTraitees = paquets.slice(idx).reduce((acc, pq) => acc + pq.lignes.length, 0);
-              if (ex?.status === 422) nbRechargement422 = true;
-              erreurPartielle = bilansReussis.length > 0
-                ? t("materiel.edr.echec_paquet_partiel", {
-                    courant: idx + 1,
-                    total: paquets.length,
-                    deja_crees: tn("materiel.edr.nb_creees", totalCrees),
-                    non_traitees: tn("materiel.edr.nb_non_traitees", nonTraitees),
-                    motif: msg,
-                  })
-                : msg;
+              if (codeKikan) {
+                const nonTraitees = paquets.slice(idx).reduce((acc, pq) => acc + pq.lignes.length, 0);
+                erreurPartielle = bilansReussis.length > 0
+                  ? t("materiel.edr.echec_paquet_partiel", {
+                      courant: idx + 1,
+                      total: paquets.length,
+                      deja_crees: tn("materiel.edr.nb_creees", totalCrees),
+                      non_traitees: tn("materiel.edr.nb_non_traitees", nonTraitees),
+                      motif: msg,
+                    })
+                  : msg;
+              } else {
+                erreurPartielle = bilansReussis.length > 0
+                  ? t("materiel.edr.echec_paquet_incertain_partiel", {
+                      courant: idx + 1,
+                      total: paquets.length,
+                      deja_crees: tn("materiel.edr.nb_creees", totalCrees),
+                    })
+                  : t("materiel.edr.echec_paquet_incertain");
+              }
               break;
             }
           }
@@ -514,7 +524,7 @@ export default function ChangementsEdr() {
           if (typeConflit) setConflit409(typeConflit);
           if (!erreurPartielle && !typeConflit) setSelection(new Set());
           await charger();
-        } else if (nbRechargement422) {
+        } else if (erreurPartielle) {
           await charger();
         }
         if (erreurPartielle) {

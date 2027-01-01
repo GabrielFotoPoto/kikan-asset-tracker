@@ -622,6 +622,8 @@ export default {
   "materiel.edr.nb_non_traitees.one": "{n} non traitée",
   "materiel.edr.nb_non_traitees.other": "{n} non traitées",
   "materiel.edr.echec_paquet_partiel": "Arrêt au paquet {courant} / {total} : {deja_crees} déjà, {non_traitees}. {motif}",
+  "materiel.edr.echec_paquet_incertain": "Réponse non reçue pour ce paquet : le résultat est inconnu. Vérifiez la liste avant de relancer.",
+  "materiel.edr.echec_paquet_incertain_partiel": "Arrêt au paquet {courant} / {total} : {deja_crees} déjà ; le résultat de ce paquet est inconnu (réponse non reçue). Vérifiez la liste avant de relancer.",
   "materiel.edr.nb_creees.one": "{n} fiche créée",
   "materiel.edr.nb_creees.other": "{n} fiches créées",
   "materiel.edr.nb_conflits.one": "{n} conflit",

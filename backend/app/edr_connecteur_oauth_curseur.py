@@ -54,7 +54,6 @@ MOTIFS_LISTE_BLANCHE: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("GET", MOTIF_CHEMIN_ASSETS_ENDPOINT),
 )
 MAX_LONGUEUR_MARQUE_MODELE = 100
-_CONTROLE_MARQUE_MODELE = re.compile(r"[\x00-\x1f\x7f]")
 
 PAGE_MACHINES = 200
 PAGE_CVES = 1_000
@@ -231,11 +230,11 @@ def est_id_endpoint_valide(valeur: str | None) -> bool:
 
 
 def _nettoyer_marque_modele(valeur, limite: int = MAX_LONGUEUR_MARQUE_MODELE) -> str | None:
-    """Nettoie (sans caracteres de controle) et borne marque/modele ; None si absent ou non texte."""
+    """Nettoie (controle, invisibles et bidirectionnels) et borne marque/modele ; None si absent ou non texte."""
     if not isinstance(valeur, str):
         return None
-    sans_ctrl = _CONTROLE_MARQUE_MODELE.sub(" ", valeur)
-    propre = " ".join(sans_ctrl.split()).strip()[:limite]
+    sans_invisibles = edr_moteur._nettoyer_invisibles(valeur)
+    propre = " ".join(sans_invisibles.split()).strip()[:limite]
     return propre or None
 
 
@@ -469,7 +468,12 @@ class ConnecteurOAuthCurseur:
             marque = _nettoyer_marque_modele(ci.get("manufacturer")) if isinstance(ci, dict) else None
             modele = _nettoyer_marque_modele(ci.get("model")) if isinstance(ci, dict) else None
             del payload
-            resultats[id_edr] = MarqueModeleEdr(marque=marque, modele=modele)
+            avertissement = (
+                "Marque et modèle absents dans la réponse API EDR."
+                if marque is None and modele is None
+                else None
+            )
+            resultats[id_edr] = MarqueModeleEdr(marque=marque, modele=modele, avertissement=avertissement)
 
         return resultats
 

@@ -96,6 +96,10 @@ AVERTISSEMENT_INJOIGNABLE = (
 )
 MAX_LIGNES_ACCEPTATION = 200
 MAX_LIGNES_ACCEPTATION_MARQUE_MODELE = 25
+# Marge sous le timeout nginx par defaut (60 s, cf. trace_export.py) : au-dela de 40 s pour
+# l'ensemble d'un paquet, on interrompt avant toute ecriture (503) pour eviter qu'un 504 nginx
+# laisse croire a un echec alors que le serveur creerait ensuite les fiches.
+DUREE_MAX_LECTURE_MARQUE_MODELE_SEC = 40.0
 MAX_LIGNES_DECISION = 200
 ACCEPTATIONS_PAR_HEURE = 60
 DECISIONS_PAR_HEURE = 120
@@ -991,7 +995,7 @@ def _lire_marque_modele_edr(
         url_api,
         liste_blanche=conn.liste_blanche,
         motifs_liste_blanche=conn.motifs_liste_blanche,
-        duree_max_sec=60.0,
+        duree_max_sec=DUREE_MAX_LECTURE_MARQUE_MODELE_SEC,
         ssl_context=ssl_context,
     )
     return conn.lire_marque_modele(
@@ -1193,10 +1197,28 @@ def accepter_changements(
         parametres_lignes.append((ligne, type_canon, eid))
 
     # Complement marque/modele (PR 5/10) : effectue AVANT tout verrou SQL, droits/portee deja verifies.
+    # Calcul en lecture seule prealable : seuls les UUID qui correspondent a une nouvelle_machine
+    # actuelle avec empreinte_acceptation valide declenchent un appel EDR (0 appel si 422 C15).
     infos_marque_modele: dict[str, adaptateur_edr.MarqueModeleEdr] = {}
     if demande.completer_marque_modele:
+        calc_pre = calculer_changements(session, Scope(globale=True), maintenant=ref_now, inclure_masquees=True)
+        props_pre_par_cle: dict[tuple[int, str, str], PropositionChangementEdrOut] = {}
+        props_pre_par_machine: dict[tuple[int, str], list[PropositionChangementEdrOut]] = {}
+        for p in calc_pre.propositions:
+            props_pre_par_cle[(p.source_id, p.id_edr.casefold(), p.genre)] = p
+            props_pre_par_machine.setdefault((p.source_id, p.id_edr.casefold()), []).append(p)
+
+        if en_lot:
+            for ligne, _, _ in parametres_lignes:
+                cle_m = (int(ligne.source_id), ligne.id_edr.casefold())
+                if any(p.genre in _GENRES_CONFLIT for p in props_pre_par_machine.get(cle_m, [])):
+                    raise HTTPException(422, "Un conflit ne peut pas être accepté en lot.")
+
         ids_valides: list[str] = []
         for ligne, _, _ in parametres_lignes:
+            prop_pre = props_pre_par_cle.get((int(ligne.source_id), ligne.id_edr.casefold(), "nouvelle_machine"))
+            if prop_pre is None or prop_pre.empreinte_acceptation != ligne.empreinte:
+                continue
             if adaptateur_edr.est_id_endpoint_valide(ligne.id_edr):
                 if ligne.id_edr not in ids_valides:
                     ids_valides.append(ligne.id_edr)
@@ -1222,6 +1244,32 @@ def accepter_changements(
     verrouiller_edr_machines(session, col(EdrMachine.source_id).in_(source_ids))
     if demande.completer_marque_modele:
         session.expire_all()
+        # Reverifier sous verrou les prerequis apres les appels reseau (etat potentiellement modifie).
+        if not edr_socle.source_active(session):
+            session.rollback()
+            raise HTTPException(422, "Source EDR désactivée.")
+        if edr_socle.mode_source(session) != "api":
+            session.rollback()
+            raise HTTPException(422, "Le complément marque et modèle nécessite le mode API EDR.")
+        types_actifs_verif = {
+            replier(t.nom)
+            for t in session.exec(select(AssetType).where(AssetType.actif == True)).all()  # noqa: E712
+            if t.nom
+        }
+        entites_verifiees: set[int] = set()
+        for _, type_canon, eid in parametres_lignes:
+            if type_canon is not None and replier(type_canon) not in types_actifs_verif:
+                session.rollback()
+                raise HTTPException(422, "Type de matériel inconnu ou inactif.")
+            if eid is not None and eid not in entites_verifiees:
+                ent = session.get(Entite, eid)
+                if ent is None:
+                    session.rollback()
+                    raise HTTPException(422, "Entité inconnue.")
+                if not scope.allows(eid):
+                    session.rollback()
+                    raise HTTPException(404, "Not Found")
+                entites_verifiees.add(eid)
 
     def _calculer_propositions_autorisees() -> tuple[
         dict[tuple[int, str, str], PropositionChangementEdrOut],

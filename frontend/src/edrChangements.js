@@ -261,6 +261,18 @@ export function extraireBilanConflit409(err) {
   }
 }
 
+// Indique si le serveur Kikan a repondu avec un code d'erreur applicatif explicite
+// (par opposition a une coupure reseau, un 502/504 nginx ou une erreur sans reponse claire).
+export function aCodeErreurKikan(err) {
+  if (!err || typeof err.message !== "string") return false;
+  try {
+    const data = JSON.parse(err.message);
+    return Boolean(data && typeof data === "object" && typeof data.code === "string" && data.code.trim() !== "");
+  } catch {
+    return false;
+  }
+}
+
 export function appliquerPropositionsActuelles(propositions, resultats) {
   if (!Array.isArray(propositions) || !Array.isArray(resultats) || resultats.length === 0) {
     return propositions || [];
