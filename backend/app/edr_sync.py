@@ -49,6 +49,7 @@ from . import (
     appsettings,
     edr_connecteur_oauth_curseur as adaptateur_defaut,
     edr_import,
+    edr_moteur,
     edr_socle,
     journal_securise,
     netguard,
@@ -183,7 +184,9 @@ class ConnecteurEdrApi(Protocol):
         lire_cves: bool,
         lire_logiciels: bool,
         max_cves_par_machine: int = ...,
+        max_cves_total: int = ...,
         max_logiciels_par_machine: int = ...,
+        correspondance_ou: list[dict] | None = None,
     ) -> adaptateur_defaut.CollecteEdrApi: ...
 
 
@@ -231,6 +234,9 @@ class EtatApiEdrOut(BaseModel):
     compte: Optional[edr_import.CompteImportEdrOut] = None
     cves_machine_inconnue: Optional[int] = None
     logiciels_machine_inconnue: Optional[int] = None
+    ou_avec_unite: Optional[int] = None
+    ou_reconnues: Optional[int] = None
+    ou_sans_unite: Optional[int] = None
 
 
 class LancementSynchroEdrOut(BaseModel):
@@ -604,6 +610,9 @@ def lire_etat_api(session: Session) -> dict:
         "compte": brut.get("compte"),
         "cves_machine_inconnue": brut.get("cves_machine_inconnue"),
         "logiciels_machine_inconnue": brut.get("logiciels_machine_inconnue"),
+        "ou_avec_unite": brut.get("ou_avec_unite"),
+        "ou_reconnues": brut.get("ou_reconnues"),
+        "ou_sans_unite": brut.get("ou_sans_unite"),
     }
 
 
@@ -706,9 +715,11 @@ def _collecter_hors_sql(
         lire_cves=bool(reglages["lire_cves"]),
         lire_logiciels=bool(reglages["lire_logiciels"]),
         max_cves_par_machine=int(reglages.get("max_cves_par_machine", edr_socle.MAX_CVES_PAR_MACHINE_DEFAUT)),
+        max_cves_total=int(reglages.get("max_cves_total", edr_socle.MAX_CVES_TOTAL_DEFAUT)),
         max_logiciels_par_machine=int(
             reglages.get("max_logiciels_par_machine", edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT)
         ),
+        correspondance_ou=reglages.get("correspondance_ou"),
     )
 
 
@@ -716,12 +727,20 @@ _CLES_REGLAGES_ET_ETAT: tuple[str, ...] = tuple(sorted((*edr_socle.CLES_REGLAGES
 
 
 def _empreinte_reglages_sync(reglages: dict) -> tuple:
+    corr = tuple(
+        sorted(
+            (edr_moteur.cle_normalisee_ou(r["ou"]), int(r["type_id"]))
+            for r in (reglages.get("correspondance_ou") or [])
+            if isinstance(r, dict) and r.get("ou") and r.get("type_id") is not None
+        )
+    )
     return (
         bool(reglages["actif"]),
         reglages["mode"],
         reglages["url_api"],
         bool(reglages["lire_cves"]),
         bool(reglages["lire_logiciels"]),
+        corr,
     )
 
 
@@ -958,6 +977,9 @@ def _enregistrer_resultat_sync(
             "compte": compte,
             "cves_machine_inconnue": collecte.cves_machine_inconnue,
             "logiciels_machine_inconnue": collecte.logiciels_machine_inconnue,
+            "ou_avec_unite": collecte.ou_avec_unite,
+            "ou_reconnues": collecte.ou_reconnues,
+            "ou_sans_unite": collecte.ou_sans_unite,
         }
         _ecrire_etat_brut(session, nouvel_etat)
         session.commit()
@@ -971,6 +993,9 @@ def _enregistrer_resultat_sync(
             "compte": compte,
             "cves_machine_inconnue": collecte.cves_machine_inconnue,
             "logiciels_machine_inconnue": collecte.logiciels_machine_inconnue,
+            "ou_avec_unite": collecte.ou_avec_unite,
+            "ou_reconnues": collecte.ou_reconnues,
+            "ou_sans_unite": collecte.ou_sans_unite,
         }
     except Exception:
         session.rollback()

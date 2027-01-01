@@ -131,6 +131,7 @@ class PropositionChangementEdrOut(BaseModel):
     os_nom: Optional[str] = None
     os_type: Optional[str] = None
     os_version: Optional[str] = None
+    type_propose: Optional[str] = None
     categorie: CategorieMachine
     etat: Optional[EtatNouvelle] = None
     a_part: bool = False
@@ -393,6 +394,14 @@ def calculer_changements(
         if sn:
             edr_par_serie.setdefault(sn, []).append(m)
 
+    types_actifs_par_id: dict[int, str] = {
+        int(tid): nom
+        for tid, nom in session.exec(
+            select(AssetType.id, AssetType.nom).where(AssetType.actif == True)  # noqa: E712
+        ).all()
+        if tid is not None and nom
+    }
+
     propositions_brutes: list[PropositionChangementEdrOut] = []
     rattachees_brutes: list[MachineRattacheeEdrOut] = []
     seuil_delta = timedelta(days=seuil_jours)
@@ -439,6 +448,11 @@ def calculer_changements(
             if asset_id is not None and asset_id in assets_par_id
             else None
         )
+        type_propose = (
+            types_actifs_par_id.get(m.type_propose_id)
+            if genre == "nouvelle_machine" and m.type_propose_id is not None
+            else None
+        )
         propositions_brutes.append(
             PropositionChangementEdrOut(
                 source_id=int(m.source_id),
@@ -452,6 +466,7 @@ def calculer_changements(
                 os_nom=m.os_nom,
                 os_type=m.os_type,
                 os_version=m.os_version,
+                type_propose=type_propose,
                 categorie=cat,
                 etat=etat,
                 a_part=a_part,

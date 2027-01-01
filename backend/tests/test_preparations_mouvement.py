@@ -377,7 +377,7 @@ def test_carte_validation_echange_et_restitution_completes(session: Session):
 
     conf_ech = Confirmation(
         id="c-ech-1", delegation_id=deleg.id, token_id=tok.id, account_id=acc.id, jti="jti-1", entite_id=data["e1"].id,
-        operation="echanges_preparations.creer", cible="/v1/echanges/preparations", version_contrat="1.99.0", statut="en_attente", empreinte="emp1",
+        operation="echanges_preparations.creer", cible="/v1/echanges/preparations", version_contrat="1.100.0", statut="en_attente", empreinte="emp1",
         cree_le=datetime.utcnow(), expire_le=datetime.utcnow() + timedelta(minutes=30),
         contenu={
             "id_externe": "ECH-1",
@@ -391,7 +391,7 @@ def test_carte_validation_echange_et_restitution_completes(session: Session):
     )
     conf_rest = Confirmation(
         id="c-rest-1", delegation_id=deleg.id, token_id=tok.id, account_id=acc.id, jti="jti-1", entite_id=data["e1"].id,
-        operation="restitutions_preparations.creer", cible="/v1/restitutions/preparations", version_contrat="1.99.0", statut="en_attente", empreinte="emp2",
+        operation="restitutions_preparations.creer", cible="/v1/restitutions/preparations", version_contrat="1.100.0", statut="en_attente", empreinte="emp2",
         cree_le=datetime.utcnow(), expire_le=datetime.utcnow() + timedelta(minutes=30),
         contenu={
             "id_externe": "REST-1",
@@ -651,12 +651,12 @@ def test_badges_actifs_exige_scope(session: Session):
         preparations_service.badges_actifs(session, [1], voir_salarie=True)
 
 
-def test_policy_id_indexe_dans_modele_et_migration_0064():
+def test_policy_id_indexe_dans_modele_et_migration_0065():
     from pathlib import Path
     from app.models import PreparationMouvement
 
     assert PreparationMouvement.__table__.c.policy_id.index is True
-    mig = Path(models.__file__).resolve().parents[1] / "migrations" / "versions" / "0064_preparations_mouvement.py"
+    mig = Path(models.__file__).resolve().parents[1] / "migrations" / "versions" / "0065_preparations_mouvement.py"
     if mig.exists():
         src = mig.read_text(encoding="utf-8")
         assert 'create_index("ix_preparations_mouvement_policy_id", "preparations_mouvement", ["policy_id"])' in src

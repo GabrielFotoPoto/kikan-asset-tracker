@@ -66,7 +66,7 @@ MAX_LONGUEUR_ID_EDR = 120
 MAX_LONGUEUR_NOM_HOTE = 200
 MAX_CVES_PAR_MACHINE = edr_socle.MAX_CVES_PAR_MACHINE_DEFAUT
 MAX_LOGICIELS_PAR_MACHINE = edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT
-MAX_CVES_TOTAL = 200_000
+MAX_CVES_TOTAL = edr_socle.MAX_CVES_TOTAL_DEFAUT
 MAX_LOGICIELS_TOTAL = 200_000
 LOT_SUPPRESSION = 500
 LOT_INSERTION = 5_000
@@ -130,6 +130,14 @@ def message_plafond_par_machine(type_element: Literal["cves", "logiciels"], limi
     )
 
 
+def message_plafond_total_cves(limite: int) -> str:
+    """Message d'erreur utile pour le plafond global de CVE sans nommer ni identifier de machine."""
+    return (
+        f"Plafond total de CVE atteint ({limite}) : "
+        "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages)."
+    )
+
+
 # --- Structures de lecture et de comparaison ---
 
 @dataclass(frozen=True)
@@ -151,6 +159,7 @@ class MachineLue:
     logiciels: tuple[LogicielLu, ...]
     os_type: Optional[str] = None
     os_version: Optional[str] = None
+    type_propose_id: Optional[int] = None
 
 
 @dataclass
@@ -241,6 +250,12 @@ class ImportEdrOut(BaseModel):
     compte: CompteImportEdrOut
 
 
+class RegleCorrespondanceOu(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ou: str = Field(min_length=1, max_length=edr_moteur.MAX_LONGUEUR_MOTIF_OU)
+    type_id: StrictInt = Field(ge=1, le=2_147_483_647)
+
+
 class ReglagesEdrOut(BaseModel):
     actif: bool
     mode: str
@@ -255,8 +270,10 @@ class ReglagesEdrOut(BaseModel):
     conservation_jours: int
     conservation_sans_lecture_jours: int
     max_cves_par_machine: int = edr_socle.MAX_CVES_PAR_MACHINE_DEFAUT
+    max_cves_total: int = edr_socle.MAX_CVES_TOTAL_DEFAUT
     max_logiciels_par_machine: int = edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT
     types_materiel_suivis_ids: list[int] = Field(default_factory=list)
+    correspondance_ou: list[RegleCorrespondanceOu] = Field(default_factory=list)
 
 
 class ReglagesEdrV1Out(ReglagesEdrOut):
@@ -314,6 +331,11 @@ class ReglagesEdrIn(BaseModel):
         ge=_bornes_reglage("max_cves_par_machine")[0],
         le=_bornes_reglage("max_cves_par_machine")[1],
     )
+    max_cves_total: Optional[StrictInt] = Field(
+        default=None,
+        ge=_bornes_reglage("max_cves_total")[0],
+        le=_bornes_reglage("max_cves_total")[1],
+    )
     max_logiciels_par_machine: Optional[StrictInt] = Field(
         default=None,
         ge=_bornes_reglage("max_logiciels_par_machine")[0],
@@ -322,6 +344,10 @@ class ReglagesEdrIn(BaseModel):
     types_materiel_suivis_ids: Optional[list[Annotated[StrictInt, Field(ge=1, le=2_147_483_647)]]] = Field(
         default=None,
         max_length=edr_socle.MAX_TYPES_SUIVIS,
+    )
+    correspondance_ou: Optional[list[RegleCorrespondanceOu]] = Field(
+        default=None,
+        max_length=edr_moteur.MAX_REGLES_CORRESPONDANCE_OU,
     )
 
 
@@ -499,6 +525,7 @@ def lire(
     *,
     max_octets: int = MAX_OCTETS_ECRAN,
     max_cves_par_machine: int = MAX_CVES_PAR_MACHINE,
+    max_cves_total: int = MAX_CVES_TOTAL,
     max_logiciels_par_machine: int = MAX_LOGICIELS_PAR_MACHINE,
 ) -> LectureCsv:
     """Parse et valide un fichier CSV EDR. Leve HTTPException(422) sur tout fichier hostile."""
@@ -676,8 +703,12 @@ def lire(
                             f"Plafond de CVE par machine atteint ({max_cves_par_machine}) : "
                             "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
                         )
-                    if cves_total > MAX_CVES_TOTAL:
-                        raise HTTPException(422, f"Trop de CVE dans le fichier CSV EDR (ligne {num_ligne}).")
+                    if cves_total > max_cves_total:
+                        raise HTTPException(
+                            422,
+                            f"Plafond total de CVE atteint ({max_cves_total}) : "
+                            "augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+                        )
 
             for logi in logiciels_ligne:
                 if logi not in acc.logiciels_vus:
@@ -829,11 +860,17 @@ def _empreinte(
 
 def detail_reglages(avant: dict, apres: dict) -> Optional[str]:
     """Trace ancienne -> nouvelle valeur pour les seuls champs modifies ; None si rien ne change."""
-    changements = [
-        f"{champ} : {avant.get(champ)} -> {apres[champ]}"
-        for champ in sorted(apres.keys())
-        if avant.get(champ) != apres[champ]
-    ]
+    changements: list[str] = []
+    for champ in sorted(apres.keys()):
+        if avant.get(champ) == apres[champ]:
+            continue
+        if champ == "correspondance_ou":
+            nb_avant = len(avant.get(champ) or [])
+            nb_apres = len(apres[champ] or [])
+            mot = "règle" if nb_apres <= 1 else "règles"
+            changements.append(f"correspondance_ou : {nb_avant} -> {nb_apres} {mot}")
+        else:
+            changements.append(f"{champ} : {avant.get(champ)} -> {apres[champ]}")
     return " ; ".join(changements) if changements else None
 
 
@@ -972,6 +1009,7 @@ def apercu(
         raw,
         max_octets=max_octets,
         max_cves_par_machine=edr_socle.max_cves_par_machine(session),
+        max_cves_total=edr_socle.max_cves_total(session),
         max_logiciels_par_machine=edr_socle.max_logiciels_par_machine(session),
     )
     source, nom = _resoudre_source(session, demande, ecriture=False)
@@ -1122,6 +1160,7 @@ def importer(
         raw,
         max_octets=max_octets,
         max_cves_par_machine=edr_socle.max_cves_par_machine(session),
+        max_cves_total=edr_socle.max_cves_total(session),
         max_logiciels_par_machine=edr_socle.max_logiciels_par_machine(session),
     )
     _verrouiller_brique(session)
@@ -1560,6 +1599,7 @@ def enregistrer_cliche_api(
                 "os_nom": lue.os_nom,
                 "os_type": lue.os_type,
                 "os_version": lue.os_version,
+                "type_propose_id": lue.type_propose_id,
                 "derniere_vue_le": lue.derniere_vue_le or maintenant,
                 "disparue_le": None,
             }
@@ -1582,6 +1622,7 @@ def enregistrer_cliche_api(
                 "os_nom": lue.os_nom,
                 "os_type": lue.os_type,
                 "os_version": lue.os_version,
+                "type_propose_id": lue.type_propose_id,
                 "derniere_vue_le": lue.derniere_vue_le or maintenant,
                 "disparue_le": None,
                 "cree_le": maintenant,

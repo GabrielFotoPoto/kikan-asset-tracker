@@ -43,6 +43,7 @@ import {
   fusionnerBilansAcceptation,
   identifiantInterneFiche,
   libelleMachineDecision,
+  preRemplirTypesProposes,
   retirerLignesTraiteesSelection,
   validerAcceptation,
   validerAcceptationEvolution,
@@ -503,4 +504,23 @@ test("PR 5 : aCodeErreurKikan distingue une erreur Kikan d'une coupure ou d'un 5
 
   const errSansCode = Object.assign(new Error(JSON.stringify({ detail: "Erreur" })), { status: 500 });
   assert.equal(aCodeErreurKikan(errSansCode), false);
+});
+
+test("Etape 6 (C28) : preRemplirTypesProposes preremplit sans ecraser un choix manuel et ignore les types inactifs", () => {
+  const p1 = prop({ id_edr: "edr-1", nom_hote: "POSTE-01", type_propose: "Ordinateur portable" });
+  const p2 = prop({ id_edr: "edr-2", nom_hote: "POSTE-02", type_propose: "Ordinateur fixe" });
+  const p3 = prop({ id_edr: "edr-3", nom_hote: "TAB-03", type_propose: "Tablette" });
+  const p4 = prop({ id_edr: "edr-4", nom_hote: "POSTE-04", type_propose: null });
+  const actifs = ["Ordinateur portable", "Ordinateur fixe"];
+
+  const init = preRemplirTypesProposes([p1, p2, p3, p4], {}, actifs);
+  assert.equal(init[cleProposition(p1)], "Ordinateur portable");
+  assert.equal(init[cleProposition(p2)], "Ordinateur fixe");
+  assert.equal(init[cleProposition(p3)], undefined);
+  assert.equal(init[cleProposition(p4)], undefined);
+
+  // Un choix manuel sur p1 est conserve au rechargement
+  const maj = preRemplirTypesProposes([p1, p2], { [cleProposition(p1)]: "Ordinateur fixe" }, actifs);
+  assert.equal(maj[cleProposition(p1)], "Ordinateur fixe");
+  assert.equal(maj[cleProposition(p2)], "Ordinateur fixe");
 });

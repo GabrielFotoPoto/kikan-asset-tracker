@@ -643,6 +643,13 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     conservation_sans_lecture_jours: 30,
     types_materiel_suivis_ids: [],
   };
+  const maintenant = Date.now();
+  const creationCsvAncien = new Date(maintenant - 15 * 86400_000).toISOString();
+  const lectureCsvAncien = new Date(maintenant - 10 * 86400_000).toISOString();
+  const creationApi = new Date(maintenant - 4 * 3600_000).toISOString();
+  const lectureApi = new Date(maintenant - 2 * 3600_000).toISOString();
+  const essaiApresSync = new Date(maintenant - 115 * 60_000).toISOString();
+  const prochainEssai = new Date(maintenant + 4 * 3600_000).toISOString();
   let etatCourant = {
     en_cours: false,
     mode_actif: "api",
@@ -652,9 +659,9 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     secrets_configures: true,
     dernier_statut: "ok",
     dernier_motif: null,
-    derniere_lecture_le: "2026-12-30T10:15:00Z",
-    dernier_essai_le: "2026-12-30T10:15:00Z",
-    prochain_essai_le: "2026-12-30T16:15:00Z",
+    derniere_lecture_le: lectureApi,
+    dernier_essai_le: lectureApi,
+    prochain_essai_le: prochainEssai,
     etat_cves: "lue",
     etat_logiciels: "lue",
     alerte_reduction: null,
@@ -689,8 +696,8 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
         id: 900,
         nom: "ZZ-TEST-CSV-ANCIEN",
         mode: "csv",
-        cree_le: "2026-12-15T08:00:00Z",
-        derniere_lecture_le: "2026-12-20T08:00:00Z",
+        cree_le: creationCsvAncien,
+        derniere_lecture_le: lectureCsvAncien,
         dernier_statut: "ok",
         dernier_motif: null,
         nb_machines: 10,
@@ -702,8 +709,8 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
         id: 901,
         nom: "ZZ-TEST-API-EDR",
         mode: "api",
-        cree_le: "2026-12-30T08:00:00Z",
-        derniere_lecture_le: "2026-12-30T10:15:00Z",
+        cree_le: creationApi,
+        derniere_lecture_le: lectureApi,
         dernier_statut: "ok",
         dernier_motif: null,
         nb_machines: 14,
@@ -721,7 +728,7 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
           ...etatCourant,
           en_cours: false,
           dernier_statut: "ok",
-          dernier_essai_le: "2026-12-30T10:20:00Z",
+          dernier_essai_le: essaiApresSync,
           compte: { ...etatCourant.compte, lues: 15, nouvelles: 1 },
         };
       }
@@ -941,6 +948,11 @@ test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -
     conservation_sans_lecture_jours: 30,
     types_materiel_suivis_ids: [],
   };
+  const maintenant = Date.now();
+  const creationApi = new Date(maintenant - 4 * 3600_000).toISOString();
+  const lectureApi = new Date(maintenant - 2 * 3600_000).toISOString();
+  const essaiApres = new Date(maintenant - 110 * 60_000).toISOString();
+  const prochainEssai = new Date(maintenant + 4 * 3600_000).toISOString();
   const etatBase = {
     en_cours: false,
     mode_actif: "api",
@@ -950,9 +962,9 @@ test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -
     secrets_configures: true,
     dernier_statut: "ok",
     dernier_motif: null,
-    derniere_lecture_le: "2026-12-30T10:15:00Z",
-    dernier_essai_le: "2026-12-30T10:15:00Z",
-    prochain_essai_le: "2026-12-30T16:15:00Z",
+    derniere_lecture_le: lectureApi,
+    dernier_essai_le: lectureApi,
+    prochain_essai_le: prochainEssai,
     etat_cves: "lue",
     etat_logiciels: "lue",
     alerte_reduction: null,
@@ -993,8 +1005,8 @@ test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -
         id: 901,
         nom: "ZZ-TEST-API-EDR",
         mode: "api",
-        cree_le: "2026-12-30T08:00:00Z",
-        derniere_lecture_le: "2026-12-30T10:15:00Z",
+        cree_le: creationApi,
+        derniere_lecture_le: lectureApi,
         dernier_statut: "ok",
         dernier_motif: null,
         nb_machines: 14,
@@ -1020,7 +1032,7 @@ test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -
       body: JSON.stringify({
         ...etatBase,
         en_cours: enCours,
-        dernier_essai_le: enCours ? etatBase.dernier_essai_le : "2026-12-30T10:25:00Z",
+        dernier_essai_le: enCours ? etatBase.dernier_essai_le : essaiApres,
       }),
     });
   });

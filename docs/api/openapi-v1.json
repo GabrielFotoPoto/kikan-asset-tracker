@@ -7412,6 +7412,39 @@
             "title": "Mode Actif",
             "type": "string"
           },
+          "ou_avec_unite": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ou Avec Unite"
+          },
+          "ou_reconnues": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ou Reconnues"
+          },
+          "ou_sans_unite": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ou Sans Unite"
+          },
           "prochain_essai_le": {
             "anyOf": [
               {
@@ -14732,6 +14765,21 @@
             ],
             "title": "Conservation Sans Lecture Jours"
           },
+          "correspondance_ou": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RegleCorrespondanceOu"
+                },
+                "maxItems": 100,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correspondance Ou"
+          },
           "delai_nouvel_essai_minutes": {
             "anyOf": [
               {
@@ -14805,6 +14853,19 @@
               }
             ],
             "title": "Max Cves Par Machine"
+          },
+          "max_cves_total": {
+            "anyOf": [
+              {
+                "maximum": 1000000.0,
+                "minimum": 10000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cves Total"
           },
           "max_logiciels_par_machine": {
             "anyOf": [
@@ -14895,6 +14956,13 @@
             "title": "Conservation Sans Lecture Jours",
             "type": "integer"
           },
+          "correspondance_ou": {
+            "items": {
+              "$ref": "#/components/schemas/RegleCorrespondanceOu"
+            },
+            "title": "Correspondance Ou",
+            "type": "array"
+          },
           "delai_nouvel_essai_minutes": {
             "title": "Delai Nouvel Essai Minutes",
             "type": "integer"
@@ -14921,6 +14989,11 @@
           "max_cves_par_machine": {
             "default": 10000,
             "title": "Max Cves Par Machine",
+            "type": "integer"
+          },
+          "max_cves_total": {
+            "default": 200000,
+            "title": "Max Cves Total",
             "type": "integer"
           },
           "max_logiciels_par_machine": {
@@ -14980,6 +15053,13 @@
             "title": "Conservation Sans Lecture Jours",
             "type": "integer"
           },
+          "correspondance_ou": {
+            "items": {
+              "$ref": "#/components/schemas/RegleCorrespondanceOu"
+            },
+            "title": "Correspondance Ou",
+            "type": "array"
+          },
           "delai_nouvel_essai_minutes": {
             "title": "Delai Nouvel Essai Minutes",
             "type": "integer"
@@ -15006,6 +15086,11 @@
           "max_cves_par_machine": {
             "default": 10000,
             "title": "Max Cves Par Machine",
+            "type": "integer"
+          },
+          "max_cves_total": {
+            "default": 200000,
+            "title": "Max Cves Total",
             "type": "integer"
           },
           "max_logiciels_par_machine": {
@@ -15678,6 +15763,29 @@
           "ttl"
         ],
         "title": "ReglagesSsoOut",
+        "type": "object"
+      },
+      "RegleCorrespondanceOu": {
+        "additionalProperties": false,
+        "properties": {
+          "ou": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Ou",
+            "type": "string"
+          },
+          "type_id": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Type Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ou",
+          "type_id"
+        ],
+        "title": "RegleCorrespondanceOu",
         "type": "object"
       },
       "RemiseCreeeOut": {
@@ -21034,7 +21142,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.99.0"
+    "version": "1.100.0"
   },
   "openapi": "3.1.0",
   "paths": {

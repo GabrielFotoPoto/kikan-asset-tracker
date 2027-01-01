@@ -71,6 +71,12 @@ _CVE_RX = re.compile(r"^CVE-[0-9]{4}-[0-9]{4,}$")
 _UUID_TIRETS_RX = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _HEX32_RX = re.compile(r"^[0-9a-f]{32}$")
 
+MAX_REGLES_CORRESPONDANCE_OU = 100
+MAX_LONGUEUR_MOTIF_OU = 255
+MAX_LONGUEUR_OU_EDR = 512
+_OU_DN_PREFIX_RX = re.compile(r"^(?:ou|cn|dc)\s*=", re.IGNORECASE)
+_OU_CONTROLE_RX = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+
 
 @dataclass(frozen=True)
 class CandidatKikan:
@@ -154,6 +160,133 @@ def _nettoyer_invisibles(valeur: str) -> str:
     """Retire les caracteres de controle (Cc), bidirectionnels et de largeur nulle (Cf)."""
     sans_sauts = valeur.replace("\r", " ").replace("\n", " ").replace("\t", " ")
     return "".join(ch for ch in sans_sauts if unicodedata.category(ch) not in ("Cc", "Cf"))
+
+
+def contient_caracteres_interdits_ou(valeur: str) -> bool:
+    """Vrai si une regle OU saisie contient un caractere de controle, bidirectionnel ou de largeur nulle."""
+    if _OU_CONTROLE_RX.search(valeur):
+        return True
+    return any(unicodedata.category(ch) in ("Cc", "Cf") for ch in valeur)
+
+
+def nettoyer_ou_edr(valeur: object) -> str | None:
+    """Nettoie une OU recue depuis l'EDR (invisibles retires, bornee a 512 caracteres) ; None si invalide."""
+    if not isinstance(valeur, str):
+        return None
+    if len(valeur) > 4096:
+        return None
+    propre = _nettoyer_invisibles(valeur).strip()
+    if not propre or len(propre) > MAX_LONGUEUR_OU_EDR:
+        return None
+    return propre
+
+
+def _decouper_dn_ou(brut: str) -> tuple[str, ...]:
+    """Decoupe un DN sur les virgules non echappees (\\, reste dans le segment, \\ n'est pas un separateur)."""
+    segments: list[str] = []
+    courant: list[str] = []
+    echappe = False
+    for ch in brut:
+        if echappe:
+            courant.append("\\" + ch)
+            echappe = False
+        elif ch == "\\":
+            echappe = True
+        elif ch == ",":
+            segments.append("".join(courant))
+            courant = []
+        else:
+            courant.append(ch)
+    if echappe:
+        courant.append("\\")
+    segments.append("".join(courant))
+    propres: list[str] = []
+    for seg in segments:
+        norm = re.sub(r"\s*=\s*", "=", seg.strip(), count=1)
+        norm = " ".join(norm.split()).casefold()
+        if norm:
+            propres.append(norm)
+    return tuple(propres)
+
+
+def _segments_ou(brut: str) -> tuple[str, tuple[str, ...]]:
+    """Normalise une OU en (mode, segments) : 'dn' pour un DN LDAP (OU=/CN=/DC=), 'path' pour un chemin (/ ou \\)."""
+    texte = brut.strip()
+    if not texte:
+        return "path", ()
+    if _OU_DN_PREFIX_RX.match(texte):
+        return "dn", _decouper_dn_ou(texte)
+    unifie = texte.replace("\\", "/")
+    segs = tuple(
+        " ".join(s.strip().split()).casefold()
+        for s in unifie.split("/")
+        if s.strip()
+    )
+    return "path", segs
+
+
+def cle_normalisee_ou(ou: str) -> str:
+    """Cle canonique insensible a la casse pour detecter les doublons et construire l'empreinte de reglages."""
+    mode, segs = _segments_ou(ou)
+    if not segs:
+        return ""
+    return f"dn:{','.join(segs)}" if mode == "dn" else f"path:{'/'.join(segs)}"
+
+
+def preparer_regles_ou(
+    correspondance: Iterable[dict] | None,
+) -> tuple[tuple[str, tuple[str, ...], int], ...]:
+    """Normalise une seule fois les regles {ou, type_id} en tuples (mode, segments, type_id)."""
+    if not correspondance:
+        return ()
+    preparees: list[tuple[str, tuple[str, ...], int]] = []
+    for regle in correspondance:
+        if not isinstance(regle, dict):
+            continue
+        motif = regle.get("ou")
+        type_id = regle.get("type_id")
+        if not isinstance(motif, str) or isinstance(type_id, bool) or not isinstance(type_id, int):
+            continue
+        mode_r, segs_r = _segments_ou(motif)
+        if segs_r:
+            preparees.append((mode_r, segs_r, type_id))
+    return tuple(preparees)
+
+
+def resoudre_type_propose_ou_preparees(
+    ou_edr: object,
+    regles_preparees: Iterable[tuple[str, tuple[str, ...], int]] | None,
+) -> int | None:
+    """Resout le type_id propose d'apres l'OU machine et des regles preparees par preparer_regles_ou."""
+    if not regles_preparees:
+        return None
+    propre = nettoyer_ou_edr(ou_edr)
+    if propre is None:
+        return None
+    mode_m, segs_m = _segments_ou(propre)
+    if not segs_m:
+        return None
+    meilleur_score = 0
+    meilleur_type: int | None = None
+    for mode_r, segs_r, type_id in regles_preparees:
+        if not segs_r or mode_r != mode_m or len(segs_r) > len(segs_m):
+            continue
+        correspond = (
+            segs_m[-len(segs_r):] == segs_r
+            if mode_r == "dn"
+            else segs_m[:len(segs_r)] == segs_r
+        )
+        if correspond and len(segs_r) > meilleur_score:
+            meilleur_score = len(segs_r)
+            meilleur_type = type_id
+    return meilleur_type
+
+
+def resoudre_type_propose_ou(ou_edr: object, correspondance: Iterable[dict] | None) -> int | None:
+    """Resout le type_id propose d'apres l'OU machine : exacte ou parente, la regle la plus precise l'emporte."""
+    if not correspondance:
+        return None
+    return resoudre_type_propose_ou_preparees(ou_edr, preparer_regles_ou(correspondance))
 
 
 def normaliser_numero_serie(valeur: str | None) -> str | None:
