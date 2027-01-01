@@ -25,7 +25,7 @@
 import { request as requeteExterne } from "@playwright/test";
 import {
   simulerDelegationActive, simulerDelegationAucunAssistant, simulerDelegationAucune, simulerDelegationProche, simulerPremiereConnexion, simulerRevueEnCours,
-  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE, simulerVeille, simulerChangementsEdr, simulerChangementsEdrFiches, simulerChangementsEdrBilanConflit,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE, simulerVeille, simulerChangementsEdrFiches, simulerChangementsEdrBilanConflit, simulerVuParEdrPcDemo,
 } from "../accessibilite/simulations.js";
 import { delegationChoix, delegationCode, delegationCoupee, delegationTerminee } from "../lib/delegation-ecran.js";
 import { apiGet, apiPost } from "../lib/session.js";
@@ -1038,16 +1038,17 @@ export const CAPTURES = [
       await page.getByRole("button", { name: "Accepter la sélection..." }).click();
       await page.getByRole("button", { name: "Créer les fiches" }).click();
       await page.getByRole("table", { name: "Bilan de l'import" }).waitFor();
+      await page.getByRole("button", { name: "À valider (5)" }).waitFor();
     },
   },
   {
     nom: "edr-vu-par-edr",
     chemin: "/materiel",
-    simuler: simulerChangementsEdr,
+    simuler: simulerVuParEdrPcDemo,
     cadre: "contenu",
     hauteur: 1000,
     preparer: async (page) => {
-      await page.locator("tbody tr").first().click();
+      await page.getByRole("row").filter({ hasText: "DEMO-PC-0400" }).first().click();
       await page.getByRole("heading", { name: "Vu par l'EDR" }).waitFor();
     },
   },

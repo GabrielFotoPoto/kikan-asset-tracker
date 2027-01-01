@@ -449,7 +449,7 @@ export async function simulerPropositionIa(page) {
 
 // Changements EDR et encart Vu par l'EDR (PR 3/10) : donnees strictement fictives (ZZ-TEST-*, DEMO-*),
 // alignees sur les vraies reponses de backend/app/edr_changements.py.
-export async function simulerChangementsEdr(page) {
+function construirePropositionsEdr() {
   const emp = (c) => c.repeat(64);
   const visibles = [
     {
@@ -509,23 +509,36 @@ export async function simulerChangementsEdr(page) {
     asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-PC-099",
     derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: true, decision: "ignore", jusqu_au: null,
   };
+  return { visibles, masquee };
+}
+
+function reponseChangementsEdr(visibles, masquee, inclure) {
+  const propositions = inclure ? [...visibles, masquee] : visibles;
+  const compteurs_par_genre = {};
+  for (const p of propositions) {
+    compteurs_par_genre[p.genre] = (compteurs_par_genre[p.genre] || 0) + 1;
+  }
+  return {
+    source_active: true,
+    mode_actif: "api",
+    source_injoignable: false,
+    avertissement: null,
+    derniere_lecture_le: "2026-12-31T06:00:00Z",
+    seuil_obsolescence_jours: 30,
+    total_propositions: propositions.length,
+    nb_masquees: 1,
+    compteurs_par_genre,
+    propositions,
+    rattachees: [],
+  };
+}
+
+export async function simulerChangementsEdr(page) {
+  const { visibles, masquee } = construirePropositionsEdr();
   await page.route(/\/api\/edr\/changements(\?.*)?$/, (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     const inclure = new URL(route.request().url()).searchParams.get("inclure_masquees") === "true";
-    const propositions = inclure ? [...visibles, masquee] : visibles;
-    return json(route, {
-      source_active: true,
-      mode_actif: "api",
-      source_injoignable: false,
-      avertissement: null,
-      derniere_lecture_le: "2026-12-31T06:00:00Z",
-      seuil_obsolescence_jours: 30,
-      total_propositions: propositions.length,
-      nb_masquees: 1,
-      compteurs_par_genre: { nouvelle_machine: inclure ? 4 : 3, nom_change: 1, plus_vue: 1, serie_double: 1 },
-      propositions,
-      rattachees: [],
-    });
+    return json(route, reponseChangementsEdr(visibles, masquee, inclure));
   });
   await page.route(/\/api\/edr\/materiel\/\d+\/vu-par-edr$/, (route) =>
     json(route, {
@@ -537,6 +550,25 @@ export async function simulerChangementsEdr(page) {
       derniere_lecture_le: "2026-12-31T06:00:00Z",
       nom_hote: "ZZ-TEST-PC-120",
       numero_serie: "DEMO-SN-0020",
+      os_nom: "Windows 11",
+      os_type: "desktop",
+      os_version: "24H2",
+      derniere_vue_le: "2026-12-31T06:00:00Z",
+    }));
+}
+
+export async function simulerVuParEdrPcDemo(page) {
+  await simulerChangementsEdr(page);
+  await page.route(/\/api\/edr\/materiel\/\d+\/vu-par-edr$/, (route) =>
+    json(route, {
+      source_active: true,
+      vu: true,
+      source_injoignable: false,
+      avertissement: null,
+      source_nom: "DEMO-EDR",
+      derniere_lecture_le: "2026-12-31T06:00:00Z",
+      nom_hote: "DEMO-PC-0400",
+      numero_serie: "DEMO-SN-PC-0400",
       os_nom: "Windows 11",
       os_type: "desktop",
       os_version: "24H2",
@@ -558,13 +590,22 @@ export async function simulerChangementsEdrFiches(page) {
 }
 
 export async function simulerChangementsEdrBilanConflit(page) {
+  const { visibles, masquee } = construirePropositionsEdr();
+  let apresAccept = false;
   await simulerChangementsEdrFiches(page);
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, (route) => {
+    if (route.request().method() !== "GET" || !apresAccept) return route.fallback();
+    const inclure = new URL(route.request().url()).searchParams.get("inclure_masquees") === "true";
+    const restantes = visibles.filter((p) => p.id_edr !== "edr-pc-001");
+    return json(route, reponseChangementsEdr(restantes, masquee, inclure));
+  });
   await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
     json(route, ["PC portable", "PC fixe", "Serveur"]));
   await page.route(/\/api\/entites$/, (route) =>
     json(route, [{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]));
-  await page.route(/\/api\/edr\/changements\/accepter$/, (route) =>
-    route.fulfill({
+  await page.route(/\/api\/edr\/changements\/accepter$/, (route) => {
+    apresAccept = true;
+    return route.fulfill({
       status: 409,
       contentType: "application/json",
       body: JSON.stringify({
@@ -593,5 +634,6 @@ export async function simulerChangementsEdrBilanConflit(page) {
           },
         ],
       }),
-    }));
+    });
+  });
 }
