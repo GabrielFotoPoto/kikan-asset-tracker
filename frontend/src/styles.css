@@ -1384,3 +1384,5 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
 .k-edr-vu-entete { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-2); margin-bottom: var(--sp-2); }
 .k-edr-vu-entete h3 { margin: 0; font-size: var(--fs-2); }
 .k-edr-liste-confirm { margin: var(--sp-2) 0 0; padding-left: 1.25rem; max-height: 220px; overflow: auto; }
+.k-edr-option-confirm { display: flex; flex-direction: row; align-items: center; gap: var(--sp-2); margin: var(--sp-2) 0 0; cursor: pointer; }
+.k-edr-option-confirm .k-coche { flex: 0 0 auto; }

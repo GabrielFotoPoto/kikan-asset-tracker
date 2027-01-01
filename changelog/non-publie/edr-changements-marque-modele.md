@@ -1,0 +1,3 @@
+### Ajouté
+
+- Changements EDR : option facultative *Compléter marque et modèle* à la création des nouvelles machines depuis l'écran *Changements EDR* et `POST /edr/changements/accepter` (en mode API uniquement). Effectue un appel en lecture seule `GET /nebula/v1/endpoints/{id}/assets` (5e chemin autorisé par motif strict, identifiant UUID vérifié avant construction de l'URL), ne conserve que `computer_info.manufacturer` et `computer_info.model` nettoyés et bornés (100 caractères), par paquets de 25 au plus avec progression à l'écran. En cas d'EDR injoignable ou de 429, aucune fiche n'est créée dans le paquet en erreur et l'écran indique ce qui est déjà créé et ce qui ne l'est pas ; un identifiant hors format ne déclenche aucun appel et sa ligne est signalée.

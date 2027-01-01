@@ -79,6 +79,10 @@ CODES: dict[str, str] = {
     "La proposition a changé depuis l'affichage : rechargez la liste.": "edr_changement_proposition_modifiee",
     "Trop d'acceptations de changements EDR dans l'heure : réessayez plus tard.": "edr_changement_acceptation_trop_d_appels",
     "Trop de décisions sur les changements EDR dans l'heure : réessayez plus tard.": "edr_changement_decision_trop_d_appels",
+    "Le complément marque et modèle nécessite le mode API EDR.": "edr_changement_marque_mode_api_requis",
+    "Le complément marque et modèle s'applique uniquement aux nouvelles machines.": "edr_changement_marque_nouvelles_seulement",
+    "Limite de débit de l'API EDR atteinte (HTTP 429) : aucune fiche créée dans ce paquet. Réessayez plus tard ou décochez « Compléter marque et modèle ».": "edr_changement_marque_edr_429",
+    "API EDR injoignable ou en erreur : aucune fiche créée dans ce paquet. Réessayez ou décochez « Compléter marque et modèle ».": "edr_changement_marque_edr_injoignable",
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -140,6 +144,7 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         "edr_import_plafond_logiciels_par_machine",
     ),
     (re.compile(r"^[0-9]+ lignes au plus par acceptation\.$"), "edr_changement_trop_de_lignes"),
+    (re.compile(r"^[0-9]+ lignes au plus avec le complément marque et modèle\.$"), "edr_changement_marque_trop_de_lignes"),
     (re.compile(r"^[0-9]+ lignes au plus par demande\.$"), "edr_changement_trop_de_lignes"),
     (re.compile(r"^Entre 1 et [0-9]+ décisions attendues\.$"), "edr_changement_trop_de_decisions"),
 )

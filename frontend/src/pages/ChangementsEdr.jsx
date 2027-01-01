@@ -32,11 +32,13 @@ import {
   CATEGORIES_FILTRE,
   GENRES_CHANGEMENT,
   MAX_LIGNES_ACCEPTATION,
+  MAX_LIGNES_MARQUE_MODELE,
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
   cleProposition,
   cleResumeBilan,
   cocherAbsentesAffichees,
+  construirePaquetsAcceptation,
   doitChargerKikanSeulement,
   estConflitChangement,
   estGenreAcceptable,
@@ -45,6 +47,7 @@ import {
   fichesKikanPourProposition,
   filtrerEvolutions,
   filtrerNouvelles,
+  fusionnerBilansAcceptation,
   identifiantInterneFiche,
   libelleMachineDecision,
   retirerLignesTraiteesSelection,
@@ -98,6 +101,7 @@ export default function ChangementsEdr() {
   const [entiteDefaut, setEntiteDefaut] = useState("");
   const [bilan, setBilan] = useState(null);
   const [nomsBilan, setNomsBilan] = useState({});
+  const [progression, setProgression] = useState(null);
   const [occupe, setOccupe] = useState(false);
 
   // Decisions (ignorees / reportees)
@@ -411,55 +415,113 @@ export default function ChangementsEdr() {
     }
 
     const entiteObj = entites.find((e) => String(e.id) === String(entiteDefaut));
+    const choixMarqueRef = { current: false };
+    const optionMarqueDispo = donnees?.mode_actif === "api";
     const ok = await confirm({
       title: tn("materiel.edr.confirm_titre", choisies.length),
       message: t("materiel.edr.confirm_message", { entite: entiteObj?.nom || "-" }),
       confirmLabel: t("materiel.edr.confirm_bouton"),
       details: (
-        <ul className="k-edr-liste-confirm" tabIndex={0} role="region" aria-label={t("materiel.edr.nouvelles_legende")}>
-          {choisies.map((m) => {
-            const cle = cleProposition(m);
-            const typ = typesParCle[cle] || typeDefaut;
-            return (
-              <li key={cle}>
-                <Donnee>{m.nom_hote}</Donnee> - <Donnee>{typ}</Donnee>
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          <ul className="k-edr-liste-confirm" tabIndex={0} role="region" aria-label={t("materiel.edr.nouvelles_legende")}>
+            {choisies.map((m) => {
+              const cle = cleProposition(m);
+              const typ = typesParCle[cle] || typeDefaut;
+              return (
+                <li key={cle}>
+                  <Donnee>{m.nom_hote}</Donnee> - <Donnee>{typ}</Donnee>
+                </li>
+              );
+            })}
+          </ul>
+          {optionMarqueDispo && (
+            <label className="k-edr-option-confirm">
+              <input
+                type="checkbox"
+                className="k-coche"
+                defaultChecked={false}
+                onChange={(e) => { choixMarqueRef.current = e.target.checked; }}
+              />
+              <span>
+                {t("materiel.edr.opt_marque_modele")}{" "}
+                <span className="muted">({t("materiel.edr.opt_marque_modele_aide", { taille: MAX_LIGNES_MARQUE_MODELE })})</span>
+              </span>
+            </label>
+          )}
+        </>
       ),
     });
     if (!ok) return;
 
+    const completerMarqueModele = Boolean(optionMarqueDispo && choixMarqueRef.current);
+    const paquets = construirePaquetsAcceptation(verif.payload, { completerMarqueModele });
     const noms = Object.fromEntries(choisies.map((m) => [cleProposition(m), m.nom_hote]));
     await avecVerrouSynchrone(verrouAction, async () => {
       setOccupe(true);
+      const bilansReussis = [];
+      let totalCrees = 0;
+      let typeConflit = null;
+      let erreurPartielle = null;
+      let nbRechargement422 = false;
       try {
-        const res = await api.post("/edr/changements/accepter", verif.payload);
-        setNomsBilan(noms);
-        setBilan({ ...res, geste: "nouvelles" });
-        setSelection(new Set());
-        await charger();
-      } catch (ex) {
-        const bilan409 = extraireBilanConflit409(ex);
-        if (bilan409) {
-          setNomsBilan(noms);
-          setConflit409(estConflitChangement(bilan409) ? "changement" : "generique");
-          setBilan({ ...bilan409, geste: "nouvelles" });
-          setSelection((cur) => retirerLignesTraiteesSelection(cur, bilan409.resultats));
-          setDonnees((cur) => (cur ? {
-            ...cur,
-            propositions: appliquerPropositionsActuelles(cur.propositions, bilan409.resultats),
-          } : cur));
-          await charger();
-        } else {
-          const msg = errorText(ex);
-          if (ex?.status === 422) {
-            await charger();
+        for (let idx = 0; idx < paquets.length; idx += 1) {
+          if (completerMarqueModele || paquets.length > 1) {
+            setProgression({
+              courant: idx + 1,
+              total: paquets.length,
+              crees: totalCrees,
+              totalLignes: choisies.length,
+            });
           }
-          setErreur(msg);
+          try {
+            const res = await api.post("/edr/changements/accepter", paquets[idx]);
+            bilansReussis.push(res);
+            totalCrees += Number(res?.nb_crees || 0);
+            setSelection((cur) => retirerLignesTraiteesSelection(cur, res?.resultats));
+          } catch (ex) {
+            const bilan409 = extraireBilanConflit409(ex);
+            if (bilan409) {
+              bilansReussis.push(bilan409);
+              totalCrees += Number(bilan409.nb_crees || 0);
+              typeConflit = typeConflit === "generique" ? "generique" : (estConflitChangement(bilan409) ? "changement" : "generique");
+              setSelection((cur) => retirerLignesTraiteesSelection(cur, bilan409.resultats));
+              setDonnees((cur) => (cur ? {
+                ...cur,
+                propositions: appliquerPropositionsActuelles(cur.propositions, bilan409.resultats),
+              } : cur));
+            } else {
+              const msg = errorText(ex);
+              const nonTraitees = paquets.slice(idx).reduce((acc, pq) => acc + pq.lignes.length, 0);
+              if (ex?.status === 422) nbRechargement422 = true;
+              erreurPartielle = bilansReussis.length > 0
+                ? t("materiel.edr.echec_paquet_partiel", {
+                    courant: idx + 1,
+                    total: paquets.length,
+                    deja_crees: tn("materiel.edr.nb_creees", totalCrees),
+                    non_traitees: tn("materiel.edr.nb_non_traitees", nonTraitees),
+                    motif: msg,
+                  })
+                : msg;
+              break;
+            }
+          }
+        }
+
+        if (bilansReussis.length > 0) {
+          const fusion = fusionnerBilansAcceptation(bilansReussis);
+          setNomsBilan(noms);
+          setBilan({ ...fusion, geste: "nouvelles" });
+          if (typeConflit) setConflit409(typeConflit);
+          if (!erreurPartielle && !typeConflit) setSelection(new Set());
+          await charger();
+        } else if (nbRechargement422) {
+          await charger();
+        }
+        if (erreurPartielle) {
+          setErreur(erreurPartielle);
         }
       } finally {
+        setProgression(null);
         setOccupe(false);
       }
     });
@@ -853,6 +915,9 @@ export default function ChangementsEdr() {
       titre: t("materiel.edr.col_detail"),
       rendu: (r) => {
         if (r.message) return <Donnee>{r.message}</Donnee>;
+        if (r.statut === "cree" && (r.marque || r.modele)) {
+          return <Donnee>{[r.marque, r.modele].filter(Boolean).join(" ")}</Donnee>;
+        }
         if (r.statut === "applique" && r.genre === "nom_change" && r.identifiant_interne) {
           return <Donnee>{t("materiel.edr.bilan_identifiant_ecrit", { identifiant: r.identifiant_interne })}</Donnee>;
         }
@@ -968,6 +1033,20 @@ export default function ChangementsEdr() {
           {conflit409 === "changement"
             ? t("materiel.edr.conflit_409_texte")
             : t("materiel.edr.conflit_409_generique_texte")}
+        </div>
+      )}
+
+      {progression && (
+        <div className="card" role="status" aria-live="polite">
+          <p>
+            {t("materiel.edr.progression_paquet", {
+              courant: progression.courant,
+              total: progression.total,
+              crees: progression.crees,
+              total_lignes: progression.totalLignes,
+            })}
+          </p>
+          <progress value={progression.courant} max={progression.total} />
         </div>
       )}
 

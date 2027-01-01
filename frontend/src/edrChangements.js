@@ -22,6 +22,7 @@
 // gestion des conflits 409 et vue « Vus par Kikan seulement ».
 
 export const MAX_LIGNES_ACCEPTATION = 200;
+export const MAX_LIGNES_MARQUE_MODELE = 25;
 
 export const GENRES_CHANGEMENT = [
   "nouvelle_machine",
@@ -166,6 +167,42 @@ export function validerAcceptation(
       entite_id_defaut: entiteId,
     },
   };
+}
+
+export function construirePaquetsAcceptation(
+  payload,
+  { completerMarqueModele = false, taillePaquet = MAX_LIGNES_MARQUE_MODELE } = {},
+) {
+  if (!payload || !Array.isArray(payload.lignes) || payload.lignes.length === 0) {
+    return [];
+  }
+  if (!completerMarqueModele) {
+    return [payload];
+  }
+  const taille = Math.max(1, Number(taillePaquet) || MAX_LIGNES_MARQUE_MODELE);
+  const paquets = [];
+  for (let i = 0; i < payload.lignes.length; i += taille) {
+    paquets.push({
+      ...payload,
+      lignes: payload.lignes.slice(i, i + taille),
+      completer_marque_modele: true,
+    });
+  }
+  return paquets;
+}
+
+export function fusionnerBilansAcceptation(bilans) {
+  const sortie = { nb_crees: 0, nb_appliques: 0, nb_conflits: 0, resultats: [] };
+  for (const b of bilans || []) {
+    if (!b) continue;
+    sortie.nb_crees += Number(b.nb_crees || 0);
+    sortie.nb_appliques += Number(b.nb_appliques || 0);
+    sortie.nb_conflits += Number(b.nb_conflits || 0);
+    if (Array.isArray(b.resultats)) {
+      sortie.resultats.push(...b.resultats);
+    }
+  }
+  return sortie;
 }
 
 export function validerAcceptationNoms(choisies, { limite = MAX_LIGNES_ACCEPTATION } = {}) {

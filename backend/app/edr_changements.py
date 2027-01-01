@@ -37,7 +37,14 @@ from sqlalchemy import delete, func
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
-from . import edr_import, edr_moteur, edr_socle, edr_sync, glpi
+from . import (
+    edr_connecteur_oauth_curseur as adaptateur_edr,
+    edr_import,
+    edr_moteur,
+    edr_socle,
+    edr_sync,
+    glpi,
+)
 from .accents import replier
 from .audit import audit_scelle, sceller, trace
 from .models import (
@@ -88,9 +95,20 @@ AVERTISSEMENT_INJOIGNABLE = (
     "Source EDR injoignable : propositions calculées sur la dernière copie disponible."
 )
 MAX_LIGNES_ACCEPTATION = 200
+MAX_LIGNES_ACCEPTATION_MARQUE_MODELE = 25
 MAX_LIGNES_DECISION = 200
 ACCEPTATIONS_PAR_HEURE = 60
 DECISIONS_PAR_HEURE = 120
+
+_MSG_ID_HORS_FORMAT = "Identifiant EDR hors format : marque et modèle non complétés."
+_MSG_EDR_429_MARQUE = (
+    "Limite de débit de l'API EDR atteinte (HTTP 429) : aucune fiche créée dans ce paquet. "
+    "Réessayez plus tard ou décochez « Compléter marque et modèle »."
+)
+_MSG_EDR_INJOIGNABLE_MARQUE = (
+    "API EDR injoignable ou en erreur : aucune fiche créée dans ce paquet. "
+    "Réessayez ou décochez « Compléter marque et modèle »."
+)
 _GENRES_DECISION = frozenset({"nouvelle_machine", "nom_change", "serie_changee", "rattachement", "serie_double", "plus_vue"})
 _GENRES_CONFLIT = frozenset({"serie_double", "rattachement"})
 _GENRES_ACCEPTABLES = frozenset({"nouvelle_machine", "nom_change", "serie_changee", "rattachement", "serie_double"})
@@ -842,6 +860,7 @@ class AccepterChangementsEdrIn(BaseModel):
     lignes: list[LigneAcceptationEdrIn] = Field(min_length=1)
     type_defaut: Optional[str] = Field(default=None, max_length=100)
     entite_id_defaut: Optional[StrictInt] = Field(default=None, ge=1, le=2_147_483_647)
+    completer_marque_modele: bool = False
 
 
 class ResultatAcceptationEdrOut(BaseModel):
@@ -851,6 +870,8 @@ class ResultatAcceptationEdrOut(BaseModel):
     statut: Literal["cree", "applique", "conflit"]
     asset_id: Optional[int] = None
     identifiant_interne: Optional[str] = None
+    marque: Optional[str] = None
+    modele: Optional[str] = None
     message: Optional[str] = None
     proposition_actuelle: Optional[PropositionChangementEdrOut] = None
 
@@ -945,11 +966,41 @@ def _detail_audit_creation_materiel(asset: Asset) -> str:
         f"type: None -> {asset.type}",
         f"entite_id: None -> {asset.entite_id}",
     ]
+    if asset.marque:
+        morceaux.append(f"marque: None -> {asset.marque}")
+    if asset.modele:
+        morceaux.append(f"modele: None -> {asset.modele}")
     if asset.numero_serie:
         morceaux.append(f"numero_serie: None -> {asset.numero_serie}")
     if asset.identifiant_interne:
         morceaux.append(f"identifiant_interne: None -> {asset.identifiant_interne}")
     return " ; ".join(morceaux)
+
+
+def _lire_marque_modele_edr(
+    reglages: dict,
+    ids_endpoints: list[str],
+    *,
+    ssl_context=None,
+    connecteur=None,
+) -> dict[str, adaptateur_edr.MarqueModeleEdr]:
+    """Appelle GET /nebula/v1/endpoints/{id}/assets hors verrou SQL avec toutes les protections ClientHttpEdr."""
+    url_api, cid, csec, acc = edr_sync._verifier_prerequis_config(reglages)
+    conn = connecteur or adaptateur_edr.ConnecteurOAuthCurseur()
+    client = edr_sync.ClientHttpEdr(
+        url_api,
+        liste_blanche=conn.liste_blanche,
+        motifs_liste_blanche=conn.motifs_liste_blanche,
+        duree_max_sec=60.0,
+        ssl_context=ssl_context,
+    )
+    return conn.lire_marque_modele(
+        client,
+        client_id=cid,
+        client_secret=csec,
+        account_id=acc,
+        ids_endpoints=ids_endpoints,
+    )
 
 
 _CONTRAINTES_UNICITE_ASSET: dict[str, str] = {
@@ -1074,8 +1125,15 @@ def accepter_changements(
     ref_now = maintenant or utcnow()
     if len(demande.lignes) > MAX_LIGNES_ACCEPTATION:
         raise HTTPException(422, f"{MAX_LIGNES_ACCEPTATION} lignes au plus par acceptation.")
+    if demande.completer_marque_modele and len(demande.lignes) > MAX_LIGNES_ACCEPTATION_MARQUE_MODELE:
+        raise HTTPException(
+            422,
+            f"{MAX_LIGNES_ACCEPTATION_MARQUE_MODELE} lignes au plus avec le complément marque et modèle.",
+        )
     if not edr_socle.source_active(session):
         raise HTTPException(422, "Source EDR désactivée.")
+    if demande.completer_marque_modele and edr_socle.mode_source(session) != "api":
+        raise HTTPException(422, "Le complément marque et modèle nécessite le mode API EDR.")
 
     en_lot = len(demande.lignes) > 1
     vues_cles: set[tuple[int, str, str]] = set()
@@ -1086,6 +1144,8 @@ def accepter_changements(
     for ligne in demande.lignes:
         if ligne.genre not in _GENRES_ACCEPTABLES:
             raise HTTPException(422, "Ce genre de proposition ne peut pas être accepté.")
+        if demande.completer_marque_modele and ligne.genre != "nouvelle_machine":
+            raise HTTPException(422, "Le complément marque et modèle s'applique uniquement aux nouvelles machines.")
         if en_lot and ligne.genre in _GENRES_UNITAIRES:
             raise HTTPException(422, "Une série, un rattachement ou un conflit doit être accepté un par un.")
         cle = (int(ligne.source_id), ligne.id_edr.casefold(), ligne.genre)
@@ -1132,10 +1192,36 @@ def accepter_changements(
 
         parametres_lignes.append((ligne, type_canon, eid))
 
+    # Complement marque/modele (PR 5/10) : effectue AVANT tout verrou SQL, droits/portee deja verifies.
+    infos_marque_modele: dict[str, adaptateur_edr.MarqueModeleEdr] = {}
+    if demande.completer_marque_modele:
+        ids_valides: list[str] = []
+        for ligne, _, _ in parametres_lignes:
+            if adaptateur_edr.est_id_endpoint_valide(ligne.id_edr):
+                if ligne.id_edr not in ids_valides:
+                    ids_valides.append(ligne.id_edr)
+            else:
+                infos_marque_modele[ligne.id_edr] = adaptateur_edr.MarqueModeleEdr(
+                    avertissement=_MSG_ID_HORS_FORMAT
+                )
+        if ids_valides:
+            reglages_edr = edr_socle.lire_reglages(session)
+            # Fermer la transaction SQL de lecture avant tout appel reseau.
+            session.rollback()
+            try:
+                lus = _lire_marque_modele_edr(reglages_edr, ids_valides)
+            except edr_sync.LimiteDebitEdrError as exc:
+                raise HTTPException(429, _MSG_EDR_429_MARQUE) from exc
+            except edr_sync.ErreurEdrApi as exc:
+                raise HTTPException(503, _MSG_EDR_INJOIGNABLE_MARQUE) from exc
+            infos_marque_modele.update(lus)
+
     # Verrous dans l'ordre de ordre_verrous.py : rang 1 (4_100_881) -> rang 7 (edr_machines, puis assets)
     source_ids = sorted({int(ligne.source_id) for ligne, _, _ in parametres_lignes})
     edr_socle.verrouiller_brique(session)
     verrouiller_edr_machines(session, col(EdrMachine.source_id).in_(source_ids))
+    if demande.completer_marque_modele:
+        session.expire_all()
 
     def _calculer_propositions_autorisees() -> tuple[
         dict[tuple[int, str, str], PropositionChangementEdrOut],
@@ -1254,12 +1340,17 @@ def accepter_changements(
                     nom_court = (machine.nom_hote or "").strip()[:100] or None
                     identifiant_interne = glpi.interne_libre(session, nom_court)
 
+                info_mm = infos_marque_modele.get(ligne.id_edr) if demande.completer_marque_modele else None
+                marque_val = info_mm.marque if info_mm else None
+                modele_val = info_mm.modele if info_mm else None
+                avert_mm = info_mm.avertissement if info_mm else None
+
                 try:
                     with session.begin_nested():
                         asset = Asset(
                             type=type_canon,
-                            marque=None,
-                            modele=None,
+                            marque=marque_val,
+                            modele=modele_val,
                             numero_serie=serie_val,
                             identifiant_interne=identifiant_interne,
                             statut=AssetStatus.stock,
@@ -1302,6 +1393,9 @@ def accepter_changements(
                         statut="cree",
                         asset_id=int(asset.id),
                         identifiant_interne=asset.identifiant_interne,
+                        marque=asset.marque,
+                        modele=asset.modele,
+                        message=avert_mm,
                     )
                 )
                 continue

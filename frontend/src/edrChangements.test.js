@@ -22,11 +22,13 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   MAX_LIGNES_ACCEPTATION,
+  MAX_LIGNES_MARQUE_MODELE,
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
   cleProposition,
   cleResumeBilan,
   cocherAbsentesAffichees,
+  construirePaquetsAcceptation,
   doitChargerKikanSeulement,
   droitsChangementsEdr,
   estConflitChangement,
@@ -38,6 +40,7 @@ import {
   fichesKikanPourProposition,
   filtrerEvolutions,
   filtrerNouvelles,
+  fusionnerBilansAcceptation,
   identifiantInterneFiche,
   libelleMachineDecision,
   retirerLignesTraiteesSelection,
@@ -430,4 +433,51 @@ test("Assets.jsx n'affiche VuParEdr que pour le role informatique", () => {
   const src = readFileSync(new URL("./pages/Assets.jsx", import.meta.url), "utf8");
   assert.ok(src.includes("VuParEdr"), "Assets.jsx doit integrer VuParEdr");
   assert.ok(src.includes('role === "informatique"') || src.includes("estInformatique"), "VuParEdr doit etre garde par le role informatique");
+});
+
+test("PR 5 : paquets de 25 au plus avec option marque et modele, 1 seul paquet sans option", () => {
+  assert.equal(MAX_LIGNES_MARQUE_MODELE, 25);
+  const choisies = Array.from({ length: 60 }, (_, i) =>
+    prop({
+      id_edr: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+      nom_hote: `ZZ-TEST-PC-${i + 1}`,
+    }),
+  );
+  const verif = validerAcceptation(choisies, { typeDefaut: "PC portable", entiteIdDefaut: 1 });
+  assert.equal(verif.ok, true);
+
+  const sansOpt = construirePaquetsAcceptation(verif.payload, { completerMarqueModele: false });
+  assert.equal(sansOpt.length, 1);
+  assert.equal(sansOpt[0].lignes.length, 60);
+  assert.equal(sansOpt[0].completer_marque_modele, undefined);
+
+  const avecOpt = construirePaquetsAcceptation(verif.payload, { completerMarqueModele: true });
+  assert.equal(avecOpt.length, 3);
+  assert.deepEqual(avecOpt.map((p) => p.lignes.length), [25, 25, 10]);
+  for (const p of avecOpt) {
+    assert.equal(p.completer_marque_modele, true);
+    assert.equal(p.entite_id_defaut, 1);
+  }
+});
+
+test("PR 5 : fusionnerBilansAcceptation agrege les paquets dans l'ordre", () => {
+  const f = fusionnerBilansAcceptation([
+    { nb_crees: 2, nb_appliques: 0, nb_conflits: 0, resultats: [{ id_edr: "a", statut: "cree" }, { id_edr: "b", statut: "cree" }] },
+    { nb_crees: 1, nb_appliques: 0, nb_conflits: 1, resultats: [{ id_edr: "c", statut: "cree" }, { id_edr: "d", statut: "conflit" }] },
+  ]);
+  assert.equal(f.nb_crees, 3);
+  assert.equal(f.nb_appliques, 0);
+  assert.equal(f.nb_conflits, 1);
+  assert.deepEqual(f.resultats.map((r) => r.id_edr), ["a", "b", "c", "d"]);
+});
+
+test("PR 5 : cles i18n option marque/modele, progression et echec paquet presentes en FR et EN", () => {
+  for (const cle of [
+    "materiel.edr.opt_marque_modele",
+    "materiel.edr.progression_paquet",
+    "materiel.edr.echec_paquet_partiel",
+  ]) {
+    assert.ok(Object.hasOwn(fr, cle), `cle manquante en FR : ${cle}`);
+    assert.ok(Object.hasOwn(en, cle), `cle manquante en EN : ${cle}`);
+  }
 });
