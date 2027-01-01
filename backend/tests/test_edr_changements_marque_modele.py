@@ -27,6 +27,7 @@ Couvre :
 - Securite : droits/portee avant tout appel, aucun verrou pendant le reseau,
   verrou + session.expire_all() + comparaison empreinte_acceptation (409) apres reseau.
 SQLite memoire, faux connecteur/client, ASCII strict."""
+import asyncio
 from datetime import datetime
 import json
 import logging
@@ -37,7 +38,6 @@ os.environ.setdefault("KIKAN_SECRET_KEY", secrets.token_urlsafe(48))
 os.environ.setdefault("KIKAN_ENV", "development")
 
 from fastapi import HTTPException  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
 import pytest  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
@@ -577,6 +577,44 @@ def test_option_mode_csv_refusee_422_sans_appel(env, monkeypatch):
 
 # --- 8. Securite : droits/portee avant appel, aucun verrou pendant reseau, expire_all + 409 ---
 
+def _appeler_asgi(app, path: str, method: str = "POST", corps: dict | None = None) -> tuple[int, bytes]:
+    """Appel ASGI minimal, sans httpx ni TestClient."""
+    charge = b"" if corps is None else json.dumps(corps).encode("utf-8")
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json")] if corps is not None else [],
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 12345),
+    }
+    statut = 0
+    morceaux: list[bytes] = []
+    livre = False
+
+    async def receive():
+        nonlocal livre
+        if livre:
+            return {"type": "http.disconnect"}
+        livre = True
+        return {"type": "http.request", "body": charge, "more_body": False}
+
+    async def send(message):
+        nonlocal statut
+        if message["type"] == "http.response.start":
+            statut = message["status"]
+        elif message["type"] == "http.response.body":
+            morceaux.append(message.get("body", b""))
+
+    asyncio.run(app(scope, receive, send))
+    return statut, b"".join(morceaux)
+
+
 def test_securite_portee_restreinte_et_role_rh_aucun_appel_edr(env, monkeypatch):
     monkeypatch.setattr(
         edr_changements,
@@ -610,17 +648,22 @@ def test_securite_portee_restreinte_et_role_rh_aucun_appel_edr(env, monkeypatch)
         assert exc.value.status_code == 404
 
         # Controle HTTP avec role rh : 404 neutre et 0 appel EDR
+        # + temoin anti faux-vert (meme chemin, role informatique, corps vide -> 422)
         rh = s.get(Account, env["rh_id"])
+        it = s.get(Account, env["it_id"])
 
         def _override_session():
             yield s
 
         main.app.dependency_overrides[db.get_session] = _override_session
-        main.app.dependency_overrides[auth.get_current_account] = lambda: rh
         try:
-            client = TestClient(main.app)
-            rep = client.post("/edr/changements/accepter", json=demande.model_dump())
-            assert rep.status_code == 404
+            main.app.dependency_overrides[auth.get_current_account] = lambda: rh
+            statut_rh, _ = _appeler_asgi(main.app, "/edr/changements/accepter", "POST", demande.model_dump())
+            assert statut_rh == 404
+
+            main.app.dependency_overrides[auth.get_current_account] = lambda: it
+            statut_temoin, _ = _appeler_asgi(main.app, "/edr/changements/accepter", "POST", {})
+            assert statut_temoin == 422
         finally:
             main.app.dependency_overrides.clear()
 
