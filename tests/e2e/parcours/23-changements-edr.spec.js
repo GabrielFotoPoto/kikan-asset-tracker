@@ -538,18 +538,19 @@ test("Changements EDR (PR 4) : accepter nom change, serie changee, rattachement 
   const tableauEvolutions = page.getByRole("table", { name: "Changements sur des fiches existantes" });
   await expect(tableauEvolutions).toBeVisible();
 
-  // 1. Accepter un nom change a l'unite (avant/apres affiche dans la confirmation)
+  // 1. Accepter un nom change a l'unite (avant/apres affiche dans la confirmation, identifiant ecrit affiche apres coup)
   const ligneNom = tableauEvolutions.getByRole("row", { name: /Nom changé/ });
   await ligneNom.getByRole("button", { name: /^Accepter$/ }).click();
   await expect(page.getByRole("dialog")).toContainText("ZZ-TEST-PC-020");
   await expect(page.getByRole("dialog")).toContainText("ZZ-TEST-PC-120");
+  await expect(page.getByRole("dialog")).toContainText("un suffixe est ajouté si le nom est déjà pris");
   await page.getByRole("dialog").getByRole("button", { name: /^Accepter$/ }).click();
-  await expect(page.getByText("Changement accepté et enregistré.")).toBeVisible();
+  await expect(page.getByText("Identifiant interne mis à jour : ZZ-TEST-PC-120.")).toBeVisible();
   expect(corpsEnvoyes[0].lignes[0]).toEqual({
     source_id: 1,
     id_edr: "edr-pc-020",
     genre: "nom_change",
-    empreinte: "d".repeat(64),
+    empreinte: `d${"0".repeat(63)}`,
   });
 
   // 2. Accepter une serie changee a l'unite
@@ -584,7 +585,128 @@ test("Changements EDR (PR 4) : accepter nom change, serie changee, rattachement 
     source_id: 1,
     id_edr: "edr-pc-030",
     genre: "serie_double",
-    empreinte: "f".repeat(64),
+    empreinte: `f${"0".repeat(63)}`,
     asset_id: 3,
   });
+});
+
+test("Changements EDR (PR 4) : etiquette actuelle distincte du nom EDR, suffixe affiche avant/apres et selection nouvelles preservee", async ({ page }) => {
+  const empDec = "4".repeat(64);
+  const empAcc = "5".repeat(64);
+  const corpsAccept = [];
+
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source_active: true,
+        mode_actif: "api",
+        source_injoignable: false,
+        avertissement: null,
+        derniere_lecture_le: "2026-12-31T06:00:00Z",
+        seuil_obsolescence_jours: 30,
+        total_propositions: 2,
+        nb_masquees: 0,
+        compteurs_par_genre: { nouvelle_machine: 1, nom_change: 1 },
+        propositions: [
+          {
+            source_id: 1, machine_edr_id: 201, id_edr: "edr-new-042", genre: "nouvelle_machine",
+            empreinte: "a".repeat(64), empreinte_acceptation: "b".repeat(64),
+            nom_hote: "DEMO-PC-NOUV-042", numero_serie: "DEMO-SN-NOUV42",
+            os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+            categorie: "poste", etat: "absente", a_part: false, groupable: true, preselectionnable: true,
+            asset_id: null, identifiant_interne_actuel: null, candidats_asset_ids: [],
+            avant: null, apres: "DEMO-PC-NOUV-042",
+            derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+          },
+          {
+            source_id: 1, machine_edr_id: 202, id_edr: "edr-etiq-042", genre: "nom_change",
+            empreinte: empDec, empreinte_acceptation: empAcc,
+            nom_hote: "DEMO-PC-NEW", numero_serie: "DEMO-SN-0042",
+            os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+            categorie: "poste", etat: null, a_part: false, groupable: true, preselectionnable: true,
+            asset_id: 42, identifiant_interne_actuel: "DEMO-ETIQ-042", candidats_asset_ids: [],
+            avant: "DEMO-PC-1", apres: "DEMO-PC-NEW",
+            derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+          },
+        ],
+        rattachees: [],
+      }),
+    }));
+  await page.route(/\/api\/assets$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        { id: 42, identifiant_interne: "DEMO-ETIQ-042", numero_serie: "DEMO-SN-0042", type: "PC portable", statut: "affecte" },
+      ]),
+    }));
+  await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(["PC portable"]) }));
+  await page.route(/\/api\/entites$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]) }));
+  await page.route(/\/api\/edr\/changements\/accepter$/, async (route) => {
+    const corps = route.request().postDataJSON();
+    corpsAccept.push(corps);
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        nb_crees: 0,
+        nb_appliques: 1,
+        nb_conflits: 0,
+        resultats: [
+          {
+            source_id: 1,
+            id_edr: "edr-etiq-042",
+            genre: "nom_change",
+            statut: "applique",
+            asset_id: 42,
+            identifiant_interne: "DEMO-PC-NEW-2",
+            message: null,
+            proposition_actuelle: null,
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.goto("/materiel?vue=changements-edr");
+  const tableauEvolutions = page.getByRole("table", { name: "Changements sur des fiches existantes" });
+  const ligneNom = tableauEvolutions.getByRole("row", { name: /Nom changé/ });
+  // Le tableau affiche l'etiquette actuelle et la ref EDR a part
+  await expect(ligneNom).toContainText("DEMO-ETIQ-042");
+  await expect(ligneNom).toContainText("Réf. EDR : DEMO-PC-1");
+
+  // 1. Confirmation a l'unite : affiche l'etiquette actuelle + mention suffixe + ref EDR a part, puis identifiant reellement ecrit
+  await ligneNom.getByRole("button", { name: /^Accepter$/ }).click();
+  const dialogUnitaire = page.getByRole("dialog");
+  await expect(dialogUnitaire).toContainText("l'identifiant interne actuel « DEMO-ETIQ-042 » sera remplacé par « DEMO-PC-NEW »");
+  await expect(dialogUnitaire).toContainText("un suffixe est ajouté si le nom est déjà pris");
+  await expect(dialogUnitaire).toContainText("Nom de référence EDR précédent : « DEMO-PC-1 »");
+  await dialogUnitaire.getByRole("button", { name: /^Accepter$/ }).click();
+  await expect(page.getByText("Identifiant interne mis à jour : DEMO-PC-NEW-2.")).toBeVisible();
+  expect(corpsAccept[0].lignes[0].empreinte).toBe(empAcc);
+
+  // 2. Selectionner une nouvelle machine, puis accepter le nom en lot : le bilan affiche DEMO-PC-NEW-2 et la nouvelle machine reste cochee
+  const cocheNouvelle = page.getByRole("checkbox", { name: "Sélectionner DEMO-PC-NOUV-042" });
+  await cocheNouvelle.check();
+  await expect(cocheNouvelle).toBeChecked();
+
+  await ligneNom.getByRole("checkbox", { name: "Sélectionner DEMO-PC-NEW" }).check();
+  await page.getByRole("button", { name: "Accepter les noms sélectionnés..." }).click();
+  const dialogLot = page.getByRole("dialog");
+  await expect(dialogLot).toContainText("DEMO-ETIQ-042 -> DEMO-PC-NEW");
+  await expect(dialogLot).toContainText("Réf. EDR : DEMO-PC-1");
+  await expect(dialogLot).toContainText("un suffixe est ajouté si le nom est déjà pris");
+  await dialogLot.getByRole("button", { name: /^Accepter$/ }).click();
+
+  const tableauBilan = page.getByRole("table", { name: "Bilan de l'import" });
+  await expect(tableauBilan).toBeVisible();
+  await expect(tableauBilan).toContainText("DEMO-PC-NEW-2");
+  await expect(tableauBilan).toContainText("Identifiant enregistré : DEMO-PC-NEW-2");
+
+  await page.getByRole("button", { name: "Revenir à la liste" }).click();
+  await expect(page.getByRole("checkbox", { name: "Sélectionner DEMO-PC-NOUV-042" })).toBeChecked();
 });

@@ -103,6 +103,7 @@ class PropositionChangementEdrOut(BaseModel):
     id_edr: str
     genre: GenreChangement
     empreinte: str
+    empreinte_acceptation: str
     nom_hote: str
     numero_serie: Optional[str] = None
     os_nom: Optional[str] = None
@@ -114,6 +115,7 @@ class PropositionChangementEdrOut(BaseModel):
     groupable: bool = False
     preselectionnable: bool = False
     asset_id: Optional[int] = None
+    identifiant_interne_actuel: Optional[str] = None
     candidats_asset_ids: list[int] = Field(default_factory=list)
     avant: Optional[str] = None
     apres: Optional[str] = None
@@ -203,9 +205,8 @@ def calculer_empreinte_proposition(
     candidats_asset_ids: list[int],
     numero_serie_norm: str | None = None,
     categorie: str | None = None,
-    fiche_etat: object = None,
 ) -> str:
-    """Empreinte SHA-256 deterministe de la valeur proposee (utilisee par Ignorer / Plus tard / 409)."""
+    """Empreinte SHA-256 deterministe de la valeur proposee (utilisee par Ignorer / Plus tard)."""
     payload: list[object] = [
         genre,
         id_edr.casefold(),
@@ -218,10 +219,17 @@ def calculer_empreinte_proposition(
     # L'acceptation d'une nouvelle machine ecrit la serie et applique la regle mobile selon la categorie.
     if genre == "nouvelle_machine":
         payload.extend([numero_serie_norm, categorie])
-    elif genre in ("rattachement", "serie_double"):
-        payload.append(numero_serie_norm)
-    if fiche_etat is not None:
-        payload.append(fiche_etat)
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def calculer_empreinte_acceptation(
+    *,
+    empreinte: str,
+    numero_serie_norm: str | None = None,
+    fiche_etat: object = None,
+) -> str:
+    """Empreinte SHA-256 d'acceptation (409) : ajoute l'etat de la fiche et la serie de la machine."""
+    payload: list[object] = [empreinte, numero_serie_norm, fiche_etat]
     return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -384,6 +392,7 @@ def calculer_changements(
         fiche_etat: object = None,
     ) -> None:
         cands = sorted(set(candidats_asset_ids or []))
+        serie_norm_m = edr_moteur.normaliser_numero_serie(m.numero_serie)
         emp = calculer_empreinte_proposition(
             genre=genre,
             id_edr=m.id_edr,
@@ -392,12 +401,21 @@ def calculer_changements(
             apres=apres,
             etat=etat,
             candidats_asset_ids=cands,
-            numero_serie_norm=edr_moteur.normaliser_numero_serie(m.numero_serie),
+            numero_serie_norm=serie_norm_m,
             categorie=cat,
+        )
+        emp_acc = calculer_empreinte_acceptation(
+            empreinte=emp,
+            numero_serie_norm=serie_norm_m,
             fiche_etat=fiche_etat,
         )
         masquee, dec_val, jusqu_au = _verifier_decision(
             decisions, int(m.source_id), m.id_edr, genre, emp, ref_maintenant
+        )
+        identifiant_actuel = (
+            assets_par_id[asset_id].identifiant_interne
+            if asset_id is not None and asset_id in assets_par_id
+            else None
         )
         propositions_brutes.append(
             PropositionChangementEdrOut(
@@ -406,6 +424,7 @@ def calculer_changements(
                 id_edr=m.id_edr,
                 genre=genre,
                 empreinte=emp,
+                empreinte_acceptation=emp_acc,
                 nom_hote=m.nom_hote,
                 numero_serie=m.numero_serie,
                 os_nom=m.os_nom,
@@ -417,6 +436,7 @@ def calculer_changements(
                 groupable=groupable,
                 preselectionnable=preselectionnable,
                 asset_id=asset_id,
+                identifiant_interne_actuel=identifiant_actuel,
                 candidats_asset_ids=cands,
                 avant=avant,
                 apres=apres,
@@ -483,7 +503,7 @@ def calculer_changements(
                         asset_id=aid,
                         avant=sv.nom_reference,
                         apres=m.nom_hote,
-                        fiche_etat=asset.identifiant_interne,
+                        fiche_etat=[asset.identifiant_interne, asset.numero_serie],
                     )
             # Serie apparue ou changee
             asset_serie_norm = edr_moteur.normaliser_numero_serie(asset.numero_serie)
@@ -497,7 +517,7 @@ def calculer_changements(
                     asset_id=aid,
                     avant=asset.numero_serie,
                     apres=m.numero_serie,
-                    fiche_etat=asset.identifiant_interne,
+                    fiche_etat=[asset.identifiant_interne, asset.numero_serie],
                 )
             _verifier_plus_vue(m, cat, aid)
             continue
@@ -1117,41 +1137,37 @@ def accepter_changements(
     edr_socle.verrouiller_brique(session)
     verrouiller_edr_machines(session, col(EdrMachine.source_id).in_(source_ids))
 
-    actuel = calculer_changements(session, Scope(globale=True), maintenant=ref_now, inclure_masquees=True)
-    props_par_cle: dict[tuple[int, str, str], PropositionChangementEdrOut] = {}
-    props_par_machine: dict[tuple[int, str], list[PropositionChangementEdrOut]] = {}
-    for p in actuel.propositions:
-        cle_p = (p.source_id, p.id_edr.casefold(), p.genre)
-        props_par_cle[cle_p] = p
-        props_par_machine.setdefault((p.source_id, p.id_edr.casefold()), []).append(p)
+    def _calculer_propositions_autorisees() -> tuple[
+        dict[tuple[int, str, str], PropositionChangementEdrOut],
+        dict[tuple[int, str], list[PropositionChangementEdrOut]],
+    ]:
+        if scope.globale:
+            calc = calculer_changements(session, Scope(globale=True), maintenant=ref_now, inclure_masquees=True)
+            par_cle: dict[tuple[int, str, str], PropositionChangementEdrOut] = {}
+            par_machine: dict[tuple[int, str], list[PropositionChangementEdrOut]] = {}
+            for p in calc.propositions:
+                par_cle[(p.source_id, p.id_edr.casefold(), p.genre)] = p
+                par_machine.setdefault((p.source_id, p.id_edr.casefold()), []).append(p)
+            return par_cle, par_machine
 
-    # Controle de portee pour un compte non global : aucune fuite hors entite (404 neutre)
-    if not scope.globale:
-        actuel_scope = calculer_changements(session, scope, maintenant=ref_now, inclure_masquees=True)
-        cles_scope = {(p.source_id, p.id_edr.casefold(), p.genre) for p in actuel_scope.propositions}
-        machines_scope = {(p.source_id, p.id_edr.casefold()) for p in actuel_scope.propositions}
+        # Controle de portee pour un compte non global : aucune fuite hors entite (404 neutre)
+        calc_scope = calculer_changements(session, scope, maintenant=ref_now, inclure_masquees=True)
+        par_cle_s = {(p.source_id, p.id_edr.casefold(), p.genre): p for p in calc_scope.propositions}
+        par_machine_s: dict[tuple[int, str], list[PropositionChangementEdrOut]] = {}
+        for p in calc_scope.propositions:
+            par_machine_s.setdefault((p.source_id, p.id_edr.casefold()), []).append(p)
         for ligne, _, _ in parametres_lignes:
             src_id = int(ligne.source_id)
             id_fold = ligne.id_edr.casefold()
-            if (src_id, id_fold, ligne.genre) not in cles_scope and (src_id, id_fold) not in machines_scope:
+            if (src_id, id_fold, ligne.genre) not in par_cle_s and (src_id, id_fold) not in par_machine_s:
                 session.rollback()
                 raise HTTPException(404, "Not Found")
-        # Pour le reste du traitement, seules les propositions dans la portee sont visibles
-        props_par_cle = {(p.source_id, p.id_edr.casefold(), p.genre): p for p in actuel_scope.propositions}
-        props_par_machine = {}
-        for p in actuel_scope.propositions:
-            props_par_machine.setdefault((p.source_id, p.id_edr.casefold()), []).append(p)
+        return par_cle_s, par_machine_s
 
-    # Passe de controle C15 : en lot (> 1), si une ligne correspond au recalcul a un conflit (serie_double, rattachement),
-    # refus global 422 sans rien ecrire.
-    if en_lot:
-        for ligne, _, _ in parametres_lignes:
-            cle_m = (int(ligne.source_id), ligne.id_edr.casefold())
-            if any(p.genre in _GENRES_CONFLIT for p in props_par_machine.get(cle_m, [])):
-                session.rollback()
-                raise HTTPException(422, "Un conflit ne peut pas être accepté en lot.")
+    props_par_cle, props_par_machine = _calculer_propositions_autorisees()
 
-    # Verrouiller les fiches existantes visees par identifiant croissant (rang 7, ordre_verrous.py)
+    # Verrouiller les fiches existantes visees par identifiant croissant (rang 7, ordre_verrous.py),
+    # puis expirer le cache ORM et recalculer sous verrou (C12 : aucune ecriture sur etat perime).
     asset_ids_vises: set[int] = set()
     for ligne, _, _ in parametres_lignes:
         if ligne.asset_id is not None:
@@ -1164,6 +1180,17 @@ def accepter_changements(
                 asset_ids_vises.add(int(cid))
     if asset_ids_vises:
         verrouiller_materiels_vises(session, col(Asset.id).in_(sorted(asset_ids_vises)))
+        session.expire_all()
+        props_par_cle, props_par_machine = _calculer_propositions_autorisees()
+
+    # Passe de controle C15 : en lot (> 1), si une ligne correspond au recalcul a un conflit (serie_double, rattachement),
+    # refus global 422 sans rien ecrire.
+    if en_lot:
+        for ligne, _, _ in parametres_lignes:
+            cle_m = (int(ligne.source_id), ligne.id_edr.casefold())
+            if any(p.genre in _GENRES_CONFLIT for p in props_par_machine.get(cle_m, [])):
+                session.rollback()
+                raise HTTPException(422, "Un conflit ne peut pas être accepté en lot.")
 
     resultats: list[ResultatAcceptationEdrOut] = []
     traces_a_sceller: list[dict] = []
@@ -1194,7 +1221,7 @@ def accepter_changements(
             src_id = int(ligne.source_id)
             id_fold = ligne.id_edr.casefold()
             prop = props_par_cle.get((src_id, id_fold, ligne.genre))
-            if prop is None or prop.empreinte != ligne.empreinte:
+            if prop is None or prop.empreinte_acceptation != ligne.empreinte:
                 prop_act = _proposition_actuelle_pour_ligne(
                     src_id, id_fold, ligne.genre, props_par_cle, props_par_machine
                 )

@@ -44,6 +44,7 @@ import {
   fichesKikanPourProposition,
   filtrerEvolutions,
   filtrerNouvelles,
+  identifiantInterneFiche,
   libelleMachineDecision,
   retirerLignesTraiteesSelection,
   validerAcceptation,
@@ -254,9 +255,13 @@ export default function ChangementsEdr() {
         if (modeBilan === "toujours") {
           setNomsBilan(noms);
           setBilan(res);
-          setSelection(new Set());
         } else {
-          setMessage(t("materiel.edr.msg_changement_accepte"));
+          const premier = res?.resultats?.[0];
+          if (premier?.genre === "nom_change" && premier.identifiant_interne) {
+            setMessage(t("materiel.edr.msg_nom_accepte", { identifiant: premier.identifiant_interne }));
+          } else {
+            setMessage(t("materiel.edr.msg_changement_accepte"));
+          }
         }
         await charger();
       } catch (ex) {
@@ -298,12 +303,22 @@ export default function ChangementsEdr() {
     let title = "";
     let msg = "";
     if (p.genre === "nom_change") {
+      const identifiantActuel = identifiantInterneFiche(p, assetsParId);
+      const avantAffiche = identifiantActuel || t("materiel.edr.sans_identifiant_texte");
+      const apresAffiche = p.apres || p.nom_hote || "-";
       title = t("materiel.edr.confirm_nom_titre");
-      msg = t("materiel.edr.confirm_nom_message", {
-        fiche: ficheNom,
-        avant: p.avant || "-",
-        apres: p.apres || p.nom_hote || "-",
-      });
+      msg = p.avant && p.avant !== identifiantActuel
+        ? t("materiel.edr.confirm_nom_message_avec_ref", {
+            fiche: ficheNom,
+            avant: avantAffiche,
+            apres: apresAffiche,
+            ref: p.avant,
+          })
+        : t("materiel.edr.confirm_nom_message", {
+            fiche: ficheNom,
+            avant: avantAffiche,
+            apres: apresAffiche,
+          });
     } else if (p.genre === "serie_changee") {
       title = t("materiel.edr.confirm_serie_titre");
       msg = t("materiel.edr.confirm_serie_message", {
@@ -355,11 +370,17 @@ export default function ChangementsEdr() {
       confirmLabel: t("materiel.edr.confirm_accepter_bouton"),
       details: (
         <ul className="k-edr-liste-confirm" tabIndex={0} role="region" aria-label={t("materiel.edr.evolutions_legende")}>
-          {choisies.map((p) => (
-            <li key={cleProposition(p)}>
-              <Donnee>{libelleFiche(p.asset_id)}</Donnee> : <Donnee>{p.avant || "-"}</Donnee> -&gt; <Donnee>{p.apres || p.nom_hote}</Donnee>
-            </li>
-          ))}
+          {choisies.map((p) => {
+            const actuel = identifiantInterneFiche(p, assetsParId);
+            const avantAffiche = actuel || t("materiel.edr.sans_identifiant_texte");
+            const afficherRef = p.avant && p.avant !== actuel;
+            return (
+              <li key={cleProposition(p)}>
+                <Donnee>{libelleFiche(p.asset_id)}</Donnee> : <Donnee>{avantAffiche}</Donnee> -&gt; <Donnee>{p.apres || p.nom_hote}</Donnee>
+                {afficherRef ? <> ({t("materiel.edr.ref_edr_avant", { nom: p.avant })})</> : null}
+              </li>
+            );
+          })}
         </ul>
       ),
     });
@@ -739,6 +760,16 @@ export default function ChangementsEdr() {
             </div>
           );
         }
+        if (p.genre === "nom_change") {
+          const actuel = identifiantInterneFiche(p, assetsParId);
+          const afficherRef = p.avant && p.avant !== actuel;
+          return (
+            <div>
+              <Donnee>{actuel || t("materiel.edr.sans_identifiant_texte")}</Donnee>
+              {afficherRef && <div className="muted"><Donnee>{t("materiel.edr.ref_edr_avant", { nom: p.avant })}</Donnee></div>}
+            </div>
+          );
+        }
         return <Donnee>{p.avant || "-"}</Donnee>;
       },
     },
@@ -819,7 +850,13 @@ export default function ChangementsEdr() {
     {
       cle: "detail",
       titre: t("materiel.edr.col_detail"),
-      rendu: (r) => <Donnee>{r.message || "-"}</Donnee>,
+      rendu: (r) => {
+        if (r.message) return <Donnee>{r.message}</Donnee>;
+        if (r.statut === "applique" && r.genre === "nom_change" && r.identifiant_interne) {
+          return <Donnee>{t("materiel.edr.bilan_identifiant_ecrit", { identifiant: r.identifiant_interne })}</Donnee>;
+        }
+        return <Donnee>-</Donnee>;
+      },
     },
   ];
 

@@ -29,6 +29,7 @@ os.environ.setdefault("KIKAN_ENV", "development")
 from fastapi import HTTPException  # noqa: E402
 from pydantic import ValidationError  # noqa: E402
 import pytest  # noqa: E402
+from sqlalchemy import text  # noqa: E402
 from sqlalchemy.exc import IntegrityError  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 from sqlmodel import Session, SQLModel, create_engine, select  # noqa: E402
@@ -137,7 +138,7 @@ def test_nom_change_unitaire_ecrit_identifiant_maj_suivi_et_audit(env):
                     source_id=p.source_id,
                     id_edr=p.id_edr,
                     genre="nom_change",
-                    empreinte=p.empreinte,
+                    empreinte=p.empreinte_acceptation,
                 )
             ]
         )
@@ -209,7 +210,7 @@ def test_nom_change_en_lot_et_interne_libre_collision(env):
         demande = edr_changements.AccepterChangementsEdrIn(
             lignes=[
                 edr_changements.LigneAcceptationEdrIn(
-                    source_id=p.source_id, id_edr=p.id_edr, genre="nom_change", empreinte=p.empreinte
+                    source_id=p.source_id, id_edr=p.id_edr, genre="nom_change", empreinte=p.empreinte_acceptation
                 )
                 for p in props
             ]
@@ -329,7 +330,7 @@ def test_serie_changee_unitaire_ecrit_serie_maj_suivi_et_audit(env):
                     source_id=p.source_id,
                     id_edr=p.id_edr,
                     genre="serie_changee",
-                    empreinte=p.empreinte,
+                    empreinte=p.empreinte_acceptation,
                 )
             ]
         )
@@ -404,7 +405,7 @@ def test_serie_changee_deja_prise_refus_clair_409_sans_ecriture(env):
         demande = edr_changements.AccepterChangementsEdrIn(
             lignes=[
                 edr_changements.LigneAcceptationEdrIn(
-                    source_id=p.source_id, id_edr=p.id_edr, genre="serie_changee", empreinte=p.empreinte
+                    source_id=p.source_id, id_edr=p.id_edr, genre="serie_changee", empreinte=p.empreinte_acceptation
                 )
             ]
         )
@@ -458,7 +459,7 @@ def test_rattachement_unitaire_enregistre_lien_sans_modifier_fiche(env):
         demande = edr_changements.AccepterChangementsEdrIn(
             lignes=[
                 edr_changements.LigneAcceptationEdrIn(
-                    source_id=p.source_id, id_edr=p.id_edr, genre="rattachement", empreinte=p.empreinte
+                    source_id=p.source_id, id_edr=p.id_edr, genre="rattachement", empreinte=p.empreinte_acceptation
                 )
             ]
         )
@@ -527,7 +528,7 @@ def test_serie_double_sans_choix_ou_hors_candidats_refuse_422_puis_accepte(env):
         dem_hors = edr_changements.AccepterChangementsEdrIn(
             lignes=[
                 edr_changements.LigneAcceptationEdrIn(
-                    source_id=p.source_id, id_edr=p.id_edr, genre="serie_double", empreinte=p.empreinte, asset_id=a2.id
+                    source_id=p.source_id, id_edr=p.id_edr, genre="serie_double", empreinte=p.empreinte_acceptation, asset_id=a2.id
                 )
             ]
         )
@@ -539,7 +540,7 @@ def test_serie_double_sans_choix_ou_hors_candidats_refuse_422_puis_accepte(env):
         dem_ok = edr_changements.AccepterChangementsEdrIn(
             lignes=[
                 edr_changements.LigneAcceptationEdrIn(
-                    source_id=p.source_id, id_edr=p.id_edr, genre="serie_double", empreinte=p.empreinte, asset_id=a1.id
+                    source_id=p.source_id, id_edr=p.id_edr, genre="serie_double", empreinte=p.empreinte_acceptation, asset_id=a1.id
                 )
             ]
         )
@@ -643,7 +644,7 @@ def test_multi_propositions_meme_machine_nom_et_serie_et_proposition_actuelle(en
         dem_nom = edr_changements.AccepterChangementsEdrIn(
             lignes=[
                 edr_changements.LigneAcceptationEdrIn(
-                    source_id=src.id, id_edr="DEMO-MULTI-1", genre="nom_change", empreinte=genres["nom_change"].empreinte
+                    source_id=src.id, id_edr="DEMO-MULTI-1", genre="nom_change", empreinte=genres["nom_change"].empreinte_acceptation
                 )
             ]
         )
@@ -659,7 +660,7 @@ def test_multi_propositions_meme_machine_nom_et_serie_et_proposition_actuelle(en
         dem_ser = edr_changements.AccepterChangementsEdrIn(
             lignes=[
                 edr_changements.LigneAcceptationEdrIn(
-                    source_id=src.id, id_edr="DEMO-MULTI-1", genre="serie_changee", empreinte=p_ser.empreinte
+                    source_id=src.id, id_edr="DEMO-MULTI-1", genre="serie_changee", empreinte=p_ser.empreinte_acceptation
                 )
             ]
         )
@@ -699,7 +700,7 @@ def test_securite_portee_hors_entite_404_neutre_sans_fuite(env):
         code, bilan = edr_changements.accepter_changements(
             s,
             edr_changements.AccepterChangementsEdrIn(
-                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-E1", genre="nom_change", empreinte=p_e1.empreinte)]
+                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-E1", genre="nom_change", empreinte=p_e1.empreinte_acceptation)]
             ),
             scope_e1,
             acteur="zz_test_it",
@@ -770,7 +771,7 @@ def test_c12_fiche_modifiee_entre_affichage_et_clic_409(env):
         code, bilan = edr_changements.accepter_changements(
             s,
             edr_changements.AccepterChangementsEdrIn(
-                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-C12", genre="nom_change", empreinte=p.empreinte)]
+                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-C12", genre="nom_change", empreinte=p.empreinte_acceptation)]
             ),
             _SCOPE_TOUT,
             acteur="zz_test_it",
@@ -812,7 +813,7 @@ def test_concurrence_integrity_error_devient_conflit_pas_500(env, monkeypatch):
         code, bilan = edr_changements.accepter_changements(
             s,
             edr_changements.AccepterChangementsEdrIn(
-                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-RACE", genre="serie_changee", empreinte=p.empreinte)]
+                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-RACE", genre="serie_changee", empreinte=p.empreinte_acceptation)]
             ),
             _SCOPE_TOUT,
             acteur="zz_test_it",
@@ -897,7 +898,7 @@ def test_ordre_verrous_accepter_changements(env, monkeypatch):
         code, _ = edr_changements.accepter_changements(
             s,
             edr_changements.AccepterChangementsEdrIn(
-                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-LK-1", genre="nom_change", empreinte=p.empreinte)]
+                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-LK-1", genre="nom_change", empreinte=p.empreinte_acceptation)]
             ),
             _SCOPE_TOUT,
             acteur="zz_test_it",
@@ -939,4 +940,211 @@ def test_plus_vue_unitaire_et_nom_change_plus_de_200_lignes_422(env):
                 maintenant=_NOW,
             )
         assert exc2.value.status_code == 422
+
+
+# --- Corrections revue Codync (verrou/expire SQLite et empreinte_acceptation) ---
+
+def test_c12_verrou_modif_sql_concurrente_nom_change_409(env, monkeypatch):
+    with Session(env["engine"], expire_on_commit=False) as s:
+        src = _activer_source(s)
+        asset = Asset(
+            type="PC portable",
+            identifiant_interne="DEMO-ETIQ-100",
+            numero_serie="DEMO-SN-V100",
+            entite_id=env["e1_id"],
+        )
+        s.add(asset)
+        s.flush()
+        s.add(EdrSuivi(source_id=src.id, id_edr="DEMO-V100", asset_id=asset.id, nom_reference="DEMO-PC-100", serie_reference="DEMO-SN-V100"))
+        s.add(EdrMachine(source_id=src.id, id_edr="DEMO-V100", nom_hote="DEMO-PC-NEW-100", numero_serie="DEMO-SN-V100", os_type="desktop", os_nom="Windows 11", derniere_vue_le=_NOW))
+        s.commit()
+
+        p = next(x for x in edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions if x.genre == "nom_change")
+
+        orig_lock = edr_changements.verrouiller_materiels_vises
+
+        def _lock_et_modif_sql(session_arg, *args, **kwargs):
+            session_arg.execute(
+                text("UPDATE assets SET identifiant_interne = :nouv WHERE id = :aid"),
+                {"nouv": "DEMO-ETIQ-CONCURRENT", "aid": asset.id},
+            )
+            session_arg.commit()
+            return orig_lock(session_arg, *args, **kwargs)
+
+        monkeypatch.setattr(edr_changements, "verrouiller_materiels_vises", _lock_et_modif_sql)
+        code, bilan = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-V100", genre="nom_change", empreinte=p.empreinte_acceptation)]
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert code == 409
+        assert bilan.nb_appliques == 0
+        assert bilan.nb_conflits == 1
+        s.expire_all()
+        assert s.get(Asset, asset.id).identifiant_interne == "DEMO-ETIQ-CONCURRENT"
+
+
+def test_c12_verrou_modif_sql_concurrente_serie_changee_409(env, monkeypatch):
+    with Session(env["engine"], expire_on_commit=False) as s:
+        src = _activer_source(s)
+        asset = Asset(
+            type="PC portable",
+            identifiant_interne="DEMO-ETIQ-101",
+            numero_serie=None,
+            entite_id=env["e1_id"],
+        )
+        s.add(asset)
+        s.flush()
+        s.add(EdrSuivi(source_id=src.id, id_edr="DEMO-V101", asset_id=asset.id, nom_reference="DEMO-PC-101", serie_reference=None))
+        s.add(EdrMachine(source_id=src.id, id_edr="DEMO-V101", nom_hote="DEMO-PC-101", numero_serie="DEMO-SN-EDR-101", os_type="desktop", os_nom="Windows 11", derniere_vue_le=_NOW))
+        s.commit()
+
+        p = next(x for x in edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW).propositions if x.genre == "serie_changee")
+
+        orig_lock = edr_changements.verrouiller_materiels_vises
+
+        def _lock_et_modif_sql(session_arg, *args, **kwargs):
+            session_arg.execute(
+                text("UPDATE assets SET numero_serie = :nouv WHERE id = :aid"),
+                {"nouv": "DEMO-SN-MANUEL-101", "aid": asset.id},
+            )
+            session_arg.commit()
+            return orig_lock(session_arg, *args, **kwargs)
+
+        monkeypatch.setattr(edr_changements, "verrouiller_materiels_vises", _lock_et_modif_sql)
+        code, bilan = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-V101", genre="serie_changee", empreinte=p.empreinte_acceptation)]
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert code == 409
+        assert bilan.nb_appliques == 0
+        assert bilan.nb_conflits == 1
+        s.expire_all()
+        assert s.get(Asset, asset.id).numero_serie == "DEMO-SN-MANUEL-101"
+
+
+def test_c13_serie_ignoree_reste_masquee_apres_acceptation_nom(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        asset = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-C13-OLD",
+            numero_serie="DEMO-SN-C13-1",
+            entite_id=env["e1_id"],
+        )
+        s.add(asset)
+        s.flush()
+        s.add(EdrSuivi(source_id=src.id, id_edr="DEMO-C13-1", asset_id=asset.id, nom_reference="ZZ-TEST-C13-OLD", serie_reference="DEMO-SN-C13-1"))
+        s.add(EdrMachine(source_id=src.id, id_edr="DEMO-C13-1", nom_hote="ZZ-TEST-C13-NEW", numero_serie="DEMO-SN-C13-2", os_type="desktop", os_nom="Windows 11", derniere_vue_le=_NOW))
+        s.commit()
+
+        ch1 = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW)
+        p_nom = next(x for x in ch1.propositions if x.genre == "nom_change")
+        p_ser = next(x for x in ch1.propositions if x.genre == "serie_changee")
+
+        # Ignorer la serie changee (utilise empreinte)
+        edr_changements.enregistrer_decisions(
+            s,
+            edr_changements.DecisionChangementsEdrIn(
+                lignes=[edr_changements.LigneDecisionEdrIn(source_id=src.id, id_edr="DEMO-C13-1", genre="serie_changee", empreinte=p_ser.empreinte)]
+            ),
+            "ignore",
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+
+        # Accepter le nom change (utilise empreinte_acceptation)
+        code, bilan = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-C13-1", genre="nom_change", empreinte=p_nom.empreinte_acceptation)]
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert code == 200
+        assert bilan.nb_appliques == 1
+
+        # La serie ignoree doit rester masquee
+        ch2 = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW, inclure_masquees=False)
+        assert not any(x.genre == "serie_changee" for x in ch2.propositions)
+        ch2_toutes = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW, inclure_masquees=True)
+        p_ser_apres = next(x for x in ch2_toutes.propositions if x.genre == "serie_changee")
+        assert p_ser_apres.masquee is True
+        assert p_ser_apres.decision == "ignore"
+
+
+def test_c13_rattachement_ignore_reste_masque_apres_renommage_fiche_candidate_et_409_acceptation(env):
+    with Session(env["engine"]) as s:
+        src = _activer_source(s)
+        asset = Asset(
+            type="PC portable",
+            identifiant_interne="ZZ-TEST-RAT-IGN",
+            numero_serie=None,
+            entite_id=env["e1_id"],
+        )
+        s.add(asset)
+        s.flush()
+        s.add(EdrMachine(source_id=src.id, id_edr="DEMO-RAT-IGN", nom_hote="ZZ-TEST-RAT-IGN", numero_serie="DEMO-SN-RIGN", os_type="desktop", os_nom="Windows 11", derniere_vue_le=_NOW))
+        s.commit()
+
+        ch1 = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW)
+        p_rat = next(x for x in ch1.propositions if x.genre == "rattachement")
+
+        edr_changements.enregistrer_decisions(
+            s,
+            edr_changements.DecisionChangementsEdrIn(
+                lignes=[edr_changements.LigneDecisionEdrIn(source_id=src.id, id_edr="DEMO-RAT-IGN", genre="rattachement", empreinte=p_rat.empreinte)]
+            ),
+            "ignore",
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+
+        # Renommage de la fiche candidate (meme nom court, domaine ajoute)
+        asset.identifiant_interne = "ZZ-TEST-RAT-IGN.exemple.test"
+        s.add(asset)
+        s.commit()
+
+        # Le rattachement ignore reste masque
+        ch2 = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW, inclure_masquees=False)
+        assert not any(x.genre == "rattachement" for x in ch2.propositions)
+        ch2_toutes = edr_changements.calculer_changements(s, _SCOPE_TOUT, maintenant=_NOW, inclure_masquees=True)
+        p_rat_apres = next(x for x in ch2_toutes.propositions if x.genre == "rattachement")
+        assert p_rat_apres.masquee is True
+        assert p_rat_apres.empreinte == p_rat.empreinte
+        assert p_rat_apres.empreinte_acceptation != p_rat.empreinte_acceptation
+
+        # Accepter avec l'ancienne empreinte_acceptation renvoie toujours 409
+        code, bilan = edr_changements.accepter_changements(
+            s,
+            edr_changements.AccepterChangementsEdrIn(
+                lignes=[edr_changements.LigneAcceptationEdrIn(source_id=src.id, id_edr="DEMO-RAT-IGN", genre="rattachement", empreinte=p_rat.empreinte_acceptation)]
+            ),
+            _SCOPE_TOUT,
+            acteur="zz_test_it",
+            account_id=env["it_id"],
+            maintenant=_NOW,
+        )
+        assert code == 409
+        assert bilan.nb_appliques == 0
+        assert bilan.nb_conflits == 1
+
 

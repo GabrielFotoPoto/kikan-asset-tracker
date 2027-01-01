@@ -37,6 +37,7 @@ import {
   fichesKikanPourProposition,
   filtrerEvolutions,
   filtrerNouvelles,
+  identifiantInterneFiche,
   libelleMachineDecision,
   retirerLignesTraiteesSelection,
   validerAcceptation,
@@ -49,6 +50,7 @@ import en from "./i18n/en.js";
 
 const EMPREINTE_A = "a".repeat(64);
 const EMPREINTE_B = "b".repeat(64);
+const EMPREINTE_ACC_A = "1".repeat(64);
 
 const prop = (over = {}) => ({
   source_id: 1,
@@ -56,6 +58,7 @@ const prop = (over = {}) => ({
   id_edr: "edr-001",
   genre: "nouvelle_machine",
   empreinte: EMPREINTE_A,
+  empreinte_acceptation: EMPREINTE_ACC_A,
   nom_hote: "ZZ-TEST-PC-001",
   numero_serie: "DEMO-SN-0001",
   os_nom: "Windows 11",
@@ -122,21 +125,32 @@ test("PR 4 : validerAcceptationEvolution (unitaire, choix obligatoire sans defau
   const okDbl = validerAcceptationEvolution(pDbl, { assetIdChoisi: "3" });
   assert.equal(okDbl.ok, true);
   assert.deepEqual(okDbl.payload, {
-    lignes: [{ source_id: 1, id_edr: "e-dbl", genre: "serie_double", empreinte: EMPREINTE_A, asset_id: 3 }],
+    lignes: [{ source_id: 1, id_edr: "e-dbl", genre: "serie_double", empreinte: EMPREINTE_ACC_A, asset_id: 3 }],
   });
 
   const okSer = validerAcceptationEvolution(pSer);
   assert.equal(okSer.ok, true);
   assert.deepEqual(okSer.payload, {
-    lignes: [{ source_id: 1, id_edr: "e-ser", genre: "serie_changee", empreinte: EMPREINTE_A }],
+    lignes: [{ source_id: 1, id_edr: "e-ser", genre: "serie_changee", empreinte: EMPREINTE_ACC_A }],
   });
 
   assert.equal(validerAcceptationNoms([pNom, pSer]).code, "genre");
   const okNoms = validerAcceptationNoms([pNom]);
   assert.equal(okNoms.ok, true);
   assert.deepEqual(okNoms.payload, {
-    lignes: [{ source_id: 1, id_edr: "e-nom", genre: "nom_change", empreinte: EMPREINTE_A }],
+    lignes: [{ source_id: 1, id_edr: "e-nom", genre: "nom_change", empreinte: EMPREINTE_ACC_A }],
   });
+});
+
+test("identifiantInterneFiche renvoie l'etiquette actuelle de la fiche (distincte de p.avant)", () => {
+  const assetsParId = new Map([
+    [7, { id: 7, identifiant_interne: "DEMO-ETIQ-042" }],
+    [8, { id: 8, identifiant_interne: null }],
+  ]);
+  const pNom = prop({ genre: "nom_change", asset_id: 7, avant: "DEMO-PC-1", apres: "DEMO-PC-NEW" });
+  assert.equal(identifiantInterneFiche(pNom, assetsParId), "DEMO-ETIQ-042");
+  assert.equal(identifiantInterneFiche(prop({ genre: "nom_change", asset_id: 8, identifiant_interne_actuel: "DEMO-FALLBACK" }), assetsParId), "DEMO-FALLBACK");
+  assert.equal(identifiantInterneFiche(prop({ genre: "nom_change", asset_id: 8 }), assetsParId), null);
 });
 
 test("preselection : jamais pour serveur, VM, mobile sans serie ou a_classer", () => {
@@ -201,7 +215,7 @@ test("validerAcceptation : entite, type, plafond 200 et payload", () => {
         source_id: 1,
         id_edr: "e1",
         genre: "nouvelle_machine",
-        empreinte: EMPREINTE_A,
+        empreinte: EMPREINTE_ACC_A,
         type: "PC fixe",
         entite_id: 2,
       },

@@ -150,7 +150,7 @@ export function validerAcceptation(
       source_id: p.source_id,
       id_edr: p.id_edr,
       genre: p.genre,
-      empreinte: p.empreinte,
+      empreinte: p.empreinte_acceptation || p.empreinte,
       type: typeChoisi,
       entite_id: entiteId,
     });
@@ -184,7 +184,7 @@ export function validerAcceptationNoms(choisies, { limite = MAX_LIGNES_ACCEPTATI
       source_id: p.source_id,
       id_edr: p.id_edr,
       genre: p.genre,
-      empreinte: p.empreinte,
+      empreinte: p.empreinte_acceptation || p.empreinte,
     });
   }
   return { ok: true, payload: { lignes } };
@@ -198,7 +198,7 @@ export function validerAcceptationEvolution(p, { assetIdChoisi = null } = {}) {
     source_id: p.source_id,
     id_edr: p.id_edr,
     genre: p.genre,
-    empreinte: p.empreinte,
+    empreinte: p.empreinte_acceptation || p.empreinte,
   };
   if (estGenreChoixFiche(p)) {
     const id = assetIdChoisi ? Number(assetIdChoisi) : null;
@@ -295,6 +295,13 @@ export function fichesKikanPourProposition(p, assetsParId) {
       nom: asset?.identifiant_interne || null,
     };
   });
+}
+
+export function identifiantInterneFiche(p, assetsParId) {
+  if (!p || p.asset_id == null) return null;
+  const id = Number(p.asset_id);
+  const asset = assetsParId instanceof Map ? assetsParId.get(id) : assetsParId?.[id];
+  return asset?.identifiant_interne || p.identifiant_interne_actuel || null;
 }
 
 export function libelleMachineDecision(decision, propositions) {

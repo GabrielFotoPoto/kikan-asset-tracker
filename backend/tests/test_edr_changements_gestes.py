@@ -447,7 +447,7 @@ def test_c11_c17_accepter_nouvelles_machines_et_journal(env):
                     source_id=p.source_id,
                     id_edr=p.id_edr,
                     genre=p.genre,
-                    empreinte=p.empreinte,
+                    empreinte=p.empreinte_acceptation,
                 )
                 for p in ch.propositions
             ],
@@ -512,7 +512,7 @@ def test_regle7_mobile_nom_hote_jamais_dans_identifiant_ni_journal(env):
                     source_id=p.source_id,
                     id_edr=p.id_edr,
                     genre=p.genre,
-                    empreinte=p.empreinte,
+                    empreinte=p.empreinte_acceptation,
                     type="Smartphone",
                     entite_id=env["e1_id"],
                 )
@@ -562,7 +562,7 @@ def test_c12_valeur_modifiee_depuis_affichage_409_sans_ecriture(env):
                     source_id=p.source_id,
                     id_edr=p.id_edr,
                     genre=p.genre,
-                    empreinte=p.empreinte,
+                    empreinte=p.empreinte_acceptation,
                 )
             ],
             type_defaut="PC portable",
@@ -1019,7 +1019,7 @@ def test_accepter_portee_non_globale_refuse_404_empreinte_fausse_et_juste(env):
         dem_juste = edr_changements.AccepterChangementsEdrIn(
             lignes=[
                 edr_changements.LigneAcceptationEdrIn(
-                    source_id=p.source_id, id_edr=p.id_edr, genre="nouvelle_machine", empreinte=p.empreinte
+                    source_id=p.source_id, id_edr=p.id_edr, genre="nouvelle_machine", empreinte=p.empreinte_acceptation
                 )
             ],
             type_defaut="PC portable",
@@ -1069,7 +1069,7 @@ def test_mobile_nom_reference_jamais_ecrit_ni_acceptation_ni_synchro_serie(env):
             edr_changements.AccepterChangementsEdrIn(
                 lignes=[
                     edr_changements.LigneAcceptationEdrIn(
-                        source_id=p_a.source_id, id_edr=p_a.id_edr, genre="nouvelle_machine", empreinte=p_a.empreinte
+                        source_id=p_a.source_id, id_edr=p_a.id_edr, genre="nouvelle_machine", empreinte=p_a.empreinte_acceptation
                     )
                 ],
                 type_defaut="Smartphone",
@@ -1189,7 +1189,7 @@ def test_nouveau_rattachement_remplace_references_sauf_mobile(env):
             edr_changements.AccepterChangementsEdrIn(
                 lignes=[
                     edr_changements.LigneAcceptationEdrIn(
-                        source_id=p_acc.source_id, id_edr=p_acc.id_edr, genre="nouvelle_machine", empreinte=p_acc.empreinte
+                        source_id=p_acc.source_id, id_edr=p_acc.id_edr, genre="nouvelle_machine", empreinte=p_acc.empreinte_acceptation
                     )
                 ],
                 type_defaut="PC portable",
@@ -1232,7 +1232,7 @@ def test_accepter_serie_plus_de_100_caracteres_en_conflit_sans_creation(env):
             edr_changements.AccepterChangementsEdrIn(
                 lignes=[
                     edr_changements.LigneAcceptationEdrIn(
-                        source_id=p.source_id, id_edr=p.id_edr, genre="nouvelle_machine", empreinte=p.empreinte
+                        source_id=p.source_id, id_edr=p.id_edr, genre="nouvelle_machine", empreinte=p.empreinte_acceptation
                     )
                 ],
                 type_defaut="PC portable",
@@ -1793,7 +1793,7 @@ def test_acceptation_conflit_unicite_serie_n_interrompt_pas_le_lot(env, monkeypa
                         source_id=p.source_id,
                         id_edr=p.id_edr,
                         genre=p.genre,
-                        empreinte=p.empreinte,
+                        empreinte=p.empreinte_acceptation,
                         type="PC portable",
                         entite_id=env["e1_id"],
                     )

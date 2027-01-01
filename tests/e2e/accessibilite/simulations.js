@@ -451,10 +451,11 @@ export async function simulerPropositionIa(page) {
 // alignees sur les vraies reponses de backend/app/edr_changements.py.
 function construirePropositionsEdr() {
   const emp = (c) => c.repeat(64);
+  const empAcc = (c) => `${c}${"0".repeat(63)}`;
   const visibles = [
     {
       source_id: 1, machine_edr_id: 101, id_edr: "edr-pc-001", genre: "nouvelle_machine",
-      empreinte: emp("a"), nom_hote: "ZZ-TEST-PC-001", numero_serie: "DEMO-SN-0001",
+      empreinte: emp("a"), empreinte_acceptation: empAcc("a"), nom_hote: "ZZ-TEST-PC-001", numero_serie: "DEMO-SN-0001",
       os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
       categorie: "poste", etat: "absente", a_part: false, groupable: true, preselectionnable: true,
       asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-PC-001",
@@ -462,7 +463,7 @@ function construirePropositionsEdr() {
     },
     {
       source_id: 1, machine_edr_id: 102, id_edr: "edr-mob-001", genre: "nouvelle_machine",
-      empreinte: emp("b"), nom_hote: "ZZ-TEST-MOB-001", numero_serie: null,
+      empreinte: emp("b"), empreinte_acceptation: empAcc("b"), nom_hote: "ZZ-TEST-MOB-001", numero_serie: null,
       os_nom: "Android 15", os_type: "mobile", os_version: "15",
       categorie: "mobile", etat: "sans_serie", a_part: true, groupable: true, preselectionnable: false,
       asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-MOB-001",
@@ -470,7 +471,7 @@ function construirePropositionsEdr() {
     },
     {
       source_id: 1, machine_edr_id: 103, id_edr: "edr-srv-001", genre: "nouvelle_machine",
-      empreinte: emp("c"), nom_hote: "ZZ-TEST-SRV-001", numero_serie: "DEMO-SN-0101",
+      empreinte: emp("c"), empreinte_acceptation: empAcc("c"), nom_hote: "ZZ-TEST-SRV-001", numero_serie: "DEMO-SN-0101",
       os_nom: "Windows Server 2022", os_type: "server", os_version: "21H2",
       categorie: "serveur", etat: "serveur", a_part: false, groupable: true, preselectionnable: false,
       asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-SRV-001",
@@ -478,39 +479,39 @@ function construirePropositionsEdr() {
     },
     {
       source_id: 1, machine_edr_id: 104, id_edr: "edr-pc-020", genre: "nom_change",
-      empreinte: emp("d"), nom_hote: "ZZ-TEST-PC-120", numero_serie: "DEMO-SN-0020",
+      empreinte: emp("d"), empreinte_acceptation: empAcc("d"), nom_hote: "ZZ-TEST-PC-120", numero_serie: "DEMO-SN-0020",
       os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
       categorie: "poste", etat: null, a_part: false, groupable: true, preselectionnable: true,
-      asset_id: 1, candidats_asset_ids: [], avant: "ZZ-TEST-PC-020", apres: "ZZ-TEST-PC-120",
+      asset_id: 1, identifiant_interne_actuel: "ZZ-TEST-PC-020", candidats_asset_ids: [], avant: "ZZ-TEST-PC-020", apres: "ZZ-TEST-PC-120",
       derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
     },
     {
       source_id: 1, machine_edr_id: 108, id_edr: "edr-pc-021", genre: "serie_changee",
-      empreinte: emp("1"), nom_hote: "ZZ-TEST-PC-021", numero_serie: "DEMO-SN-0921",
+      empreinte: emp("1"), empreinte_acceptation: empAcc("1"), nom_hote: "ZZ-TEST-PC-021", numero_serie: "DEMO-SN-0921",
       os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
       categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
-      asset_id: 5, candidats_asset_ids: [], avant: "DEMO-SN-0021", apres: "DEMO-SN-0921",
+      asset_id: 5, identifiant_interne_actuel: "ZZ-TEST-PC-021", candidats_asset_ids: [], avant: "DEMO-SN-0021", apres: "DEMO-SN-0921",
       derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
     },
     {
       source_id: 1, machine_edr_id: 109, id_edr: "edr-pc-005", genre: "rattachement",
-      empreinte: emp("2"), nom_hote: "ZZ-TEST-PC-005", numero_serie: "DEMO-SN-0005",
+      empreinte: emp("2"), empreinte_acceptation: empAcc("2"), nom_hote: "ZZ-TEST-PC-005", numero_serie: "DEMO-SN-0005",
       os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
       categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
-      asset_id: 6, candidats_asset_ids: [6], avant: null, apres: "ZZ-TEST-PC-005",
+      asset_id: 6, identifiant_interne_actuel: "ZZ-TEST-PC-005", candidats_asset_ids: [6], avant: null, apres: "ZZ-TEST-PC-005",
       derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
     },
     {
       source_id: 1, machine_edr_id: 105, id_edr: "edr-pc-050", genre: "plus_vue",
-      empreinte: emp("e"), nom_hote: "ZZ-TEST-PC-050", numero_serie: "DEMO-SN-0050",
+      empreinte: emp("e"), empreinte_acceptation: empAcc("e"), nom_hote: "ZZ-TEST-PC-050", numero_serie: "DEMO-SN-0050",
       os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
       categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
-      asset_id: 2, candidats_asset_ids: [], avant: "2026-11-16T06:00:00Z", apres: null,
+      asset_id: 2, identifiant_interne_actuel: "ZZ-TEST-PC-050", candidats_asset_ids: [], avant: "2026-11-16T06:00:00Z", apres: null,
       derniere_vue_le: "2026-11-16T06:00:00Z", jours_absence: 45, masquee: false, decision: null, jusqu_au: null,
     },
     {
       source_id: 1, machine_edr_id: 106, id_edr: "edr-pc-030", genre: "serie_double",
-      empreinte: emp("f"), nom_hote: "ZZ-TEST-PC-030", numero_serie: "DEMO-SN-0030",
+      empreinte: emp("f"), empreinte_acceptation: empAcc("f"), nom_hote: "ZZ-TEST-PC-030", numero_serie: "DEMO-SN-0030",
       os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
       categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
       asset_id: null, candidats_asset_ids: [3, 4], avant: null, apres: "DEMO-SN-0030",
@@ -519,7 +520,7 @@ function construirePropositionsEdr() {
   ];
   const masquee = {
     source_id: 1, machine_edr_id: 107, id_edr: "edr-pc-099", genre: "nouvelle_machine",
-    empreinte: emp("9"), nom_hote: "ZZ-TEST-PC-099", numero_serie: "DEMO-SN-0099",
+    empreinte: emp("9"), empreinte_acceptation: empAcc("9"), nom_hote: "ZZ-TEST-PC-099", numero_serie: "DEMO-SN-0099",
     os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
     categorie: "poste", etat: "absente", a_part: false, groupable: true, preselectionnable: true,
     asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-PC-099",
