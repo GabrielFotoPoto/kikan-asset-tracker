@@ -160,12 +160,15 @@ def _empreinte_situation(
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def _resoudre_policy(session: Session, user: User, joindre_charte: bool, policy_id: int | None) -> Policy | None:
+def _resoudre_policy(
+    session: Session, user: User, joindre_charte: bool, policy_id: int | None, scope: Scope | None = None,
+) -> Policy | None:
     if not joindre_charte:
         return None
     if policy_id is not None:
         policy = session.get(Policy, policy_id)
-        if not policy or policy.statut != "active" or not policy.fichier_ref:
+        hors_portee = scope is not None and policy is not None and policy.entite_id is not None and not scope.allows(policy.entite_id)
+        if not policy or policy.statut != "active" or not policy.fichier_ref or hors_portee:
             raise Refus(422, "Charte inconnue ou archivée")
         return policy
     from .routers.assignments import resolve_policy
@@ -253,7 +256,7 @@ def creer_preparation_echange(
             raise Refus(409, f"Le besoin {bid} est déjà clos")
         besoins_list.append(b)
 
-    policy = _resoudre_policy(session, user, joindre_charte, policy_id)
+    policy = _resoudre_policy(session, user, joindre_charte, policy_id, scope=scope)
     empreinte = _empreinte_situation(user, nouveaux, anciens_assets, set(detenus), besoins_list, policy)
     validite_h = durees_jetons_assistant.preparation_signature_validite_heures(session)
     prep = PreparationMouvement(
@@ -413,6 +416,7 @@ def expirer_et_purger(session: Session, maintenant: datetime | None = None) -> d
     for prep in session.exec(
         select(PreparationMouvement)
         .where(PreparationMouvement.statut == "a_signer", PreparationMouvement.expire_le <= now)
+        .order_by(PreparationMouvement.id)
         .with_for_update(skip_locked=True)
     ).all():
         prep.statut = "expiree"
@@ -431,6 +435,8 @@ def expirer_et_purger(session: Session, maintenant: datetime | None = None) -> d
             PreparationMouvement.traite_le.is_not(None),
             PreparationMouvement.traite_le <= limite,
         )
+        .order_by(PreparationMouvement.id)
+        .with_for_update(skip_locked=True)
     ).all():
         for pa in session.exec(
             select(PreparationActif).where(PreparationActif.preparation_id == prep.id)
@@ -468,6 +474,34 @@ def actifs_dans_preparation_active(session: Session, asset_ids: list[int], now: 
 
 def actif_dans_preparation_active(session: Session, asset_id: int, now: datetime | None = None) -> bool:
     return asset_id in actifs_dans_preparation_active(session, [asset_id], now=now)
+
+
+def salaries_dans_preparation_active(session: Session, user_ids: list[int], now: datetime | None = None) -> set[int]:
+    """Retourne les user_id actuellement vises par une preparation active (a_signer et non expiree)."""
+    if not user_ids:
+        return set()
+    maintenant = now or utcnow()
+    rows = session.exec(
+        select(PreparationMouvement.user_id).where(
+            PreparationMouvement.user_id.in_(sorted(set(user_ids))),
+            PreparationMouvement.statut == "a_signer",
+            PreparationMouvement.expire_le > maintenant,
+        )
+    ).all()
+    return set(rows)
+
+
+def nb_preparations_actives_salarie(session: Session, user_id: int, now: datetime | None = None) -> int:
+    """Nombre de preparations actives (a_signer et non expirees) d'un salarie."""
+    maintenant = now or utcnow()
+    rows = session.exec(
+        select(PreparationMouvement.id).where(
+            PreparationMouvement.user_id == user_id,
+            PreparationMouvement.statut == "a_signer",
+            PreparationMouvement.expire_le > maintenant,
+        )
+    ).all()
+    return len(rows)
 
 
 def retirer_actifs_non_actifs(session: Session, asset_ids: list[int]) -> None:

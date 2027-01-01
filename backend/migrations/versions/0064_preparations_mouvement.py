@@ -57,6 +57,7 @@ def upgrade() -> None:
     op.create_index("ix_preparations_mouvement_type", "preparations_mouvement", ["type"])
     op.create_index("ix_preparations_mouvement_statut", "preparations_mouvement", ["statut"])
     op.create_index("ix_preparations_mouvement_user_id", "preparations_mouvement", ["user_id"])
+    op.create_index("ix_preparations_mouvement_policy_id", "preparations_mouvement", ["policy_id"])
     op.create_index("ix_preparations_mouvement_expire_le", "preparations_mouvement", ["expire_le"])
     op.create_index("ix_preparations_mouvement_assignment_id", "preparations_mouvement", ["assignment_id"])
 
@@ -76,6 +77,7 @@ def downgrade() -> None:
 
     op.drop_index("ix_preparations_mouvement_assignment_id", table_name="preparations_mouvement")
     op.drop_index("ix_preparations_mouvement_expire_le", table_name="preparations_mouvement")
+    op.drop_index("ix_preparations_mouvement_policy_id", table_name="preparations_mouvement")
     op.drop_index("ix_preparations_mouvement_user_id", table_name="preparations_mouvement")
     op.drop_index("ix_preparations_mouvement_statut", table_name="preparations_mouvement")
     op.drop_index("ix_preparations_mouvement_type", table_name="preparations_mouvement")

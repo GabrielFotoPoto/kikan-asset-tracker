@@ -379,7 +379,7 @@ class PreparationMouvement(SQLModel, table=True):
     anciens_json: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     besoin_ids_json: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
     joindre_charte: bool = False
-    policy_id: Optional[int] = Field(default=None, foreign_key="policies.id")
+    policy_id: Optional[int] = Field(default=None, foreign_key="policies.id", index=True)
     note: Optional[str] = None
     empreinte_etat: str
     cree_par: str

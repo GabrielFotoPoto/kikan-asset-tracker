@@ -209,6 +209,62 @@ try:
         show("une seule Signature creee en PostgreSQL",
              prep_db is not None and prep_db.statut == "signee" and len(sigs) == 1,
              (prep_db.statut if prep_db else None, len(sigs)))
+
+    # Suppression salarie avec preparation active (409) puis annulee (204) sur PostgreSQL (FK actives)
+    s_u, u_tmp = call("POST", "/users", {
+        "matricule": "ZZ-TEST-PG-SUPP", "nom": "Test", "prenom": "PgSupp",
+        "entite_id": entite_id, "statut": "actif",
+    }, token=adm)
+    assert s_u in (200, 201), u_tmp
+    u_tmp_id = u_tmp["id"]
+    try:
+        s_a_tmp, a_tmp = call("POST", "/assets", {
+            "type": "PC", "marque": "Test", "modele": "PG",
+            "numero_serie": "ZZ-TEST-PG-SN", "identifiant_interne": "ZZ-TEST-PG-AST",
+            "entite_id": entite_id, "statut": "en_stock",
+        }, token=adm)
+        assert s_a_tmp in (200, 201), a_tmp
+        a_tmp_id = a_tmp["id"]
+        # Remise simple pour pouvoir preparer une restitution
+        s_rem, _ = call("POST", "/assignments", {
+            "user_id": u_tmp_id, "asset_ids": [a_tmp_id], "besoin_ids": [], "joindre_charte": False,
+        }, token=adm)
+        assert s_rem in (200, 201), s_rem
+
+        with Session(engine) as sdb:
+            from app import preparations_service
+            from app.scope import Scope
+            u_obj = sdb.get(User, u_tmp_id)
+            p_pg = preparations_service.creer_preparation_restitution(
+                sdb, Scope(globale=True, ids=frozenset()), u_obj,
+                asset_ids=[a_tmp_id], note=None, cree_par="admin",
+            )
+            sdb.commit()
+            p_pg_id = p_pg.id
+
+        s_del_ko, _ = call("DELETE", f"/users/{u_tmp_id}", token=adm)
+        show("PostgreSQL DELETE /users/{id} avec preparation active -> 409", s_del_ko == 409, s_del_ko)
+
+        s_ann, _ = call("POST", f"/assignments/preparations/{p_pg_id}/annuler", token=adm)
+        assert s_ann == 200, s_ann
+
+        # Cloture l'affectation pour ne garder que la preparation close comme blocage potentiel
+        with Session(engine) as sdb:
+            from app.models import Assignment, AssignmentAsset, Asset
+            for aa in sdb.exec(select(AssignmentAsset).where(AssignmentAsset.asset_id == a_tmp_id)).all():
+                sdb.delete(aa)
+            for asg in sdb.exec(select(Assignment).where(Assignment.user_id == u_tmp_id)).all():
+                sdb.delete(asg)
+            ast_obj = sdb.get(Asset, a_tmp_id)
+            if ast_obj:
+                ast_obj.statut = "en_stock"
+                sdb.add(ast_obj)
+            sdb.commit()
+
+        s_del_ok, b_del_ok = call("DELETE", f"/users/{u_tmp_id}", token=adm)
+        show("PostgreSQL DELETE /users/{id} avec preparation close -> 204 (pas de 500 FK)", s_del_ok == 204, (s_del_ok, b_del_ok))
+    finally:
+        call("DELETE", f"/users/{u_tmp_id}", token=adm)
 finally:
     call("POST", f"/integrations/tokens/{tok_id}/revoquer", token=adm)
 

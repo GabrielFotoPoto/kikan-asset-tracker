@@ -383,7 +383,7 @@ CHAMPS = {
     "echanges_preparations": (("id_externe", "Identifiant externe de la préparation"),
                               ("salarie_id_externe", "Identifiant externe du salarié"),
                               ("nouveaux_ids", "Nouveaux matériels remis"),
-                              ("anciens", "Anciens matériels repris"),
+                              ("anciens", "Numéros des anciens matériels"),
                               ("besoin_ids", "Numéros des besoins soldés"),
                               ("joindre_charte", "Joindre la charte"),
                               ("note", "Note")),

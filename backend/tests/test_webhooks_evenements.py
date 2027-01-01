@@ -241,7 +241,7 @@ def _recus_factices(monkeypatch):
 
     for module in (assignments, lifecycle):
         monkeypatch.setattr(module, "prepare_signature", lambda consent, image: (None, {}, "confirmation"))
-    for module in (assignments, lifecycle, preparations_service):
+    for module in (assignments, preparations_service):
         monkeypatch.setattr(module, "build_receipt", lambda **kw: b"%PDF-1.4 zz")
         monkeypatch.setattr(module, "seal_pdf", lambda pdf, reason=None, name=None: b"%PDF-1.4 scelle")
         monkeypatch.setattr(module, "store_document", lambda *a, **kw: "ZZ-TEST/2026/zz.pdf")

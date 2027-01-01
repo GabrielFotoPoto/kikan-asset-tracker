@@ -31,7 +31,6 @@ from sqlmodel import Session, select
 from ..arrivees import Refus
 from ..audit import audit_en_file
 from ..resultats import MODIFIE
-from .. import webhooks
 from ..depart_comptes import comptes_a_desactiver
 from ..depart_service import cloturer, cloturer_si_vide, declarer, detenus
 from ..detentions import ligne_soldee
@@ -50,17 +49,13 @@ from ..models import (
     MOTIFS_NON_RESTITUTION,
     Signature,
 )
-from ..pdf_template import load_template
 from ..docname import heure_locale, nom_document
-from ..pdfgen import build_receipt
 from ..signature_image import (
     HANDWRITTEN_REQUIRED,
     MAX_B64_CHARS,
     SignatureImageError,
     prepare_signature,
 )
-from ..signing import seal_pdf
-from ..filestore import meta_for, store_document
 from ..notes_materiel import AssetLu, actifs_lus
 
 router = APIRouter(

@@ -651,3 +651,219 @@ def test_badges_actifs_exige_scope(session: Session):
         preparations_service.badges_actifs(session, [1], voir_salarie=True)
 
 
+def test_policy_id_indexe_dans_modele_et_migration_0064():
+    from pathlib import Path
+    from app.models import PreparationMouvement
+
+    assert PreparationMouvement.__table__.c.policy_id.index is True
+    mig = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0064_preparations_mouvement.py"
+    src = mig.read_text(encoding="utf-8")
+    assert 'create_index("ix_preparations_mouvement_policy_id", "preparations_mouvement", ["policy_id"])' in src
+    assert 'drop_index("ix_preparations_mouvement_policy_id", table_name="preparations_mouvement")' in src
+
+
+def test_suppression_salarie_avec_preparation_active_puis_close(session: Session):
+    from fastapi import HTTPException
+    from app import suppressions_api
+    from app.models import Account
+    from app.routers import users as users_router
+
+    data = _seed_base(session)
+    acc = Account(username="admin", password_hash="x", role="informatique")
+    session.add(acc)
+    session.flush()
+    scope = Scope(globale=False, ids=frozenset({data["e1"].id}))
+
+    u_del = User(matricule="ZZ-TEST-DEL-1", nom="Test", prenom="Un", entite_id=data["e1"].id, statut=EmployeeStatus.actif)
+    u_lot = User(matricule="ZZ-TEST-DEL-2", nom="Test", prenom="Deux", entite_id=data["e1"].id, statut=EmployeeStatus.actif)
+    u_v1 = User(matricule="ZZ-TEST-DEL-3", nom="Test", prenom="Trois", entite_id=data["e1"].id, statut=EmployeeStatus.actif)
+    session.add_all([u_del, u_lot, u_v1])
+    session.flush()
+
+    p_del = PreparationMouvement(
+        type="restitution", statut="a_signer", user_id=u_del.id,
+        nouveaux_ids_json=[], anciens_json=[{"asset_id": data["ancien"].id, "destination": "rendu"}],
+        besoin_ids_json=[], joindre_charte=False, policy_id=None, note=None,
+        empreinte_etat="emp-del", cree_par="tech",
+        cree_le=datetime.utcnow(), expire_le=datetime.utcnow() + timedelta(hours=24),
+    )
+    session.add(p_del)
+    session.flush()
+    session.add(PreparationActif(preparation_id=p_del.id, asset_id=data["ancien"].id, role="ancien", destination="rendu"))
+    p_lot = PreparationMouvement(
+        type="restitution", statut="a_signer", user_id=u_lot.id,
+        nouveaux_ids_json=[], anciens_json=[{"asset_id": data["ancien"].id, "destination": "rendu"}],
+        besoin_ids_json=[], joindre_charte=False, policy_id=None, note=None,
+        empreinte_etat="emp-lot", cree_par="tech",
+        cree_le=datetime.utcnow(), expire_le=datetime.utcnow() + timedelta(hours=24),
+    )
+    p_v1 = PreparationMouvement(
+        type="restitution", statut="a_signer", user_id=u_v1.id,
+        nouveaux_ids_json=[], anciens_json=[{"asset_id": data["ancien"].id, "destination": "rendu"}],
+        besoin_ids_json=[], joindre_charte=False, policy_id=None, note=None,
+        empreinte_etat="emp-v1", cree_par="tech",
+        cree_le=datetime.utcnow(), expire_le=datetime.utcnow() + timedelta(hours=24),
+    )
+    session.add_all([p_lot, p_v1])
+    session.flush()
+
+    # 1) Refus quand la preparation est active
+    with pytest.raises(HTTPException) as exc_del:
+        users_router.delete_user(u_del.id, session=session, account=acc)
+    assert exc_del.value.status_code == 409
+
+    res_lot_ko = users_router.delete_users_batch(
+        users_router.SuppressionLot(ids=[u_lot.id], simulation=False),
+        session=session, scope=scope, account=acc,
+    )
+    assert res_lot_ko["supprimes"] == []
+    assert len(res_lot_ko["refuses"]) == 1
+
+    with pytest.raises(Refus) as exc_v1:
+        suppressions_api.preparer(session, "salarie_suppression", {"user_id": u_v1.id}, scope, profil="informatique")
+    assert exc_v1.value.code == 409
+
+    # 2) Close (annulee, signee, ou expiree meme encore a_signer) -> suppression autorisee et cascade propre
+    preparations_service.annuler_preparation(session, scope, p_del.id, acteur="tech")
+    p_lot.statut = "a_signer"
+    p_lot.expire_le = datetime.utcnow() - timedelta(minutes=5)
+    p_v1.statut = "expiree"
+    p_v1.traite_le = datetime.utcnow()
+    session.add_all([p_lot, p_v1])
+    session.flush()
+
+    users_router.delete_user(u_del.id, session=session, account=acc)
+    assert session.get(User, u_del.id) is None
+    assert session.get(PreparationMouvement, p_del.id) is None
+    assert session.exec(select(PreparationActif).where(PreparationActif.preparation_id == p_del.id)).all() == []
+
+    res_lot_ok = users_router.delete_users_batch(
+        users_router.SuppressionLot(ids=[u_lot.id], simulation=False),
+        session=session, scope=scope, account=acc,
+    )
+    assert res_lot_ok["supprimes"] == [u_lot.id]
+    assert session.get(User, u_lot.id) is None
+    assert session.get(PreparationMouvement, p_lot.id) is None
+
+    prep_v1 = suppressions_api.preparer(
+        session, "salarie_suppression", {"user_id": u_v1.id}, scope, profil="informatique",
+    )
+    exec_v1 = suppressions_api.executer(
+        session, "salarie_suppression", prep_v1["contenu"], scope,
+        profil="informatique", etat_attendu=prep_v1["etat"],
+    )
+    assert exec_v1["id"] == u_v1.id
+    assert session.get(User, u_v1.id) is None
+    assert session.get(PreparationMouvement, p_v1.id) is None
+
+
+def test_import_undo_salarie_preparation_active_puis_close(session: Session):
+    from app import import_undo
+    from app.models import ImportLot
+
+    data = _seed_base(session)
+    scope = Scope(globale=False, ids=frozenset({data["e1"].id}))
+    u_imp = User(matricule="ZZ-TEST-IMP-U1", nom="Imp", prenom="Salarie", entite_id=data["e1"].id, statut=EmployeeStatus.actif)
+    session.add(u_imp)
+    session.flush()
+
+    lot = ImportLot(
+        kind="salaries", cree_par="admin", statut="actif", nb_creees=1,
+        elements={"ids": {"salarie": [u_imp.id]}},
+    )
+    session.add(lot)
+    session.flush()
+
+    prep = PreparationMouvement(
+        type="restitution", statut="a_signer", user_id=u_imp.id,
+        nouveaux_ids_json=[], anciens_json=[{"asset_id": data["ancien"].id, "destination": "rendu"}],
+        besoin_ids_json=[], joindre_charte=False, policy_id=None, note=None,
+        empreinte_etat="emp-imp", cree_par="tech",
+        cree_le=datetime.utcnow(), expire_le=datetime.utcnow() + timedelta(hours=24),
+    )
+    session.add(prep)
+    session.flush()
+    analyse_ko = import_undo.analyser(session, lot, scope)
+    assert not analyse_ko["annulable"]
+    assert any("preparation" in b.lower() or "pr\u00e9paration" in b.lower() for b in analyse_ko["bloquants"])
+
+    # Preparation expiree mais encore a_signer compte comme close
+    prep.expire_le = datetime.utcnow() - timedelta(minutes=1)
+    session.add(prep)
+    session.flush()
+
+    analyse_ok = import_undo.analyser(session, lot, scope)
+    assert analyse_ok["annulable"]
+    undo_res = import_undo.annuler(session, lot, "tech", commit=False)
+    session.flush()
+    assert undo_res["supprimes"] >= 1
+    assert session.get(User, u_imp.id) is None
+    assert session.get(PreparationMouvement, prep.id) is None
+
+
+def test_charte_hors_portee_refusee_et_masquee(session: Session):
+    from app.models import Policy
+
+    data = _seed_base(session)
+    scope_e1 = Scope(globale=False, ids=frozenset({data["e1"].id}))
+    pol_e2 = Policy(
+        titre="Charte E2", version="1.0", fichier_ref="charte-e2.pdf",
+        sha256="b" * 64, statut="active", entite_id=data["e2"].id,
+    )
+    session.add(pol_e2)
+    session.flush()
+
+    with pytest.raises(Refus) as exc:
+        preparations_service.creer_preparation_echange(
+            session, scope_e1, data["u1"],
+            nouveaux_ids=[data["nouveau"].id],
+            anciens=[{"asset_id": data["ancien"].id, "destination": "rendu"}],
+            besoin_ids=[], joindre_charte=True, policy_id=pol_e2.id, note=None, cree_par="tech",
+        )
+    assert exc.value.code == 422
+    assert "Charte inconnue" in exc.value.message
+
+    assert confirmations._charte_echange_lue(
+        session, {"joindre_charte": True, "policy_id": pol_e2.id}, data["u1"], scope_e1,
+    ) == "introuvable"
+
+
+def test_carte_restitution_masque_materiel_hors_portee(session: Session):
+    data = _seed_base(session)
+    a_e2 = Asset(
+        type="PC", marque="Dell", modele="E2", numero_serie="DEMO-SN-E2-R",
+        identifiant_interne="DEMO-E2-REST", entite_id=data["e2"].id, statut=AssetStatus.affecte,
+    )
+    session.add(a_e2)
+    session.flush()
+    rem = Assignment(user_id=data["u1"].id, cree_par="admin")
+    session.add(rem)
+    session.flush()
+    session.add(AssignmentAsset(assignment_id=rem.id, asset_id=a_e2.id))
+    session.flush()
+
+    scope_e1 = Scope(globale=False, ids=frozenset({data["e1"].id}))
+    txt_cible = confirmations._materiel_lu(
+        session, "restitutions_preparations", {"asset_ids": [a_e2.id]}, scope_e1, user=data["u1"],
+    )
+    assert txt_cible == f"{a_e2.id} : introuvable"
+    assert "DEMO-E2-REST" not in txt_cible
+
+    txt_tout = confirmations._materiel_lu(
+        session, "restitutions_preparations", {}, scope_e1, user=data["u1"],
+    )
+    assert f"{a_e2.id} : introuvable" in txt_tout
+    assert "DEMO-E2-REST" not in txt_tout
+    assert "DEMO-SN-E2-R" not in txt_tout
+
+
+def test_expirer_et_purger_tri_et_verrou_suppression():
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "app" / "preparations_service.py").read_text(encoding="utf-8")
+    bloc = src.split("def expirer_et_purger", 1)[1].split("def actifs_dans_preparation_active", 1)[0]
+    assert bloc.count("order_by(PreparationMouvement.id)") == 2
+    assert bloc.count("with_for_update(skip_locked=True)") == 2
+
+
+

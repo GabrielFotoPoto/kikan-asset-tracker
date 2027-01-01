@@ -836,13 +836,16 @@ def _materiel_lu(session: Session, genre: str, contenu: dict, portee, user: User
                 .where(Assignment.user_id == user.id, *conditions_detention())
                 .order_by(Asset.id)
             ).all()
-            return ("Tout le matériel détenu : " + " ; ".join(_formater_materiel(a) for a in detenus)) if detenus else "Aucun matériel détenu"
+            return (
+                "Tout le matériel détenu : "
+                + " ; ".join(_formater_materiel(a) if portee.allows(a.entite_id) else f"{a.id} : introuvable" for a in detenus)
+            ) if detenus else "Aucun matériel détenu"
     else:
         ids = contenu.get("materiel_ids") or []
     lignes = []
     for asset_id in ids:
         asset = session.get(Asset, asset_id)
-        if asset is None or (genre in ("remises", "echeances", "echanges_preparations") and not portee.allows(asset.entite_id)):
+        if asset is None or (genre in ("remises", "echeances", "echanges_preparations", "restitutions_preparations") and not portee.allows(asset.entite_id)):
             lignes.append(f"{asset_id} : introuvable")
             continue
         lignes.append(_formater_materiel(asset))
@@ -863,13 +866,18 @@ def _anciens_echanges_lus(session: Session, contenu: dict, portee) -> str | None
     return " ; ".join(lignes) or None
 
 
-def _charte_echange_lue(session: Session, contenu: dict, user: User) -> str:
+def _charte_echange_lue(session: Session, contenu: dict, user: User, portee=None) -> str:
     if not contenu.get("joindre_charte"):
         return "Non jointe"
     policy_id = contenu.get("policy_id")
-    policy = session.get(Policy, policy_id) if policy_id is not None else resolve_policy(session, user.entite_id)
-    if policy is None:
-        return "Aucune charte applicable"
+    if policy_id is not None:
+        policy = session.get(Policy, policy_id)
+        if policy is None or (portee is not None and policy.entite_id is not None and not portee.allows(policy.entite_id)):
+            return "introuvable"
+    else:
+        policy = resolve_policy(session, user.entite_id)
+        if policy is None:
+            return "Aucune charte applicable"
     return f"{policy.titre} (v{policy.version})"
 
 
@@ -973,7 +981,7 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
             contexte["nouveaux_materiels"] = _materiel_lu(session, genre, contenu, portee, user=user)
             contexte["anciens_materiels"] = _anciens_echanges_lus(session, contenu, portee)
             contexte["besoins"] = _besoins_lus(session, contenu, user)
-            contexte["charte"] = _charte_echange_lue(session, contenu, user)
+            contexte["charte"] = _charte_echange_lue(session, contenu, user, portee)
         elif genre == "restitutions_preparations":
             contexte["materiel"] = _materiel_lu(session, genre, contenu, portee, user=user)
             if not contenu.get("asset_ids"):

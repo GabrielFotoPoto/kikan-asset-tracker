@@ -165,6 +165,8 @@ def analyser(session: Session, lot: ImportLot, portee: Portee) -> dict:
     bloque("salarié(s) avec des accès applicatifs",
            sum(1 for u in salaries if any(x.id not in ids_acces for x in session.exec(select(UserApplication).where(UserApplication.user_id == u.id)).all())))
     bloque("salarié(s) avec des besoins de matériel", sum(1 for u in salaries if count(session, Besoin, Besoin.user_id == u.id)))
+    bloque("salarié(s) visé(s) par une préparation à signer",
+           len(preparations_service.salaries_dans_preparation_active(session, [u.id for u in salaries])))
     bloque("salarié(s) lié(s) à GLPI ou à un système externe",
            sum(1 for u in salaries if count(session, ExternalLink, ExternalLink.objet == "user", ExternalLink.kikan_id == u.id)))
 
@@ -236,6 +238,8 @@ def annuler(session: Session, lot: ImportLot, account: str, *, commit: bool = Tr
             session.add(asset)
     correctifs_appareils.verrouiller_avant_suppression(session, actifs_ids)
     preparations_service.retirer_actifs_non_actifs(session, actifs_ids)
+    for uid in salaries_ids:
+        preparations_service.supprimer_preparations_salarie(session, uid)
     acces = acces_service.verrouiller_lignes(session, _ids(lot, "acces"))   # etat trace : celui juste avant la suppression
     acces_supprimes = [(a.user_id, a.application_id, (a.acces, a.note), None) for a in acces.values()]
     supprimes = 0

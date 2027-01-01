@@ -1084,3 +1084,17 @@ def test_carte_maj_appareil_les_etats_se_suivent():
     debut = champs.index("etat_avant")
     assert champs[debut:debut + 4] == ["etat_avant", "pilote_avant", "etat", "pilote"]
     assert champs[-2:] == ["reference", "ligne_id"]
+
+
+def test_carte_echange_preparation_libelles_distincts():
+    lignes = r.recapitulatif(
+        "echanges_preparations.creer",
+        {"anciens": [{"asset_id": 1, "destination": "stock"}]},
+        contexte={"anciens_materiels": "DEMO-PC-011 -> stock"},
+    )
+    libelles = [l["libelle"] for l in lignes]
+    assert len(libelles) == len(set(libelles))
+    par_champ = _par_champ(lignes)
+    assert par_champ["anciens"]["libelle"] == "Num\u00e9ros des anciens mat\u00e9riels"
+    assert par_champ["anciens_materiels"]["libelle"] == "Anciens mat\u00e9riels repris"
+
