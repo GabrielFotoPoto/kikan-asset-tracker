@@ -1048,3 +1048,152 @@ test("Changements EDR (PR 5) : 504 au premier paquet puis au second paquet annon
   await expect(alerte).not.toContainText(/aucune fiche créée/i);
   expect(nbLectures).toBeGreaterThan(lecturesAvant2);
 });
+
+test("Changements EDR (PR 5) : 200 en HTML au premier puis au second paquet arrete la boucle, annonce resultat inconnu, recharge et garde les coches", async ({ page }) => {
+  const empBase = "8".repeat(64);
+  const props = Array.from({ length: 52 }, (_, i) => ({
+    source_id: 1,
+    machine_edr_id: 800 + i,
+    id_edr: `00000000-0000-4000-8000-${String(i + 201).padStart(12, "0")}`,
+    genre: "nouvelle_machine",
+    empreinte: empBase,
+    empreinte_acceptation: empBase,
+    nom_hote: `ZZ-TEST-HTML-${String(i + 1).padStart(2, "0")}`,
+    numero_serie: `DEMO-SN-HTML-${String(i + 1).padStart(2, "0")}`,
+    os_nom: "Windows 11",
+    os_type: "desktop",
+    os_version: "24H2",
+    categorie: "poste",
+    etat: "absente",
+    a_part: false,
+    groupable: true,
+    preselectionnable: true,
+    asset_id: null,
+    candidats_asset_ids: [],
+    avant: null,
+    apres: `ZZ-TEST-HTML-${String(i + 1).padStart(2, "0")}`,
+    derniere_vue_le: "2026-12-31T06:00:00Z",
+    jours_absence: null,
+    masquee: false,
+    decision: null,
+    jusqu_au: null,
+  }));
+
+  let nbLectures = 0;
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    nbLectures += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source_active: true,
+        mode_actif: "api",
+        source_injoignable: false,
+        avertissement: null,
+        derniere_lecture_le: "2026-12-31T06:00:00Z",
+        seuil_obsolescence_jours: 30,
+        total_propositions: props.length,
+        nb_masquees: 0,
+        compteurs_par_genre: { nouvelle_machine: props.length },
+        propositions: props,
+        rattachees: [],
+      }),
+    });
+  });
+  await page.route(/\/api\/assets$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) }));
+  await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(["PC portable"]) }));
+  await page.route(/\/api\/entites$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]) }));
+
+  let modeEchec = "premier_html";
+  let appelAccept = 0;
+  await page.route(/\/api\/edr\/changements\/accepter$/, async (route) => {
+    appelAccept += 1;
+    const corps = route.request().postDataJSON();
+    if (modeEchec === "premier_html") {
+      return route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: "<html><body>Portail proxy</body></html>",
+      });
+    }
+    if (appelAccept === 1) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          nb_crees: corps.lignes.length,
+          nb_appliques: 0,
+          nb_conflits: 0,
+          resultats: corps.lignes.map((l, idx) => ({
+            source_id: l.source_id,
+            id_edr: l.id_edr,
+            genre: l.genre,
+            statut: "cree",
+            asset_id: 980 + idx,
+            identifiant_interne: `ZZ-TEST-HTML-${String(idx + 1).padStart(2, "0")}`,
+            marque: "DemoMarque",
+            modele: "Modele 14",
+            message: null,
+          })),
+        }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "text/html",
+      body: "<html><body>Portail proxy</body></html>",
+    });
+  });
+
+  await page.goto("/materiel?vue=changements-edr");
+  await page.getByRole("button", { name: "Cocher les lignes « Absente » affichées" }).click();
+  await page.getByLabel("Type pour la sélection").selectOption("PC portable");
+  await page.getByLabel("Entité").selectOption({ label: "ZZ-TEST-Entité A" });
+
+  // Cas 1 : 200 en HTML sur le premier paquet (3 paquets prevus : 25, 25, 2)
+  const lecturesAvant1 = nbLectures;
+  await page.getByRole("button", { name: "Accepter la sélection..." }).click();
+  const dialog1 = page.getByRole("dialog");
+  await dialog1.getByRole("checkbox", { name: /Compléter marque et modèle/ }).check();
+  await dialog1.getByRole("button", { name: "Créer les fiches" }).click();
+
+  const alerte = page.locator(".k-edr-avert");
+  await expect(alerte).toBeVisible();
+  await expect(alerte).toContainText(/résultat.*inconnu/i);
+  await expect(alerte).toContainText(/vérifiez la liste/i);
+  await expect(alerte).not.toContainText(/aucune fiche créée/i);
+  await expect(alerte).not.toContainText(/non traitée/i);
+  expect(appelAccept).toBe(1);
+  expect(nbLectures).toBeGreaterThan(lecturesAvant1);
+  await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-HTML-01" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-HTML-25" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-HTML-26" })).toBeChecked();
+
+  // Cas 2 : 1er paquet reussi (25), 200 en HTML sur le 2e paquet -> pas de 3e paquet, message partiel, liste rechargee, coches du 2e paquet conservees
+  modeEchec = "second_html";
+  appelAccept = 0;
+  const lecturesAvant2 = nbLectures;
+  await page.getByRole("button", { name: "Accepter la sélection..." }).click();
+  const dialog2 = page.getByRole("dialog");
+  await dialog2.getByRole("checkbox", { name: /Compléter marque et modèle/ }).check();
+  await dialog2.getByRole("button", { name: "Créer les fiches" }).click();
+
+  await expect(alerte).toBeVisible();
+  await expect(alerte).toContainText("Arrêt au paquet 2 / 3 : 25 fiches créées déjà");
+  await expect(alerte).toContainText(/résultat de ce paquet est inconnu/i);
+  await expect(alerte).toContainText(/vérifiez la liste/i);
+  await expect(alerte).not.toContainText(/non traitée/i);
+  await expect(alerte).not.toContainText(/aucune fiche créée/i);
+  expect(appelAccept).toBe(2);
+  expect(nbLectures).toBeGreaterThan(lecturesAvant2);
+
+  await page.getByRole("button", { name: "Revenir à la liste" }).click();
+  await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-HTML-01" })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-HTML-26" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-HTML-50" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-HTML-52" })).toBeChecked();
+});

@@ -475,6 +475,9 @@ export default function ChangementsEdr() {
           }
           try {
             const res = await api.post("/edr/changements/accepter", paquets[idx]);
+            if (!Array.isArray(res?.resultats)) {
+              throw new Error("");
+            }
             bilansReussis.push(res);
             totalCrees += Number(res?.nb_crees || 0);
             setSelection((cur) => retirerLignesTraiteesSelection(cur, res?.resultats));
