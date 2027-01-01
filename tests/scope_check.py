@@ -603,8 +603,16 @@ show("inventaire : au moins %d routes vues (%d)" % (INVENTAIRE_MINIMUM, len(inve
 show("inventaire : au moins %d lectures de donnees vues (%d)" % (LECTURES_MINIMUM, len(lectures)), len(lectures) >= LECTURES_MINIMUM)
 show("toute route de lecture de donnees passe par le filtre de portee (%d routes)" % len(lectures), not unscoped, unscoped[:6])
 
-# Cloisonnement /v1/preparations-signature (#745) : un jeton limite a EA ne voit pas une preparation sur EB (404)
+# Cloisonnement /v1/preparations-signature et /assignments/preparations (#745) :
+# un jeton EA ou un informaticien limite a EA ne voit pas une preparation sur EB (404 et absente de la liste)
 import datetime as _dt745
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlmodel import Session as _Session745  # noqa: E402
+from app import preparations_service as _prep_svc745  # noqa: E402
+from app.db import engine as _engine745  # noqa: E402
+from app.models import PreparationActif as _PrepActif745, PreparationMouvement as _PrepMvt745, User as _User745  # noqa: E402
+from app.scope import GLOBAL as _GLOBAL745, expand_scope as _expand_scope745, scope_dep as _scope_dep_fn745  # noqa: E402
+
 _exp745 = (_dt745.date.today() + _dt745.timedelta(days=2)).isoformat()
 s_tg, r_tg = j("POST", "/integrations/tokens", {
     "nom": "ZZSC-745-GLOBAL", "droits": ["remises_lecture"], "portee_globale": True, "expire_le": _exp745,
@@ -613,13 +621,55 @@ s_ta, r_ta = j("POST", "/integrations/tokens", {
     "nom": "ZZSC-745-EA", "droits": ["remises_lecture"], "portee_globale": False, "entites": [EA], "expire_le": _exp745,
 })
 if s_tg in (200, 201) and s_ta in (200, 201):
+    _prep_eb_id = None
     try:
+        with _Session745(_engine745) as _s745:
+            _ub = _s745.get(_User745, users["B"]["id"])
+            _prep_eb = _prep_svc745.creer_preparation_restitution(
+                _s745, _GLOBAL745, _ub, asset_ids=[assets["B"]["id"]], note="ZZSC-745-EB", cree_par="sec_sc_it",
+            )
+            _s745.commit()
+            _prep_eb_id = _prep_eb.id
+            _ea_scope = _expand_scope745(_s745, {EA})
+
         _tok_a = r_ta["jeton"]
         s_404, _ = j("GET", "/v1/preparations-signature/999999", token=_tok_a)
         show("/v1/preparations-signature/{id} inexistant -> 404", s_404 == 404, s_404)
+        s_eb_404, _ = j("GET", f"/v1/preparations-signature/{_prep_eb_id}", token=_tok_a)
+        show("/v1/preparations-signature/{id} sur EB vu avec jeton EA -> 404", s_eb_404 == 404, s_eb_404)
         s_lst_a, r_lst_a = j("GET", "/v1/preparations-signature", token=_tok_a)
-        show("/v1/preparations-signature scoped EA -> 200", s_lst_a == 200 and isinstance(r_lst_a, list), s_lst_a)
+        show("/v1/preparations-signature scoped EA -> 200 et preparation EB absente",
+             s_lst_a == 200 and isinstance(r_lst_a, list) and all(p["id"] != _prep_eb_id for p in r_lst_a),
+             (s_lst_a, [p["id"] for p in (r_lst_a if isinstance(r_lst_a, list) else [])]))
+
+        app.dependency_overrides[_scope_dep_fn745] = lambda: _ea_scope
+        try:
+            _tc745 = TestClient(app)
+            _hdr_it = {"Authorization": f"Bearer {IT}"}
+            r_list = _tc745.get("/assignments/preparations", headers=_hdr_it)
+            show("/assignments/preparations informaticien limite EA : preparation EB absente",
+                 r_list.status_code == 200 and all(p["id"] != _prep_eb_id for p in r_list.json()),
+                 (r_list.status_code, r_list.text[:120]))
+            r_det = _tc745.get(f"/assignments/preparations/{_prep_eb_id}", headers=_hdr_it)
+            show("/assignments/preparations/{id} EB avec informaticien limite EA -> 404",
+                 r_det.status_code == 404, r_det.status_code)
+            r_ann = _tc745.post(f"/assignments/preparations/{_prep_eb_id}/annuler", headers=_hdr_it)
+            show("/assignments/preparations/{id}/annuler EB avec informaticien limite EA -> 404",
+                 r_ann.status_code == 404, r_ann.status_code)
+            r_sig = _tc745.post(f"/assignments/preparations/{_prep_eb_id}/signer", json={"consent": True}, headers=_hdr_it)
+            show("/assignments/preparations/{id}/signer EB avec informaticien limite EA -> 404",
+                 r_sig.status_code == 404, r_sig.status_code)
+        finally:
+            app.dependency_overrides.pop(_scope_dep_fn745, None)
     finally:
+        if _prep_eb_id is not None:
+            with _Session745(_engine745) as _s745:
+                for _pa in _s745.query(_PrepActif745).filter(_PrepActif745.preparation_id == _prep_eb_id).all():
+                    _s745.delete(_pa)
+                _pm = _s745.get(_PrepMvt745, _prep_eb_id)
+                if _pm is not None:
+                    _s745.delete(_pm)
+                _s745.commit()
         j("POST", "/integrations/tokens/%d/revoquer" % r_tg["id"])
         j("POST", "/integrations/tokens/%d/revoquer" % r_ta["id"])
 

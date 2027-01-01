@@ -288,12 +288,7 @@ def echange(data: EchangeRequest, request: Request, session: Session = Depends(g
             ip=client_ip(request),
             user_agent=request.headers.get("user-agent") or "",
             settle_fn=settle,
-            build_receipt_fn=build_receipt,
-            seal_pdf_fn=seal_pdf,
-            store_document_fn=store_document,
-            load_template_fn=load_template,
             read_pdf_fn=read_pdf,
-            webhook_declarer_fn=webhooks.declarer,
             now=datetime.utcnow(),
         )
     except Refus as exc:
@@ -481,12 +476,7 @@ def signer_preparation(prep_id: int, data: SignerPreparationRequest, request: Re
                 ip=client_ip(request),
                 user_agent=request.headers.get("user-agent") or "",
                 settle_fn=settle,
-                build_receipt_fn=build_receipt,
-                seal_pdf_fn=seal_pdf,
-                store_document_fn=store_document,
-                load_template_fn=load_template,
                 read_pdf_fn=read_pdf,
-                webhook_declarer_fn=webhooks.declarer,
                 preparation=prep,
                 now=now,
             )
@@ -499,9 +489,7 @@ def signer_preparation(prep_id: int, data: SignerPreparationRequest, request: Re
             audit(account.username, "besoins_soldes", target=str(assignment.id), detail=f"{settled} besoin(s)")
         return signature
 
-    held = [(asset, detenus[asset.id][1][0].assignment_id) for asset in anciens for _ in (detenus[asset.id][1][:1],)]
     held_all = [(asset, link.assignment_id) for asset in anciens for link in detenus[asset.id][1]]
-    del held
     signature, cible_aid, _ = preparations_service.executer_restitution_signee(
         session,
         user=user,
@@ -514,11 +502,6 @@ def signer_preparation(prep_id: int, data: SignerPreparationRequest, request: Re
         duration_ms=data.duration_ms,
         ip=client_ip(request),
         user_agent=request.headers.get("user-agent") or "",
-        build_receipt_fn=build_receipt,
-        seal_pdf_fn=seal_pdf,
-        store_document_fn=store_document,
-        load_template_fn=load_template,
-        webhook_declarer_fn=webhooks.declarer,
         preparation=prep,
         now=now,
     )

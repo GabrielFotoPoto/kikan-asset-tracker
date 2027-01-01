@@ -303,12 +303,12 @@ def test_c6_c7_c9_signature_echange_et_restitution_partielle_et_concurrence(sess
         duration_ms=500,
     )
     with patch("app.routers.assignments.prepare_signature", return_value=(b"png", {"w": 1}, "manuscrite")), \
-         patch("app.routers.assignments.load_template", return_value={"vide": True}), \
-         patch("app.routers.assignments.build_receipt", return_value=b"pdf"), \
-         patch("app.routers.assignments.seal_pdf", return_value=b"sealed"), \
-         patch("app.routers.assignments.store_document", return_value="2027/doc_rest.pdf"), \
+         patch("app.preparations_service.load_template", return_value={"vide": True}), \
+         patch("app.preparations_service.build_receipt", return_value=b"pdf"), \
+         patch("app.preparations_service.seal_pdf", return_value=b"sealed"), \
+         patch("app.preparations_service.store_document", return_value="2027/doc_rest.pdf"), \
          patch("app.routers.assignments.audit"), \
-         patch("app.routers.assignments.webhooks.declarer"):
+         patch("app.preparations_service.webhooks.declarer"):
         sig = assignments_router.signer_preparation(prep_rest.id, sign_payload, req, session=session, account=acc, scope=scope)
     assert sig.id is not None
     session.refresh(data["ancien2"])
@@ -335,12 +335,12 @@ def test_c6_c7_c9_signature_echange_et_restitution_partielle_et_concurrence(sess
     )
     session.commit()
     with patch("app.routers.assignments.prepare_signature", return_value=(b"png", {"w": 1}, "manuscrite")), \
-         patch("app.routers.assignments.load_template", return_value={"vide": True}), \
-         patch("app.routers.assignments.build_receipt", return_value=b"pdf"), \
-         patch("app.routers.assignments.seal_pdf", return_value=b"sealed"), \
-         patch("app.routers.assignments.store_document", return_value="2027/doc_ech.pdf"), \
+         patch("app.preparations_service.load_template", return_value={"vide": True}), \
+         patch("app.preparations_service.build_receipt", return_value=b"pdf"), \
+         patch("app.preparations_service.seal_pdf", return_value=b"sealed"), \
+         patch("app.preparations_service.store_document", return_value="2027/doc_ech.pdf"), \
          patch("app.routers.assignments.audit"), \
-         patch("app.routers.assignments.webhooks.declarer"):
+         patch("app.preparations_service.webhooks.declarer"):
         sig2 = assignments_router.signer_preparation(prep_ech.id, sign_payload, req, session=session, account=acc, scope=scope)
     assert sig2.id is not None
     session.refresh(data["nouveau"])
@@ -530,4 +530,120 @@ def test_expirer_et_purger_trois_etats_clos_et_trace_expiration(session: Session
     assert session.get(PreparationMouvement, prep_ann.id) is None
     assert session.get(PreparationMouvement, prep_sig.id) is None
     assert session.get(PreparationMouvement, prep_exp.id).statut == "expiree"
+
+
+def test_suppressions_lot_v1_et_annulation_import_preparation_active_puis_close(session: Session):
+    from app import import_undo, suppressions_api
+    from app.models import Account, ImportLot, Role
+    from app.routers import assets as assets_router
+
+    data = _seed_base(session)
+    scope = Scope(globale=False, ids=frozenset({data["e1"].id}))
+    acc = Account(id=1, username="tech@exemple.test", role=Role.informatique, password_hash="x")
+
+    # Trois actifs sur E1 pour tester les 3 chemins (lot UI reel, /v1 unitaire+lot, annulation d'import)
+    a_lot = Asset(type="PC", marque="Dell", modele="L5", numero_serie="DEMO-SN-LOT", identifiant_interne="DEMO-LOT-1",
+                  entite_id=data["e1"].id, statut=AssetStatus.stock)
+    a_v1 = Asset(type="PC", marque="Dell", modele="L6", numero_serie="DEMO-SN-V1", identifiant_interne="DEMO-V1-1",
+                 entite_id=data["e1"].id, statut=AssetStatus.stock)
+    a_imp = Asset(type="PC", marque="Dell", modele="L7", numero_serie="DEMO-SN-IMP", identifiant_interne="DEMO-IMP-1",
+                  entite_id=data["e1"].id, statut=AssetStatus.stock)
+    session.add_all([a_lot, a_v1, a_imp])
+    session.flush()
+
+    lot = ImportLot(
+        kind="assets", cree_par="tech", nb_creees=1,
+        elements={"ids": {"actif": [a_imp.id]}},
+    )
+    session.add(lot)
+    session.flush()
+
+    prep = preparations_service.creer_preparation_echange(
+        session, scope, data["u1"],
+        nouveaux_ids=[a_lot.id, a_v1.id, a_imp.id],
+        anciens=[{"asset_id": data["ancien"].id, "destination": "rendu"}],
+        besoin_ids=[], joindre_charte=False, policy_id=None, note=None, cree_par="tech",
+    )
+    session.commit()
+
+    # 1) Suppression en lot reelle (simulation=False) refusee tant que active
+    res_lot_ko = assets_router.delete_assets_batch(
+        assets_router.SuppressionLot(ids=[a_lot.id], simulation=False),
+        session=session, scope=scope, account=acc,
+    )
+    assert res_lot_ko["supprimes"] == []
+    assert len(res_lot_ko["refuses"]) == 1
+    assert session.get(Asset, a_lot.id) is not None
+
+    # 2) Suppression par /v1 refusee tant que active (unitaire et lot)
+    with pytest.raises(Refus) as exc_v1:
+        suppressions_api.preparer(session, "materiel_suppression", {"asset_id": a_v1.id}, scope, profil="informatique")
+    assert exc_v1.value.code == 409
+    res_v1_lot_ko = suppressions_api.preparer(
+        session, "materiel_suppression_lot", {"ids": [a_v1.id]}, scope, profil="informatique",
+    )
+    assert res_v1_lot_ko["apercu"]["supprimes"] == []
+    assert len(res_v1_lot_ko["apercu"]["refuses"]) == 1
+
+    # 3) Annulation d'import bloquee tant que active
+    analyse_ko = import_undo.analyser(session, lot, scope)
+    assert not analyse_ko["annulable"]
+    assert any("preparation" in b.lower() or "signer" in b.lower() for b in analyse_ko["bloquants"])
+
+    # Cloture de la preparation -> les 3 suppressions doivent reussir sans 500
+    preparations_service.annuler_preparation(session, scope, prep.id, acteur="tech")
+    session.commit()
+
+    with patch("app.routers.assets.sceller"):
+        res_lot_ok = assets_router.delete_assets_batch(
+            assets_router.SuppressionLot(ids=[a_lot.id], simulation=False),
+            session=session, scope=scope, account=acc,
+        )
+    assert res_lot_ok["supprimes"] == [a_lot.id]
+    assert session.get(Asset, a_lot.id) is None
+
+    prep_v1 = suppressions_api.preparer(
+        session, "materiel_suppression", {"asset_id": a_v1.id}, scope, profil="informatique",
+    )
+    exec_v1 = suppressions_api.executer(
+        session, "materiel_suppression", prep_v1["contenu"], scope,
+        profil="informatique", etat_attendu=prep_v1["etat"],
+    )
+    session.commit()
+    assert exec_v1["id"] == a_v1.id
+    assert session.get(Asset, a_v1.id) is None
+
+    analyse_ok = import_undo.analyser(session, lot, scope)
+    assert analyse_ok["annulable"]
+    undo_res = import_undo.annuler(session, lot, "tech", commit=False)
+    session.commit()
+    assert undo_res["supprimes"] >= 1
+    assert session.get(Asset, a_imp.id) is None
+
+
+def test_anciens_echanges_lus_controle_portee(session: Session):
+    data = _seed_base(session)
+    a_e2 = Asset(
+        type="PC", marque="Dell", modele="E2", numero_serie="DEMO-SN-E2",
+        identifiant_interne="DEMO-E2-1", entite_id=data["e2"].id, statut=AssetStatus.affecte,
+    )
+    session.add(a_e2)
+    session.flush()
+    scope_e1 = Scope(globale=False, ids=frozenset({data["e1"].id}))
+    contenu = {"anciens": [
+        {"asset_id": data["ancien"].id, "destination": "stock"},
+        {"asset_id": a_e2.id, "destination": "reforme"},
+    ]}
+    texte = confirmations._anciens_echanges_lus(session, contenu, scope_e1)
+    assert "DEMO-PC-011" in texte
+    assert "-> stock" in texte
+    assert f"{a_e2.id} : introuvable -> reforme" in texte
+    assert "DEMO-E2-1" not in texte
+    assert "DEMO-SN-E2" not in texte
+
+
+def test_badges_actifs_exige_scope(session: Session):
+    with pytest.raises(TypeError):
+        preparations_service.badges_actifs(session, [1], voir_salarie=True)
+
 

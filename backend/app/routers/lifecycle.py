@@ -190,11 +190,6 @@ def restituer(
         duration_ms=data.duration_ms,
         ip=client_ip(request),
         user_agent=request.headers.get("user-agent") or "",
-        build_receipt_fn=build_receipt,
-        seal_pdf_fn=seal_pdf,
-        store_document_fn=store_document,
-        load_template_fn=load_template,
-        webhook_declarer_fn=webhooks.declarer,
         now=datetime.utcnow(),
     )
     session.commit()

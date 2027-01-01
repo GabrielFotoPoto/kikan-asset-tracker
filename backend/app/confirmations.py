@@ -849,13 +849,13 @@ def _materiel_lu(session: Session, genre: str, contenu: dict, portee, user: User
     return " ; ".join(lignes) or None
 
 
-def _anciens_echanges_lus(session: Session, contenu: dict) -> str | None:
+def _anciens_echanges_lus(session: Session, contenu: dict, portee) -> str | None:
     lignes = []
     for item in contenu.get("anciens") or []:
         asset_id = item.get("asset_id") if isinstance(item, dict) else item
         dest = item.get("destination", "rendu") if isinstance(item, dict) else "rendu"
         asset = session.get(Asset, asset_id)
-        if asset is None:
+        if asset is None or not portee.allows(asset.entite_id):
             lignes.append(f"{asset_id} : introuvable -> {dest}")
         else:
             lignes.append(f"{_formater_materiel(asset)} -> {dest}")
@@ -970,7 +970,7 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
         contenu = conf.contenu or {}
         contexte["materiel"] = _materiel_lu(session, genre, contenu, portee, user=user)
         if genre == "echanges_preparations":
-            contexte["anciens_materiels"] = _anciens_echanges_lus(session, contenu)
+            contexte["anciens_materiels"] = _anciens_echanges_lus(session, contenu, portee)
             contexte["besoins"] = _besoins_lus(session, contenu, user)
             contexte["charte"] = _charte_echange_lue(session, contenu, user)
         elif genre == "restitutions_preparations":

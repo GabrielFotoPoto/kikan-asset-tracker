@@ -26,11 +26,12 @@ import json
 
 from sqlmodel import Session, select
 
-from . import durees_jetons_assistant
+from . import durees_jetons_assistant, webhooks
 from .arrivees import Refus
 from .audit import audit_en_file
 from .besoins_regles import OUVERTS
 from .detentions import conditions_detention
+from .filestore import store_document
 from .models import (
     Asset,
     AssetStatus,
@@ -49,7 +50,10 @@ from .models import (
     User,
     utcnow,
 )
+from .pdf_template import load_template
+from .pdfgen import build_receipt
 from .remise_regles import PROFILS_REMISE
+from .signing import seal_pdf
 
 
 def _statut_de(obj) -> str:
@@ -518,7 +522,7 @@ def badges_actifs(
     asset_ids: list[int],
     *,
     voir_salarie: bool,
-    scope: Scope | None = None,
+    scope: Scope,
 ) -> dict[int, dict]:
     """Retourne les preparations actives par asset_id (type seul si salarie hors perimetre ou voir_salarie=False)."""
     if not asset_ids:
@@ -537,7 +541,7 @@ def badges_actifs(
     out: dict[int, dict] = {}
     for pa, prep, user in rows:
         info: dict = {"type": prep.type}
-        if voir_salarie and (scope is None or scope.allows(user.entite_id)):
+        if voir_salarie and scope.allows(user.entite_id):
             info["role"] = pa.role
             info["preparation_id"] = prep.id
             info["salarie"] = f"{user.prenom} {user.nom}".strip()
@@ -576,12 +580,7 @@ def executer_echange_signe(
     ip: str | None,
     user_agent: str,
     settle_fn,
-    build_receipt_fn,
-    seal_pdf_fn,
-    store_document_fn,
-    load_template_fn,
     read_pdf_fn,
-    webhook_declarer_fn,
     preparation: PreparationMouvement | None = None,
     now: datetime | None = None,
 ) -> tuple[Signature, Assignment, int, set[int]]:
@@ -595,7 +594,7 @@ def executer_echange_signe(
     signataire = f"{user.prenom} {user.nom}".strip()
     entite = session.get(Entite, user.entite_id) if user.entite_id else None
     charte_pdf = read_pdf_fn(policy) if policy and policy.fichier_ref else None
-    template = load_template_fn(session)
+    template = load_template(session)
     acces_items = acces_fp = None
     if acces_remise.include_access(session):
         acces_items = acces_remise.snapshot(session, user.id)
@@ -646,7 +645,7 @@ def executer_echange_signe(
             fermees.append(aid)
 
     settled = settle_fn(session, besoin_ids, user.id, assignment.id, acteur)
-    pdf = build_receipt_fn(
+    pdf = build_receipt(
         user={"nom": user.nom, "prenom": user.prenom, "matricule": user.matricule},
         entite_nom=entite.nom if entite else None,
         assets=[_fiche_asset(a) for a in nouveaux],
@@ -659,8 +658,8 @@ def executer_echange_signe(
         signature_png=signature_png, signataire=signataire, temoin=acteur, signed_at=maintenant,
         template=template, acces=acces_items,
     )
-    sealed = seal_pdf_fn(pdf, reason="Échange de matériel", name=signataire)
-    reference = store_document_fn(
+    sealed = seal_pdf(pdf, reason="Échange de matériel", name=signataire)
+    reference = store_document(
         nom_document(session, user, maintenant), sealed,
         meta_for("Echange", heure_locale(maintenant).year, assignment.id, entite, user, maintenant),
     )
@@ -691,9 +690,9 @@ def executer_echange_signe(
         preparation.traite_le = maintenant
         preparation.traite_par = acteur
         session.add(preparation)
-    webhook_declarer_fn(session, "remise.signee", assignment.id)
+    webhooks.declarer(session, "remise.signee", assignment.id)
     for ancienne_id in sorted(ouvertes):
-        webhook_declarer_fn(session, "restitution.signee", ancienne_id)
+        webhooks.declarer(session, "restitution.signee", ancienne_id)
     return signature, assignment, settled, ouvertes
 
 
@@ -710,11 +709,6 @@ def executer_restitution_signee(
     duration_ms: int | None,
     ip: str | None,
     user_agent: str,
-    build_receipt_fn,
-    seal_pdf_fn,
-    store_document_fn,
-    load_template_fn,
-    webhook_declarer_fn,
     preparation: PreparationMouvement | None = None,
     now: datetime | None = None,
 ) -> tuple[Signature, int, set[int]]:
@@ -729,9 +723,9 @@ def executer_restitution_signee(
     entite = session.get(Entite, user.entite_id) if user.entite_id else None
     assets = [a for a, _ in held]
     assignment_ids = {aid for _, aid in held}
-    template = load_template_fn(session)
+    template = load_template(session)
 
-    pdf = build_receipt_fn(
+    pdf = build_receipt(
         user={"nom": user.nom, "prenom": user.prenom, "matricule": user.matricule},
         entite_nom=entite.nom if entite else None,
         assets=[_fiche_asset(a) for a in assets],
@@ -739,8 +733,8 @@ def executer_restitution_signee(
         signature_png=signature_png, signataire=signataire, temoin=acteur, signed_at=maintenant,
         template=template,
     )
-    sealed = seal_pdf_fn(pdf, reason="Restitution de matériel", name=signataire)
-    reference = store_document_fn(
+    sealed = seal_pdf(pdf, reason="Restitution de matériel", name=signataire)
+    reference = store_document(
         nom_document(session, user, maintenant), sealed,
         meta_for("Restitution", heure_locale(maintenant).year, None, entite, user, maintenant),
     )
@@ -786,5 +780,5 @@ def executer_restitution_signee(
     session.flush()
     cloturer_si_vide(session, user)
     for ancienne_id in sorted(assignment_ids):
-        webhook_declarer_fn(session, "restitution.signee", ancienne_id)
+        webhooks.declarer(session, "restitution.signee", ancienne_id)
     return signature, cible_aid, assignment_ids
