@@ -62,6 +62,7 @@ from ..auth import (
 )
 from ..db import engine_annexe, get_session
 from ..echecs_connexion import plafond as plafond_echecs
+from ..expediteur_inconnu import est_cherchable
 from ..adresse_portail import adresse_fiche, meme_adresse
 from ..models import Account, AccountScope, EmployeeStatus, Entite, PasswordResetToken, RevokedToken, Role, User
 from ..scope import compute_scope
@@ -78,6 +79,20 @@ _DUMMY_HASH = hash_password("dummy-password-for-timing")
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+    @field_validator("username")
+    @classmethod
+    def _username_valide(cls, v: str) -> str:
+        if not est_cherchable(v):
+            raise ValueError("Caractère invalide dans l'identifiant")
+        return v
+
+    @field_validator("password")
+    @classmethod
+    def _password_valide(cls, v: str) -> str:
+        if any("\ud800" <= c <= "\udfff" for c in v):
+            raise ValueError("Caractère invalide dans le mot de passe")
+        return v
 
 
 class TokenResponse(BaseModel):
@@ -452,6 +467,13 @@ def _empreinte(token: str) -> str:
 
 class ForgotRequest(BaseModel):
     identifiant: str = Field(min_length=1, max_length=200)
+
+    @field_validator("identifiant")
+    @classmethod
+    def _identifiant_valide(cls, v: str) -> str:
+        if not est_cherchable(v):
+            raise ValueError("Caractère invalide dans l'identifiant")
+        return v
 
 
 class ResetRequest(BaseModel):
