@@ -49,6 +49,7 @@ import {
   messageFinSynchroApi,
   normaliserCleOuEdr,
   normaliserIdsTypesEdr,
+  parserComptesIgnoresEdr,
   peutLancerApercuEdr,
   peutTesterOuSynchroniserApi,
   peutValiderImportEdr,
@@ -59,6 +60,7 @@ import {
   totauxSources,
   typesMaterielAffichablesEdr,
   validerCorrespondanceOuEdr,
+  validerReglagesDernierUtilisateurEdr,
   validerReglagesEdr,
   variablesEnvManquantesEdr,
 } from "./edrSource.js";
@@ -1076,4 +1078,75 @@ test("Etape 6 (C28) : normalisation cle OU (DN, virgule echappee, chemin) et val
     ),
     true,
   );
+});
+
+test("Etape 7 (C29-C32) : validation suivi du dernier utilisateur EDR (bornes, comptes ignores, confirmation)", () => {
+  assert.deepEqual(parserComptesIgnoresEdr("admin, adm-*\nsvc*, , administrateur"), [
+    "admin",
+    "adm-*",
+    "svc*",
+    "administrateur",
+  ]);
+
+  const sansConf = validerReglagesDernierUtilisateurEdr(
+    {
+      suivre_dernier_utilisateur: true,
+      seuil_dernier_utilisateur_jours: "7",
+      conservation_dernier_utilisateur_jours: "30",
+      comptes_ignores_texte: "admin, svc*",
+    },
+    { actifServeur: false, infoConfirmee: false },
+  );
+  assert.equal(sansConf.valide, false);
+  assert.equal(sansConf.erreurs.info_salaries, "confirmation_requise");
+
+  const avecConf = validerReglagesDernierUtilisateurEdr(
+    {
+      suivre_dernier_utilisateur: true,
+      seuil_dernier_utilisateur_jours: "7",
+      conservation_dernier_utilisateur_jours: "30",
+      comptes_ignores_texte: "admin, svc*",
+    },
+    { actifServeur: false, infoConfirmee: true },
+  );
+  assert.equal(avecConf.valide, true);
+
+  const horsBornes = validerReglagesDernierUtilisateurEdr(
+    {
+      suivre_dernier_utilisateur: true,
+      seuil_dernier_utilisateur_jours: "120",
+      conservation_dernier_utilisateur_jours: "45",
+      comptes_ignores_texte: "admin",
+    },
+    { actifServeur: true },
+  );
+  assert.equal(horsBornes.valide, false);
+  assert.equal(horsBornes.erreurs.seuil_dernier_utilisateur_jours, "seuil");
+  assert.equal(horsBornes.erreurs.conservation_dernier_utilisateur_jours, "conservation");
+
+  for (const mauvais of ["*adm", "adm*1", "^svc.*$", "a".repeat(65)]) {
+    const r = validerReglagesDernierUtilisateurEdr(
+      {
+        suivre_dernier_utilisateur: false,
+        seuil_dernier_utilisateur_jours: "7",
+        conservation_dernier_utilisateur_jours: "30",
+        comptes_ignores_texte: mauvais,
+      },
+      { actifServeur: false },
+    );
+    assert.equal(r.valide, false);
+    assert.equal(r.erreurs.comptes_ignores, "invalide");
+  }
+  const trop = Array.from({ length: 51 }, (_, i) => `cpt-${i}`).join(", ");
+  const rTrop = validerReglagesDernierUtilisateurEdr(
+    {
+      suivre_dernier_utilisateur: false,
+      seuil_dernier_utilisateur_jours: "7",
+      conservation_dernier_utilisateur_jours: "30",
+      comptes_ignores_texte: trop,
+    },
+    { actifServeur: false },
+  );
+  assert.equal(rTrop.valide, false);
+  assert.equal(rTrop.erreurs.comptes_ignores, "trop_nombreux");
 });

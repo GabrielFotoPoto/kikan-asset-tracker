@@ -30,10 +30,12 @@ import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { Donnee } from "../donnee.js";
 import {
+  BORNES_DERNIER_UTILISATEUR_EDR,
   BORNES_REGLAGES_API_EDR,
   BORNES_REGLAGES_EDR,
   CHAMPS_REGLAGES_API,
   CHAMPS_REGLAGES_CSV,
+  COMPTES_IGNORES_DEFAUT_EDR,
   MAX_LONGUEUR_URL_API_EDR,
   NOUVELLE_SOURCE,
   afficherBadgesCompteApi,
@@ -50,6 +52,7 @@ import {
   messageAlerteReductionApi,
   messageErreurActionApiEdr,
   messageFinSynchroApi,
+  parserComptesIgnoresEdr,
   peutLancerApercuEdr,
   peutTesterOuSynchroniserApi,
   peutValiderImportEdr,
@@ -63,6 +66,7 @@ import {
   normaliserCorrespondanceOuEdr,
   typesMaterielAffichablesEdr,
   validerCorrespondanceOuEdr,
+  validerReglagesDernierUtilisateurEdr,
   validerReglagesEdr,
   variablesEnvManquantesEdr,
 } from "../edrSource.js";
@@ -91,6 +95,20 @@ function formDepuisReglages(r) {
   };
 }
 
+function formUserDepuisReglages(r) {
+  const motifs = Array.isArray(r?.comptes_ignores) ? r.comptes_ignores : [...COMPTES_IGNORES_DEFAUT_EDR];
+  return {
+    suivre_dernier_utilisateur: Boolean(r?.suivre_dernier_utilisateur),
+    seuil_dernier_utilisateur_jours: String(
+      r?.seuil_dernier_utilisateur_jours ?? BORNES_DERNIER_UTILISATEUR_EDR.seuil_dernier_utilisateur_jours.defaut,
+    ),
+    conservation_dernier_utilisateur_jours: String(
+      r?.conservation_dernier_utilisateur_jours ?? BORNES_DERNIER_UTILISATEUR_EDR.conservation_dernier_utilisateur_jours.defaut,
+    ),
+    comptes_ignores_texte: motifs.join(", "),
+  };
+}
+
 function sourceParDefaut(listeSources) {
   const csv = (listeSources || []).filter((s) => s.mode === "csv");
   return csv.length === 1 ? String(csv[0].id) : NOUVELLE_SOURCE;
@@ -105,6 +123,7 @@ export default function SourceEdr({ setErr, setMsg }) {
   const champsRefs = useRef({});
   const verrouReglagesRef = useRef(false);
   const verrouOuRef = useRef(false);
+  const verrouUserRef = useRef(false);
   const verrouImportRef = useRef(false);
   const verrouApiRef = useRef(false);
   const sondageCtrlRef = useRef(null);
@@ -122,6 +141,13 @@ export default function SourceEdr({ setErr, setMsg }) {
   const [ouOccupe, setOuOccupe] = useState(false);
   const [ouMsg, setOuMsg] = useState(null);
   const [ouErr, setOuErr] = useState(null);
+  const [formUser, setFormUser] = useState(() => formUserDepuisReglages(null));
+  const [refUser, setRefUser] = useState(() => empreinte(formUserDepuisReglages(null)));
+  const [infoSalariesConfirmee, setInfoSalariesConfirmee] = useState(false);
+  const [afficherErreursUser, setAfficherErreursUser] = useState(false);
+  const [userOccupe, setUserOccupe] = useState(false);
+  const [userMsg, setUserMsg] = useState(null);
+  const [userErr, setUserErr] = useState(null);
 
   const [sources, setSources] = useState([]);
   const [errRechargementSources, setErrRechargementSources] = useState(null);
@@ -207,6 +233,13 @@ export default function SourceEdr({ setErr, setMsg }) {
       setErreursOu({});
       setOuMsg(null);
       setOuErr(null);
+      const fu = formUserDepuisReglages(reg);
+      setFormUser(fu);
+      setRefUser(empreinte(fu));
+      setInfoSalariesConfirmee(false);
+      setAfficherErreursUser(false);
+      setUserMsg(null);
+      setUserErr(null);
       setSources(srcs);
       setErrRechargementSources(null);
       setImportCfg((cur) => ({ ...cur, source: sourceParDefaut(srcs) }));
@@ -949,6 +982,187 @@ export default function SourceEdr({ setErr, setMsg }) {
 
         <p className="k-aide k-espace-haut">{t("jetons.edr.ou_aide_effacement")}</p>
       </CarteParametre>
+
+      {(() => {
+        const actifServeurUser = Boolean(reglagesServeur?.suivre_dernier_utilisateur);
+        const userModifie = estModifie(refUser, formUser);
+        const activeMaintenant = !actifServeurUser && formUser.suivre_dernier_utilisateur;
+        const coupeMaintenant = actifServeurUser && !formUser.suivre_dernier_utilisateur;
+        const verifUser = validerReglagesDernierUtilisateurEdr(formUser, {
+          actifServeur: actifServeurUser,
+          infoConfirmee: infoSalariesConfirmee,
+        });
+        const errsUser = afficherErreursUser ? verifUser.erreurs : {};
+        const etatCarteUser = afficherErreursUser && !verifUser.valide
+          ? "erreur"
+          : (userModifie ? "modifie" : "enregistre");
+
+        const annulerUser = () => {
+          const fu = formUserDepuisReglages(reglagesServeur);
+          setFormUser(fu);
+          setRefUser(empreinte(fu));
+          setInfoSalariesConfirmee(false);
+          setAfficherErreursUser(false);
+          setUserErr(null);
+          setUserMsg(null);
+        };
+
+        const enregistrerUser = async (e) => {
+          e?.preventDefault?.();
+          setAfficherErreursUser(true);
+          setUserErr(null);
+          setUserMsg(null);
+          if (!verifUser.valide) return;
+          await avecVerrouSynchrone(verrouUserRef, async () => {
+            setUserOccupe(true);
+            try {
+              const corps = {
+                suivre_dernier_utilisateur: Boolean(formUser.suivre_dernier_utilisateur),
+                seuil_dernier_utilisateur_jours: Number(formUser.seuil_dernier_utilisateur_jours),
+                conservation_dernier_utilisateur_jours: Number(formUser.conservation_dernier_utilisateur_jours),
+                comptes_ignores: verifUser.motifs,
+              };
+              if (activeMaintenant) {
+                corps.confirmer_info_salaries_dernier_utilisateur = true;
+              }
+              const maj = await api.put("/edr/reglages", corps);
+              setReglagesServeur(maj);
+              const fu = formUserDepuisReglages(maj);
+              setFormUser(fu);
+              setRefUser(empreinte(fu));
+              setInfoSalariesConfirmee(false);
+              setAfficherErreursUser(false);
+              setUserMsg(t("jetons.edr.user_msg_enregistre"));
+              if (setMsg) setMsg(t("jetons.edr.user_msg_enregistre"));
+            } catch (ex) {
+              const txt = errorText(ex);
+              setUserErr(txt);
+              if (setErr) setErr(txt);
+            } finally {
+              setUserOccupe(false);
+            }
+          });
+        };
+
+        return (
+          <CarteParametre
+            titre={t("jetons.edr.carte_user_titre")}
+            aide={t("jetons.edr.carte_user_intro")}
+            modifie={userModifie}
+            onAnnuler={annulerUser}
+            onEnregistrer={enregistrerUser}
+          >
+            {userErr && <p className="k-encadre danger" role="alert">{userErr}</p>}
+            {userMsg && <p className="k-encadre ok" role="status">{userMsg}</p>}
+
+            <p className="k-encadre">
+              <strong>{t("jetons.edr.user_rgpd_titre")}</strong> {t("jetons.edr.user_rgpd_texte")}
+            </p>
+
+            <div className="k-espace-haut">
+              <label className="k-case">
+                <input
+                  type="checkbox"
+                  id="edr-user-actif"
+                  checked={formUser.suivre_dernier_utilisateur}
+                  disabled={userOccupe}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setFormUser((cur) => ({ ...cur, suivre_dernier_utilisateur: checked }));
+                    if (!checked) setInfoSalariesConfirmee(false);
+                    setUserMsg(null);
+                    setUserErr(null);
+                  }}
+                />
+                <span>{t("jetons.edr.user_activer")}</span>
+              </label>
+              {!formUser.suivre_dernier_utilisateur && (
+                <p className="k-aide">{t("jetons.edr.user_aide_coupee")}</p>
+              )}
+            </div>
+
+            {activeMaintenant && (
+              <div className="k-encadre attention k-espace-haut">
+                <strong>{t("jetons.edr.user_rappel_titre")}</strong> {t("jetons.edr.user_rappel_texte")}
+                <label className="k-case k-espace-haut">
+                  <input
+                    type="checkbox"
+                    id="edr-user-confirmer-info"
+                    checked={infoSalariesConfirmee}
+                    disabled={userOccupe}
+                    onChange={(e) => setInfoSalariesConfirmee(e.target.checked)}
+                  />
+                  <span>{t("jetons.edr.user_confirmer_info")}</span>
+                </label>
+                {errsUser.info_salaries && (
+                  <p className="k-champ-erreur" role="alert">{t("jetons.edr.user_erreur_info")}</p>
+                )}
+              </div>
+            )}
+
+            {coupeMaintenant && (
+              <div className="k-encadre danger k-espace-haut">
+                <strong>{t("jetons.edr.user_coupure_titre")}</strong> {t("jetons.edr.user_coupure_texte")}
+              </div>
+            )}
+
+            <div className="k-grille-form k-espace-haut">
+              <Champ
+                id="edr-user-seuil"
+                libelle={t("jetons.edr.user_champ_seuil")}
+                aide={t("jetons.edr.user_aide_seuil")}
+                erreur={errsUser.seuil_dernier_utilisateur_jours ? t("jetons.edr.user_erreur_seuil") : null}
+                type="number"
+                min={BORNES_DERNIER_UTILISATEUR_EDR.seuil_dernier_utilisateur_jours.min}
+                max={BORNES_DERNIER_UTILISATEUR_EDR.seuil_dernier_utilisateur_jours.max}
+                value={formUser.seuil_dernier_utilisateur_jours}
+                disabled={userOccupe}
+                onChange={(e) => {
+                  setFormUser((cur) => ({ ...cur, seuil_dernier_utilisateur_jours: e.target.value }));
+                  setAfficherErreursUser(true);
+                }}
+              />
+
+              <Champ
+                id="edr-user-conservation"
+                libelle={t("jetons.edr.user_champ_conservation")}
+                aide={t("jetons.edr.user_aide_conservation")}
+                erreur={errsUser.conservation_dernier_utilisateur_jours ? t("jetons.edr.user_erreur_conservation") : null}
+                type="number"
+                min={BORNES_DERNIER_UTILISATEUR_EDR.conservation_dernier_utilisateur_jours.min}
+                max={BORNES_DERNIER_UTILISATEUR_EDR.conservation_dernier_utilisateur_jours.max}
+                value={formUser.conservation_dernier_utilisateur_jours}
+                disabled={userOccupe}
+                onChange={(e) => {
+                  setFormUser((cur) => ({ ...cur, conservation_dernier_utilisateur_jours: e.target.value }));
+                  setAfficherErreursUser(true);
+                }}
+              />
+            </div>
+
+            <div className="k-espace-haut">
+              <Champ
+                id="edr-user-ignores"
+                element="textarea"
+                rows={3}
+                libelle={t("jetons.edr.user_champ_ignores")}
+                aide={t("jetons.edr.user_aide_ignores")}
+                erreur={
+                  errsUser.comptes_ignores === "trop_nombreux"
+                    ? t("jetons.edr.user_erreur_ignores_max")
+                    : (errsUser.comptes_ignores ? t("jetons.edr.user_erreur_ignores_invalide") : null)
+                }
+                value={formUser.comptes_ignores_texte}
+                disabled={userOccupe}
+                onChange={(e) => {
+                  setFormUser((cur) => ({ ...cur, comptes_ignores_texte: e.target.value }));
+                  setAfficherErreursUser(true);
+                }}
+              />
+            </div>
+          </CarteParametre>
+        );
+      })()}
 
       {modeApi ? (
         <CarteParametre

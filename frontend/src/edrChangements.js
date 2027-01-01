@@ -31,6 +31,7 @@ export const GENRES_CHANGEMENT = [
   "rattachement",
   "serie_double",
   "plus_vue",
+  "utilisateur_different",
 ];
 
 // PR 4/10 : nouvelles machines, noms changes, series, rattachements et conflits (plus_vue reste un signalement).
@@ -431,4 +432,31 @@ export function calculerVusParKikanSeulement(assets, rattachees, propositions, t
     }
   }
   return ecarts;
+}
+
+// Determine la navigation et le libelle du geste principal pour une proposition "utilisateur_different".
+// Un materiel au statut "rendu" n'est pas liste dans /remises (filtre stock) : on ouvre sa fiche materiel.
+export function cibleActionUtilisateurDifferent(p) {
+  if (!p || p.genre !== "utilisateur_different" || p.asset_id == null || p.utilisateur_reconnu_id == null) {
+    return null;
+  }
+  if (p.attributaire_actuel_id != null) {
+    return {
+      to: "/renouveler",
+      state: { prefillEchange: { userId: p.attributaire_actuel_id, assetId: p.asset_id } },
+      cleLibelle: "materiel.edr.preparer_echange",
+    };
+  }
+  if (p.asset_statut === "rendu") {
+    return {
+      to: `/materiel?asset=${p.asset_id}`,
+      state: undefined,
+      cleLibelle: "materiel.edr.voir_fiche",
+    };
+  }
+  return {
+    to: "/remises",
+    state: { prefillRemise: { userId: p.utilisateur_reconnu_id, assetId: p.asset_id } },
+    cleLibelle: "materiel.edr.preparer_remise",
+  };
 }

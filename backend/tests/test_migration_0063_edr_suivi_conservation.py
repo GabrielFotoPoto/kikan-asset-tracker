@@ -67,7 +67,11 @@ def test_montee_descente_remontee_0063():
 
             cols_suivi = _colonnes(c, "edr_suivi")
             assert "derniere_vue_edr_le" in cols_suivi
-            assert cols_suivi == {col.name for col in EdrSuivi.__table__.columns}
+            assert cols_suivi == {col.name for col in EdrSuivi.__table__.columns} - {
+                "dernier_utilisateur_id",
+                "dernier_utilisateur_premiere_vue_le",
+                "dernier_utilisateur_derniere_vue_le",
+            }
 
             cols_decisions = _colonnes(c, "edr_decisions")
             assert "derniere_vue_edr_le" in cols_decisions

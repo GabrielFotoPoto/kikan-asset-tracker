@@ -563,3 +563,59 @@ export function totauxSources(sources) {
   }
   return res;
 }
+
+// --- Suivi du dernier utilisateur EDR (etape 7/10, C19-C25 et C29-C35) ---
+
+export const BORNES_DERNIER_UTILISATEUR_EDR = Object.freeze({
+  seuil_dernier_utilisateur_jours: { min: 1, max: 90, defaut: 7 },
+  conservation_dernier_utilisateur_jours: { min: 1, max: 30, defaut: 30 },
+});
+
+export const COMPTES_IGNORES_DEFAUT_EDR = Object.freeze([
+  "admin",
+  "administrateur",
+  "adm-*",
+  "adm_*",
+  "svc*",
+]);
+
+export const MAX_COMPTES_IGNORES_EDR = 50;
+export const MAX_LONGUEUR_COMPTE_IGNORE_EDR = 64;
+
+export function parserComptesIgnoresEdr(texte) {
+  return String(texte ?? "")
+    .split(/[,\r\n]+/)
+    .map((m) => m.trim())
+    .filter(Boolean);
+}
+
+export function validerReglagesDernierUtilisateurEdr(
+  courant,
+  { actifServeur = false, infoConfirmee = false } = {},
+) {
+  const erreurs = {};
+  const seuilBrut = String(courant?.seuil_dernier_utilisateur_jours ?? "").trim();
+  if (!/^\d+$/.test(seuilBrut) || Number(seuilBrut) < 1 || Number(seuilBrut) > 90) {
+    erreurs.seuil_dernier_utilisateur_jours = "seuil";
+  }
+  const c = String(courant?.conservation_dernier_utilisateur_jours ?? "").trim();
+  if (!/^\d+$/.test(c) || Number(c) < 1 || Number(c) > 30) {
+    erreurs.conservation_dernier_utilisateur_jours = "conservation";
+  }
+  const motifs = parserComptesIgnoresEdr(courant?.comptes_ignores_texte ?? "");
+  if (motifs.length > MAX_COMPTES_IGNORES_EDR) {
+    erreurs.comptes_ignores = "trop_nombreux";
+  } else if (
+    motifs.some(
+      (m) =>
+        m.length > MAX_LONGUEUR_COMPTE_IGNORE_EDR
+        || (m.includes("*") && !/^[^*]+\*$/.test(m)),
+    )
+  ) {
+    erreurs.comptes_ignores = "invalide";
+  }
+  if (!actifServeur && Boolean(courant?.suivre_dernier_utilisateur) && !infoConfirmee) {
+    erreurs.info_salaries = "confirmation_requise";
+  }
+  return { valide: Object.keys(erreurs).length === 0, erreurs, motifs };
+}
