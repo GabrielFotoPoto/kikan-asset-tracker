@@ -77,6 +77,11 @@ MAX_LONGUEUR_OU_EDR = 512
 _OU_DN_PREFIX_RX = re.compile(r"^(?:ou|cn|dc)\s*=", re.IGNORECASE)
 _OU_CONTROLE_RX = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 
+COMPTES_IGNORES_DEFAUT: tuple[str, ...] = ("admin", "administrateur", "adm-*", "adm_*", "svc*")
+MAX_COMPTES_IGNORES = 50
+MAX_LONGUEUR_COMPTE_IGNORE = 64
+MAX_LONGUEUR_IDENTIFIANT_UTILISATEUR_EDR = 256
+
 
 @dataclass(frozen=True)
 class CandidatKikan:
@@ -154,6 +159,171 @@ class ResultatEvaluationAvis:
     motifs_troncature: tuple[str, ...]
     comparaisons_produits: int
     logiciels_distincts: int
+
+
+@dataclass(frozen=True)
+class IndexSalariesEdr:
+    """Index en memoire des salaries actifs pour le rapprochement sans garder de session SQL ouverte."""
+
+    par_matricule: dict[str, int | None]
+    par_nom: dict[str, int | None]
+
+
+def _normaliser_sans_accents(valeur: str) -> str:
+    decomposed = unicodedata.normalize("NFKD", valeur)
+    sans_accents = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return " ".join(sans_accents.split()).casefold()
+
+
+def valider_motif_compte_ignore(brut: object) -> str | None:
+    """Valide un motif de compte technique ignore (<= 64 car, exact ou prefixe termine par *, sans regex)."""
+    if not isinstance(brut, str) or contient_caracteres_interdits_ou(brut):
+        return None
+    propre = brut.strip()
+    if not propre or len(propre) > MAX_LONGUEUR_COMPTE_IGNORE:
+        return None
+    if "*" in propre:
+        if propre.count("*") != 1 or not propre.endswith("*") or len(propre) == 1:
+            return None
+    return propre
+
+
+def _extraire_login_windows(valeur: object) -> str | None:
+    """Nettoie un identifiant Windows (retire le prefixe DOMAINE\\ si present) ; None si vide ou invalide."""
+    if not isinstance(valeur, str) or len(valeur) > 4096:
+        return None
+    propre = _nettoyer_invisibles(valeur).strip()
+    if not propre or len(propre) > MAX_LONGUEUR_IDENTIFIANT_UTILISATEUR_EDR:
+        return None
+    if "\\" in propre:
+        propre = propre.rsplit("\\", 1)[-1].strip()
+    return propre or None
+
+
+def compte_est_ignore(valeur: object, motifs: Iterable[str]) -> bool:
+    """Vrai si l'identifiant (avec ou sans DOMAINE\\) correspond a un motif exact ou prefixe* (insensible a la casse)."""
+    login = _extraire_login_windows(valeur)
+    if not login:
+        return False
+    cle = login.casefold()
+    for motif in motifs:
+        m = motif.strip().casefold()
+        if not m:
+            continue
+        if m.endswith("*"):
+            prefixe = m[:-1]
+            if prefixe and cle.startswith(prefixe):
+                return True
+        elif cle == m:
+            return True
+    return False
+
+
+def construire_index_salaries_actifs(salaries: Iterable[object]) -> IndexSalariesEdr:
+    """Construit l'index des salaries sur TOUS les salaries (actifs et sortis) : une cle n'est
+    acceptee que si elle est unique parmi tous les salaries ET que le salarie est actif (evite
+    d'attribuer a tort un homonyme sorti a un salarie actif)."""
+    vus_matricule: dict[str, tuple[int, bool] | None] = {}
+    vus_nom: dict[str, tuple[int, bool] | None] = {}
+    for u in salaries:
+        uid = getattr(u, "id", None)
+        if uid is None:
+            continue
+        uid_int = int(uid)
+        est_actif = getattr(u, "statut", None) == "actif"
+        mat = getattr(u, "matricule", None)
+        if isinstance(mat, str) and mat.strip():
+            cle_m = mat.strip().casefold()
+            if cle_m in vus_matricule:
+                precedent = vus_matricule[cle_m]
+                if precedent is None or precedent[0] != uid_int:
+                    vus_matricule[cle_m] = None
+            else:
+                vus_matricule[cle_m] = (uid_int, est_actif)
+        prenom = getattr(u, "prenom", None)
+        nom = getattr(u, "nom", None)
+        if isinstance(prenom, str) and isinstance(nom, str) and prenom.strip() and nom.strip():
+            cles = {
+                _normaliser_sans_accents(f"{prenom} {nom}"),
+                _normaliser_sans_accents(f"{nom} {prenom}"),
+            }
+            for cle_n in cles:
+                if not cle_n:
+                    continue
+                if cle_n in vus_nom:
+                    precedent = vus_nom[cle_n]
+                    if precedent is None or precedent[0] != uid_int:
+                        vus_nom[cle_n] = None
+                else:
+                    vus_nom[cle_n] = (uid_int, est_actif)
+    par_matricule: dict[str, int | None] = {
+        cle: (val[0] if val is not None and val[1] else None)
+        for cle, val in vus_matricule.items()
+    }
+    par_nom: dict[str, int | None] = {
+        cle: (val[0] if val is not None and val[1] else None)
+        for cle, val in vus_nom.items()
+    }
+    return IndexSalariesEdr(par_matricule=par_matricule, par_nom=par_nom)
+
+
+def _analyser_identifiant_windows(valeur: object) -> tuple[str | None, bool]:
+    """Analyse un identifiant Windows brut ; renvoie (login, illisible).
+    None ou chaine vide -> (None, False) ; valeur non vide mais illisible (type inattendu, trop long, domaine nu) -> (None, True)."""
+    if valeur is None:
+        return None, False
+    if not isinstance(valeur, str) or len(valeur) > 4096:
+        return None, True
+    propre = _nettoyer_invisibles(valeur).strip()
+    if not propre:
+        return None, False
+    if len(propre) > MAX_LONGUEUR_IDENTIFIANT_UTILISATEUR_EDR:
+        return None, True
+    if "\\" in propre:
+        propre = propre.rsplit("\\", 1)[-1].strip()
+    if not propre:
+        return None, True
+    return propre, False
+
+
+def resoudre_salarie_edr(
+    *,
+    sam_account_name: object,
+    last_user: object,
+    display_name: object,
+    index: IndexSalariesEdr | None,
+    comptes_ignores: Iterable[str],
+) -> int | None:
+    """Rapproche le dernier utilisateur EDR d'un salarie actif unique (C20, C22, C35) sans conserver aucun texte."""
+    if index is None:
+        return None
+    motifs = tuple(comptes_ignores)
+    cles_login: list[str] = []
+    for brut in (sam_account_name, last_user):
+        login, illisible = _analyser_identifiant_windows(brut)
+        if illisible:
+            return None
+        if login:
+            if compte_est_ignore(login, motifs):
+                return None
+            cles_login.append(login.casefold())
+
+    trouves = [index.par_matricule[cle] for cle in cles_login if cle in index.par_matricule]
+    if trouves:
+        if any(uid is None for uid in trouves):
+            return None
+        uniques = set(trouves)
+        return next(iter(uniques)) if len(uniques) == 1 else None
+
+    if isinstance(display_name, str) and len(display_name) <= 4096:
+        propre = _nettoyer_invisibles(display_name).strip()
+        if propre and len(propre) <= MAX_LONGUEUR_IDENTIFIANT_UTILISATEUR_EDR:
+            cle_n = _normaliser_sans_accents(propre)
+            if cle_n:
+                trouve = index.par_nom.get(cle_n)
+                if trouve is not None:
+                    return trouve
+    return None
 
 
 def _nettoyer_invisibles(valeur: str) -> str:

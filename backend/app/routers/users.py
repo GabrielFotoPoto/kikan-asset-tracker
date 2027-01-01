@@ -249,12 +249,13 @@ def _usages_user(session: Session, user_id: int) -> dict[str, int]:
 
 def supprimer_salarie_dans_transaction(session: Session, obj: User) -> int:
     """Supprime un salarie et ses dependances (tickets, compte portail, preparations closes, liens) dans la transaction courante sans commit."""
-    from .. import preparations_service, revue_acces, tickets as tickets_svc
+    from .. import edr_socle, preparations_service, revue_acces, tickets as tickets_svc
     from ..auth import supprimer_compte_salarie
 
     nb_tkt = tickets_svc.purger_tickets_salarie(session, obj.id)
     supprimer_compte_salarie(session, obj.id)
     revue_acces.effacer_lignes_salaries(session, [obj.id])
+    edr_socle.effacer_dernier_utilisateur_salaries(session, [obj.id])
     preparations_service.supprimer_preparations_salarie(session, obj.id)
     integration.retirer_liens(session, "user", obj.id)
     session.flush()

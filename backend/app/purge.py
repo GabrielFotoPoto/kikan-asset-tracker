@@ -654,6 +654,8 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
     ordre_verrous.verrouiller_tickets_salaries(session, [u.id for u in selection])
     # ids=[] ne purge rien ; sinon les lignes de revue restees sans salarie partent avec celles des purges.
     orphelines = revue_acces.effacer_lignes_salaries(session, [u.id for u in selection], orphelines=ids != [])
+    from . import edr_socle
+    edr_socle.effacer_dernier_utilisateur_salaries(session, [u.id for u in selection])
     for user in selection:
         from .auth import supprimer_compte_salarie
         from . import preparations_service
