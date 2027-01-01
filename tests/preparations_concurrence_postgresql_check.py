@@ -111,11 +111,11 @@ uid = r_u["id"]
 
 s_a1, r_a1 = call("POST", "/assets", {
     "type": "PC portable", "marque": "Nova", "modele": "12",
-    "identifiant_interne": f"ZZ745-ANC-{suf}", "entite_id": eid,
+    "numero_serie": f"ZZ745-ANC-{suf}", "identifiant_interne": f"ZZ745-ANC-{suf}", "entite_id": eid,
 }, token=adm)
 s_a2, r_a2 = call("POST", "/assets", {
     "type": "PC portable", "marque": "Nova", "modele": "14",
-    "identifiant_interne": f"ZZ745-NV-{suf}", "entite_id": eid,
+    "numero_serie": f"ZZ745-NV-{suf}", "identifiant_interne": f"ZZ745-NV-{suf}", "entite_id": eid,
 }, token=adm)
 show("creation actifs test", s_a1 == 201 and s_a2 == 201, (s_a1, s_a2))
 anc_id, nv_id = r_a1["id"], r_a2["id"]
