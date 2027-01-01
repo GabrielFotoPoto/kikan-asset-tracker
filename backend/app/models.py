@@ -1218,6 +1218,8 @@ class EdrMachine(SQLModel, table=True):
     numero_serie: Optional[str] = Field(default=None, max_length=120)
     uuid_materiel: Optional[str] = Field(default=None, max_length=64)
     os_nom: Optional[str] = Field(default=None, max_length=200)
+    os_type: Optional[str] = Field(default=None, max_length=64)
+    os_version: Optional[str] = Field(default=None, max_length=120)
     derniere_vue_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
     disparue_le: Optional[NaiveDatetime] = Field(default=None, index=True)
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
@@ -1242,6 +1244,51 @@ class EdrMachineLogiciel(SQLModel, table=True):
     editeur: Optional[str] = Field(default=None, max_length=160)
     produit: str = Field(max_length=200)
     version: Optional[str] = Field(default=None, max_length=100)
+
+
+class EdrSuivi(SQLModel, table=True):
+    """Suivi persistant d'une machine EDR (indexe par id_edr pour survivre a la purge d'edr_machines)."""
+    __tablename__ = "edr_suivi"
+    __table_args__ = (
+        UniqueConstraint("source_id", "id_edr", name="uq_edr_suivi_source_id_edr"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    source_id: int = Field(sa_column=Column(Integer, ForeignKey("edr_sources.id", ondelete="CASCADE"), nullable=False, index=True))
+    id_edr: str = Field(max_length=120)
+    asset_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True, index=True),
+    )
+    nom_reference: Optional[str] = Field(default=None, max_length=200)
+    serie_reference: Optional[str] = Field(default=None, max_length=120)
+    rattache_le: Optional[NaiveDatetime] = None
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    maj_le: NaiveDatetime = Field(default_factory=utcnow)
+
+
+class EdrDecision(SQLModel, table=True):
+    """Decision informatique (ignore / plus tard) sur une proposition EDR, indexee par (source_id, id_edr, genre)."""
+    __tablename__ = "edr_decisions"
+    __table_args__ = (
+        UniqueConstraint("source_id", "id_edr", "genre", name="uq_edr_decisions_source_id_edr_genre"),
+        CheckConstraint(
+            "genre IN ('nouvelle_machine', 'nom_change', 'serie_changee', 'rattachement', 'serie_double', 'plus_vue')",
+            name="ck_edr_decisions_genre",
+        ),
+        CheckConstraint("decision IN ('ignore', 'plus_tard')", name="ck_edr_decisions_decision"),
+    )
+    id: Optional[int] = Field(default=None, primary_key=True)
+    source_id: int = Field(sa_column=Column(Integer, ForeignKey("edr_sources.id", ondelete="CASCADE"), nullable=False, index=True))
+    id_edr: str = Field(max_length=120)
+    genre: str = Field(max_length=32)
+    empreinte: str = Field(max_length=64)
+    decision: str = Field(max_length=16)
+    jusqu_au: Optional[NaiveDatetime] = Field(default=None, index=True)
+    auteur_account_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True, index=True),
+    )
+    decide_le: NaiveDatetime = Field(default_factory=utcnow)
 
 
 # --- Veille fuites fournisseurs (lot FB.2) ---
