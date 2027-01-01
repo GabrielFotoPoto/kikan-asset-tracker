@@ -90,7 +90,8 @@ _DROITS_ASSISTANT_ATTENDUS = frozenset({
     "exploitation_action", "emails_action", "import_action", "connecteurs_action",
     "revues_action", "rgpd_action", "entites_action", "jetons_action", "comptes_action",
     "salaries_suppression", "materiel_suppression", "materiel_reforme", "materiel_correction", "materiel_duplication",
-    "pieces_jointes_tickets_suppression", "tickets_suivi_ecriture", "tickets_edition", "correctifs_appareils_ecriture", "correctifs_creation",
+    "pieces_jointes_tickets_suppression", "tickets_suivi_ecriture", "tickets_edition", "correctifs_appareils_ecriture", "correctifs_deploiement_ecriture", "correctifs_creation",
+    "edr_propositions_lecture",
 })
 
 _DROITS_OUTIL_ECRITURE = frozenset({
@@ -102,10 +103,10 @@ _DROITS_OUTIL_ECRITURE = frozenset({
 
 def test_droits_reserves_assistant_complet_et_coherent():
     assert r.DROITS_RESERVES_ASSISTANT == _DROITS_ASSISTANT_ATTENDUS
-    assert len(r.DROITS_RESERVES_ASSISTANT) == 28
+    assert len(r.DROITS_RESERVES_ASSISTANT) == 30
     assert r.DROITS_RESERVES_ASSISTANT < r.ROLE_DROITS["informatique"]
     assert r.DROITS_RESERVES_ASSISTANT.isdisjoint(_DROITS_OUTIL_ECRITURE)
-    assert not any(d.endswith("_lecture") for d in r.DROITS_RESERVES_ASSISTANT)
+    assert {d for d in r.DROITS_RESERVES_ASSISTANT if d.endswith("_lecture")} == {"edr_propositions_lecture"}
 
 
 @pytest.mark.parametrize("droit", sorted(_DROITS_ASSISTANT_ATTENDUS))
@@ -115,7 +116,7 @@ def test_droits_outil_effectifs_retire_chaque_droit_reserve_assistant(droit):
 
 
 def test_droits_outil_effectifs_conserve_lectures_et_ecritures_outil():
-    lectures = {d for d in r.ROLE_DROITS["informatique"] if d.endswith("_lecture")}
+    lectures = {d for d in r.ROLE_DROITS["informatique"] if d.endswith("_lecture")} - r.DROITS_RESERVES_ASSISTANT
     permis = lectures | _DROITS_OUTIL_ECRITURE
     assert r.droits_outil_effectifs(TOUS) == permis
     assert r.droits_outil_effectifs("assets_lecture,,users_lecture") == frozenset({"assets_lecture", "users_lecture"})
@@ -260,6 +261,7 @@ def test_seules_les_ecritures_unitaires_sont_confirmables():
                                    ("POST", "/v1/tickets/{reference}/correctif/appareils"),
                                    ("POST", "/v1/materiel/{asset_id}/duplication"),
                                    ("PUT", "/v1/tickets/{reference}/correctif/appareils/{ligne_id}"),
+                                   ("POST", "/v1/tickets/{reference}/correctif/deploiement"),
                                    ("DELETE", "/v1/salaries/{user_id}"),
                                    ("POST", "/v1/salaries/suppression-lot"),
                                    ("DELETE", "/v1/materiel/{asset_id}"),
@@ -336,6 +338,7 @@ def test_chaque_operation_a_un_libelle():
                                  "ticket_securite_suspicion.ecarter", "ticket_correctif_avis.actualiser",
                                  "ticket_statut.modifier", "ticket_commentaire.ajouter", "ticket_edition.modifier",
                                  "ticket_correctif_appareils_ajout.ajouter", "ticket_correctif_appareil_maj.modifier",
+                                 "ticket_correctif_deploiement.deployer",
                                  "stockage_test.tester", "horodatage_test.lancer", "stockage_pj_test.tester", "stockage_sync.lancer",
                                  "stockage_pj_sync.lancer", "emails_reglages.modifier", "emails_test.envoyer",
                                  "emails_cycle.lancer", "import_fichier.importer", "import_annulation.annuler",

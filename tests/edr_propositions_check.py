@@ -47,8 +47,11 @@ from app.auth import hash_password  # noqa: E402
 from app.db import engine  # noqa: E402
 from app.models import (  # noqa: E402
     Account,
+    ApiDelegation,
+    ApiToken,
     Asset,
     AssetStatus,
+    AuditLog,
     EdrMachine,
     EdrMachineCve,
     EdrMachineLogiciel,
@@ -81,15 +84,21 @@ ids_entites: list[int] = []
 nature_creee_id: int | None = None
 compte_cree_id: int | None = None
 comptes_crees_ids: list[int] = []
+jeton_v1_id: int | None = None
 BASE_URL = os.environ.get("TEST_BASE_URL", "http://localhost:8000")
 HTTP_PW = "Zz-Test-E3a-Passw0rd-2026!"
 
 
-def _http_call(method: str, path: str, payload=None, cookie: str | None = None):
+def _http_call(method: str, path: str, payload=None, cookie: str | None = None,
+               bearer: str | None = None, delegation: str | None = None):
     headers = {"Content-Type": "application/json"}
     if cookie:
         headers["Cookie"] = "kikan_session=" + cookie
         headers["X-Kikan-Request"] = "1"
+    if bearer:
+        headers["Authorization"] = "Bearer " + bearer
+    if delegation:
+        headers["X-Kikan-Delegation"] = delegation
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(BASE_URL + path, data=data, method=method, headers=headers)
     try:
@@ -673,6 +682,47 @@ try:
     show("HTTP ajout reussi (role informatique) -> 200 et ligne ecrite", ok_http_add,
          f"status={st_ok_post} body={body_ok} lignes={len(lignes_http)}")
 
+    # 3e. Lot B : appel HTTP reel GET /v1/tickets/{reference}/correctif/propositions-edr + trace scellee
+    st_tok, body_tok = _http_call("POST", "/integrations/tokens", {
+        "nom": "ZZ E3a Assistant EDR v1",
+        "source": "zze3av1",
+        "droits": ["edr_propositions_lecture"],
+        "portee_globale": True,
+        "jours": 1,
+        "usage": "assistant",
+        "roles_delegants": ["informatique"],
+    }, cookie=ck_info)
+    assert st_tok in (200, 201) and isinstance(body_tok, dict) and body_tok.get("jeton"), (st_tok, body_tok)
+    jeton_v1_id = body_tok["id"]
+    st_del, body_del = _http_call("POST", "/delegations", {"token_id": jeton_v1_id}, cookie=ck_info)
+    assert st_del == 201 and isinstance(body_del, dict) and body_del.get("delegation"), (st_del, body_del)
+
+    with Session(engine) as s:
+        tkt_ref = s.get(Ticket, tkt_id).reference
+        avant_audit_id = s.exec(select(AuditLog.id).order_by(AuditLog.id.desc())).first() or 0
+
+    st_v1, body_v1 = _http_call(
+        "GET", f"/v1/tickets/{tkt_ref}/correctif/propositions-edr",
+        bearer=body_tok["jeton"], delegation=body_del["delegation"],
+    )
+    with Session(engine) as s:
+        traces_v1 = s.exec(
+            select(AuditLog).where(
+                AuditLog.id > avant_audit_id,
+                AuditLog.action == "edr_propositions_lecture",
+            )
+        ).all()
+    ok_v1_trace = (
+        len(traces_v1) == 1
+        and traces_v1[0].actor == "api:ZZ E3a Assistant EDR v1"
+        and bool(traces_v1[0].chaine_empreinte)
+        and "ZZ-TEST-E3A" not in (traces_v1[0].detail or "")
+        and "CVE-" not in (traces_v1[0].detail or "")
+    )
+    show("HTTP /v1 propositions EDR (assistant informatique) -> 200 et trace scellee sans machine/CVE",
+         st_v1 == 200 and isinstance(body_v1, dict) and body_v1.get("ticket_reference") == tkt_ref and ok_v1_trace,
+         f"status={st_v1} traces={len(traces_v1)}")
+
     # 4. Mesure PG 19 reel : 2 000 CVE + 20 000 machines / 200 000 CVE / 200 000 logiciels
     with Session(engine) as s:
         src_vol = EdrSource(nom="ZZ-TEST-E3A-VOL", mode="csv", derniere_lecture_le=now - timedelta(minutes=5), dernier_statut="ok")
@@ -780,6 +830,9 @@ finally:
             s_clean.exec(delete(Account).where(Account.id == compte_cree_id))
         if comptes_crees_ids:
             s_clean.exec(delete(Account).where(col(Account.id).in_(comptes_crees_ids)))
+        if jeton_v1_id is not None:
+            s_clean.exec(delete(ApiDelegation).where(ApiDelegation.token_id == jeton_v1_id))
+            s_clean.exec(delete(ApiToken).where(ApiToken.id == jeton_v1_id))
         for cle, val in reglages_avant.items():
             if val is None:
                 s_clean.execute(text("DELETE FROM settings WHERE key = :k"), {"k": cle})
