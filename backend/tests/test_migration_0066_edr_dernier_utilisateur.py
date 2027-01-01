@@ -14,7 +14,7 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""Migration 0066 (provisoire) : dernier utilisateur EDR sur edr_suivi et edr_decisions.
+"""Migration 0066 : dernier utilisateur EDR sur edr_suivi et edr_decisions.
 Verifie montee, descente (retour arriere), remontee, FK ON DELETE SET NULL et alignement SQLModel."""
 import importlib.util
 import os
@@ -58,7 +58,7 @@ def test_montee_descente_remontee_0066():
     m0064 = _charger("migration_0064_ref66", CHEMIN_0064)
     m0066 = _charger("migration_0066", CHEMIN_0066)
     assert m0066.revision == "0066"
-    assert m0066.down_revision == "0064"
+    assert m0066.down_revision == "0065"
 
     eng = sa.create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     with eng.begin() as conn:

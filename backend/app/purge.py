@@ -658,6 +658,8 @@ def purger(session: Session, actor: str, ids: list[int] | None = None, today: da
     edr_socle.effacer_dernier_utilisateur_salaries(session, [u.id for u in selection])
     for user in selection:
         from .auth import supprimer_compte_salarie
+        from . import preparations_service
+        preparations_service.supprimer_preparations_salarie(session, user.id)
         nb_tickets += tickets_svc.purger_tickets_salarie(session, user.id)
         supprimer_compte_salarie(session, user.id)
         for besoin in session.exec(select(Besoin).where(Besoin.user_id == user.id)).all():

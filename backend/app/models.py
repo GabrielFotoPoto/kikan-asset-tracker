@@ -367,6 +367,38 @@ class Signature(SQLModel, table=True):
     ged_reference: Optional[str] = None
 
 
+class PreparationMouvement(SQLModel, table=True):
+    """Preparation d'un echange ou d'une restitution en attente de signature humaine sur tablette (#745).
+    Ne mute aucun materiel ni besoin avant la signature."""
+    __tablename__ = "preparations_mouvement"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    type: str = Field(index=True)                       # echange | restitution
+    statut: str = Field(default="a_signer", index=True) # a_signer | signee | annulee | expiree
+    user_id: int = Field(foreign_key="users.id", index=True)
+    nouveaux_ids_json: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    anciens_json: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    besoin_ids_json: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    joindre_charte: bool = False
+    policy_id: Optional[int] = Field(default=None, foreign_key="policies.id", index=True)
+    note: Optional[str] = None
+    empreinte_etat: str
+    cree_par: str
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    expire_le: NaiveDatetime = Field(index=True)
+    traite_le: Optional[NaiveDatetime] = None
+    traite_par: Optional[str] = None
+    assignment_id: Optional[int] = Field(default=None, foreign_key="assignments.id", index=True)
+
+
+class PreparationActif(SQLModel, table=True):
+    """Actifs impliques dans une preparation de mouvement (indexation des doublons et badge 'Prepare pour un echange')."""
+    __tablename__ = "preparation_actifs"
+    preparation_id: int = Field(foreign_key="preparations_mouvement.id", primary_key=True)
+    asset_id: int = Field(foreign_key="assets.id", primary_key=True, index=True)
+    role: str                                           # nouveau | ancien
+    destination: Optional[str] = None                   # rendu | stock | reforme (pour ancien)
+
+
 # --- Parametrage ---
 
 class Policy(SQLModel, table=True):

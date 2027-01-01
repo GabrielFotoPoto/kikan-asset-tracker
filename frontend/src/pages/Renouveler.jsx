@@ -18,7 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, champErreur, downloadFile, errorText } from "../api.js";
 import PolicyViewer from "../components/PolicyViewer.jsx";
 import SelectionMateriel from "../components/SelectionMateriel.jsx";
@@ -31,6 +31,7 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
 import { t, tn } from "../i18n.js";
 import { identifiantMateriel } from "../parc.js";
+import { messageSituationPreparation } from "../preparationsUi.js";
 
 const DEVENIRS = [
   ["rendu", "materiel.renouveler.devenir_rendu"],
@@ -56,6 +57,8 @@ export default function Renouveler() {
   const location = useLocation();
   const [params] = useSearchParams();
   const preEchange = location.state?.prefillEchange;
+  const navigate = useNavigate();
+  const prepId = params.get("preparation");
   const pad = useRef(null);
   const [users, setUsers] = useState([]);
   const [stock, setStock] = useState([]);
@@ -63,6 +66,7 @@ export default function Renouveler() {
     preEchange?.userId ? String(preEchange.userId) : (params.get("user") || ""),
   );
   const [recap, setRecap] = useState(null);
+  const [prepData, setPrepData] = useState(null);
   const [anciens, setAnciens] = useState(
     preEchange?.assetId ? { [Number(preEchange.assetId)]: "rendu" } : {},
   );     // { idActif: devenir }
@@ -70,7 +74,7 @@ export default function Renouveler() {
   const [charte, setCharte] = useState(false);
   const [besoinIds, setBesoinIds] = useState([]);
   const [note, setNote] = useState("");
-  const [etape, setEtape] = useState("preparer");
+  const [etape, setEtape] = useState(prepId ? "signer" : "preparer");
   const [consent, setConsent] = useState(false);
   const [vide, setVide] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -81,7 +85,29 @@ export default function Renouveler() {
   const [champErr, setChampErr] = useState(null);
   useFocusErreur(errEnvoi, champErr);
 
+  const chargerPreparation = () => {
+    if (!prepId) return Promise.resolve();
+    return api.get(`/assignments/preparations/${prepId}`).then((p) => {
+      setPrepData(p);
+      setCharte(!!p.joindre_charte);
+      setNote(p.note || "");
+      setRecap({
+        signature_obligatoire: p.signature_obligatoire,
+        salarie: p.salarie_detail,
+        detenus: p.anciens || [],
+        charte: p.charte,
+        acces_remise: p.acces_remise,
+        besoins: p.besoins || [],
+      });
+      setEtape("signer");
+    }).catch((e) => { setErr(errorText(e)); });
+  };
+
   useEffect(() => {
+    if (prepId) {
+      chargerPreparation();
+      return;
+    }
     api.get("/users").then((u) => setUsers(u.filter((x) => x.statut === "actif"))).catch((e) => setErr(errorText(e)));
     api.get("/assets?statut=stock").then(setStock).catch((e) => setErr(errorText(e)));
     const asset = params.get("asset");
@@ -91,9 +117,10 @@ export default function Renouveler() {
     } else if (asset) {
       setAnciens({ [Number(asset)]: "rendu" });
     }
-  }, []);
+  }, [prepId]);
 
   const chargerRecap = () => {
+    if (prepId) return chargerPreparation();
     if (!userId) { setRecap(null); return Promise.resolve(); }
     return api.get(`/assignments/echange/recap?user_id=${userId}`).then((r) => {
       setRecap(r);
@@ -101,7 +128,10 @@ export default function Renouveler() {
       setAnciens((cur) => Object.fromEntries(Object.entries(cur).filter(([id]) => r.detenus.some((d) => d.id === Number(id)))));
     }).catch((e) => { setRecap(null); setErr(errorText(e)); });
   };
-  useEffect(() => { setErr(null); setErrEnvoi(null); setChampErr(null); setEtape("preparer"); chargerRecap(); }, [userId]);
+  useEffect(() => {
+    if (prepId) return;
+    setErr(null); setErrEnvoi(null); setChampErr(null); setEtape("preparer"); chargerRecap();
+  }, [userId]);
 
   const basculerAncien = (id) => setAnciens((cur) => {
     if (id in cur) { const { [id]: _retire, ...reste } = cur; return reste; }
@@ -116,20 +146,25 @@ export default function Renouveler() {
     setBusy(true);
     try {
       if (recap.signature_obligatoire && vide) throw new Error(t("materiel.renouveler.signer_cadre"));
-      const res = await api.post("/assignments/echange", {
-        user_id: Number(userId),
-        nouveaux_ids: nouveaux,
-        anciens: Object.entries(anciens).map(([id, destination]) => ({ asset_id: Number(id), destination })),
-        joindre_charte: charte && !!recap.charte,
-        policy_id: charte && recap.charte ? recap.charte.id : null,
-        besoin_ids: besoinIds,
-        note: note.trim() || null,
+      const sigPayload = {
         consent,
         signature_image: !vide ? pad.current.toDataURL() : null,
         strokes: pad.current.stats().strokes,
         duration_ms: pad.current.stats().durationMs,
         ...(recap.acces_remise ? { acces_empreinte: recap.acces_remise.empreinte } : {}),
-      });
+      };
+      const res = prepId
+        ? await api.post(`/assignments/preparations/${prepId}/signer`, sigPayload)
+        : await api.post("/assignments/echange", {
+            user_id: Number(userId),
+            nouveaux_ids: nouveaux,
+            anciens: Object.entries(anciens).map(([id, destination]) => ({ asset_id: Number(id), destination })),
+            joindre_charte: charte && !!recap.charte,
+            policy_id: charte && recap.charte ? recap.charte.id : null,
+            besoin_ids: besoinIds,
+            note: note.trim() || null,
+            ...sigPayload,
+          });
       setDone({ assignmentId: res.assignment_id, methode: res.methode });
     } catch (ex) {
       const m = errorText(ex);
@@ -163,8 +198,9 @@ export default function Renouveler() {
     );
   }
 
-  const choisis = recap ? recap.detenus.filter((d) => d.id in anciens) : [];
-  const remis = stock.filter((a) => nouveaux.includes(a.id));
+  const choisis = prepData ? (prepData.anciens || []) : (recap ? recap.detenus.filter((d) => d.id in anciens) : []);
+  const remis = prepData ? (prepData.nouveaux || []) : stock.filter((a) => nouveaux.includes(a.id));
+  const prepInvalide = !!(prepData && prepData.situation_valide === false);
   const s = recap?.salarie;
   const colsMateriel = colonnesMateriel();
 
@@ -174,13 +210,39 @@ export default function Renouveler() {
       <p className="k-intro">{t("materiel.renouveler.intro")}</p>
       <Feedback err={err} />
 
-      <section className="card" aria-label={t("materiel.renouveler.salarie_aria")}>
-        <Champ libelle={t("materiel.renouveler.salarie_en_poste")} element="select" className="k-champ-moyen" value={userId}
-               onChange={(e) => { setUserId(e.target.value); setAnciens({}); setNouveaux([]); }}>
-          <option value="">-</option>
-          {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.matricule ? ` (${u.matricule})` : ""}</option>)}
-        </Champ>
-      </section>
+      {!prepId && (
+        <section className="card" aria-label={t("materiel.renouveler.salarie_aria")}>
+          <Champ libelle={t("materiel.renouveler.salarie_en_poste")} element="select" className="k-champ-moyen" value={userId}
+                 onChange={(e) => { setUserId(e.target.value); setAnciens({}); setNouveaux([]); }}>
+            <option value="">-</option>
+            {users.map((u) => <option key={u.id} value={u.id}>{u.prenom} {u.nom}{u.matricule ? ` (${u.matricule})` : ""}</option>)}
+          </Champ>
+        </section>
+      )}
+
+      {prepData && prepInvalide && (
+        <section className="card k-pile" aria-label={t("materiel.renouveler.preparation_bandeau", { id: prepData.id })}>
+          <p className="k-msg-erreur" role="alert">
+            <strong>{messageSituationPreparation(prepData.erreur_situation, t)}</strong>
+          </p>
+          <div className="k-rangee">
+            <Bouton
+              variante="danger"
+              onClick={async () => {
+                try {
+                  await api.post(`/assignments/preparations/${prepData.id}/annuler`);
+                  navigate("/remises");
+                } catch (ex) {
+                  setErr(errorText(ex));
+                }
+              }}
+            >
+              {t("materiel.renouveler.preparation_annuler_btn", { id: prepData.id })}
+            </Bouton>
+            <Bouton onClick={() => navigate("/remises")}>{t("materiel.renouveler.retour")}</Bouton>
+          </div>
+        </section>
+      )}
 
       {recap && etape === "preparer" && (
         <>
@@ -271,24 +333,26 @@ export default function Renouveler() {
               {recap.charte.nb_pages && <PolicyViewer policyId={recap.charte.id} nbPages={recap.charte.nb_pages} />}
             </section>
           )}
-          <section className="card k-pile" aria-label={t("materiel.renouveler.signature_aria")}>
-            <label className="k-case">
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-              <span>
-                {t("materiel.renouveler.consent_base")}
-                {recap.acces_remise ? t("materiel.renouveler.consent_acces") : ""}
-                {charte && recap.charte ? (recap.acces_remise ? "," : "") + t("materiel.renouveler.consent_charte") : ""}.
-              </span>
-            </label>
-            <p className="k-libelle">{recap.signature_obligatoire ? t("materiel.renouveler.signature_obligatoire") : t("materiel.renouveler.signature_facultative")}</p>
-            <SignaturePad ref={pad} onChange={setVide} />
-            <div className="k-rangee">
-              <Bouton onClick={() => pad.current.clear()} disabled={busy || vide}>{t("materiel.renouveler.effacer")}</Bouton>
-              <Bouton onClick={() => setEtape("preparer")} disabled={busy}>{t("materiel.renouveler.retour")}</Bouton>
-              <Bouton variante="principal" onClick={valider} disabled={busy || !consent || (recap.signature_obligatoire && vide)}>{busy ? t("materiel.renouveler.enregistrement") : t("materiel.renouveler.valider")}</Bouton>
-            </div>
-            <p className="muted">{t("materiel.renouveler.note_validation")}</p>
-          </section>
+          {!prepInvalide && (
+            <section className="card k-pile" aria-label={t("materiel.renouveler.signature_aria")}>
+              <label className="k-case">
+                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                <span>
+                  {t("materiel.renouveler.consent_base")}
+                  {recap.acces_remise ? t("materiel.renouveler.consent_acces") : ""}
+                  {charte && recap.charte ? (recap.acces_remise ? "," : "") + t("materiel.renouveler.consent_charte") : ""}.
+                </span>
+              </label>
+              <p className="k-libelle">{recap.signature_obligatoire ? t("materiel.renouveler.signature_obligatoire") : t("materiel.renouveler.signature_facultative")}</p>
+              <SignaturePad ref={pad} onChange={setVide} />
+              <div className="k-rangee">
+                <Bouton onClick={() => pad.current.clear()} disabled={busy || vide}>{t("materiel.renouveler.effacer")}</Bouton>
+                <Bouton onClick={() => (prepId ? navigate("/remises") : setEtape("preparer"))} disabled={busy}>{t("materiel.renouveler.retour")}</Bouton>
+                <Bouton variante="principal" onClick={valider} disabled={busy || !consent || prepInvalide || (recap.signature_obligatoire && vide)}>{busy ? t("materiel.renouveler.enregistrement") : t("materiel.renouveler.valider")}</Bouton>
+              </div>
+              <p className="muted">{t("materiel.renouveler.note_validation")}</p>
+            </section>
+          )}
         </>
       )}
     </div>

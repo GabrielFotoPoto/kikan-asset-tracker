@@ -16,7 +16,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """Lot Changements EDR (PR 7/10) : dernier utilisateur reconnu sur edr_suivi et genre utilisateur_different.
 
-Migration additive (numero 0066 provisoire ; 0065 reserve a #745) :
+Migration additive :
 - ajoute dernier_utilisateur_id (INTEGER NULL REFERENCES users(id) ON DELETE SET NULL),
   dernier_utilisateur_premiere_vue_le et dernier_utilisateur_derniere_vue_le sur edr_suivi ;
 - ajoute 'utilisateur_different' a la contrainte ck_edr_decisions_genre de edr_decisions.
@@ -30,7 +30,7 @@ import sqlalchemy as sa
 
 
 revision: str = "0066"
-down_revision: Union[str, None] = "0064"
+down_revision: Union[str, None] = "0065"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

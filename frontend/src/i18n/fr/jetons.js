@@ -392,6 +392,8 @@ export default {
   "jetons.durees.delegation_fin_visible_min_aide": "10 min par défaut. Temps pendant lequel le motif de fin reste affiché après un rechargement.",
   "jetons.durees.conservation_technique_heures": "Conservation des demandes et délégations terminées (heures, 1 à 168)",
   "jetons.durees.conservation_technique_heures_aide": "24 h par défaut. Kikan les efface ensuite. Le journal d'audit n'est pas concerné.",
+  "jetons.durees.preparation_signature_validite_heures": "Validité des préparations à signer (heures, 1 à 720)",
+  "jetons.durees.preparation_signature_validite_heures_aide": "72 h par défaut. Au-delà, la préparation expire sans modifier le stock.",
   "jetons.durees.jeton_duree_max_jours": "Durée maximale d'un jeton (jours, 1 à 365)",
   "jetons.durees.jeton_duree_max_jours_aide": "365 jours par défaut. C'est aussi le maximum possible.",
   "jetons.durees.jeton_duree_defaut_jours": "Durée proposée à la création (jours, 1 à {max})",
