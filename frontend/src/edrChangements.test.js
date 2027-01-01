@@ -25,6 +25,7 @@ import {
   MAX_LIGNES_MARQUE_MODELE,
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
+  cibleActionUtilisateurDifferent,
   cleProposition,
   cleResumeBilan,
   cocherAbsentesAffichees,
@@ -535,5 +536,45 @@ test("etape 7 point 5 : ChangementsEdr affiche le vrai statut materiel via statu
   assert.ok(
     src.includes('statut("materiel", p.asset_statut)'),
     "ChangementsEdr doit resoudre le libelle via statut('materiel', p.asset_statut)",
+  );
+});
+
+test("etape 7 rendu : cibleActionUtilisateurDifferent ouvre la fiche pour un materiel rendu au lieu de Preparer la remise", () => {
+  const base = {
+    genre: "utilisateur_different",
+    asset_id: 42,
+    utilisateur_reconnu_id: 9,
+    attributaire_actuel_id: null,
+  };
+
+  assert.deepEqual(cibleActionUtilisateurDifferent({ ...base, asset_statut: "stock" }), {
+    to: "/remises",
+    state: { prefillRemise: { userId: 9, assetId: 42 } },
+    cleLibelle: "materiel.edr.preparer_remise",
+  });
+
+  assert.deepEqual(cibleActionUtilisateurDifferent({ ...base, asset_statut: "rendu" }), {
+    to: "/materiel?asset=42",
+    state: undefined,
+    cleLibelle: "materiel.edr.voir_fiche",
+  });
+
+  assert.deepEqual(cibleActionUtilisateurDifferent({ ...base, asset_statut: "affecte", attributaire_actuel_id: 7 }), {
+    to: "/renouveler",
+    state: { prefillEchange: { userId: 7, assetId: 42 } },
+    cleLibelle: "materiel.edr.preparer_echange",
+  });
+
+  assert.equal(cibleActionUtilisateurDifferent({ ...base, genre: "nom_change" }), null);
+  assert.equal(cibleActionUtilisateurDifferent({ ...base, asset_id: null }), null);
+  assert.equal(cibleActionUtilisateurDifferent({ ...base, utilisateur_reconnu_id: null }), null);
+
+  assert.ok(Object.hasOwn(fr, "materiel.edr.voir_fiche"));
+  assert.ok(Object.hasOwn(en, "materiel.edr.voir_fiche"));
+
+  const src = readFileSync(new URL("./pages/ChangementsEdr.jsx", import.meta.url), "utf8");
+  assert.ok(
+    src.includes("cibleActionUtilisateurDifferent("),
+    "ChangementsEdr doit deleguer le geste utilisateur_different a cibleActionUtilisateurDifferent",
   );
 });

@@ -36,6 +36,7 @@ import {
   aCodeErreurKikan,
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
+  cibleActionUtilisateurDifferent,
   cleProposition,
   cleResumeBilan,
   cocherAbsentesAffichees,
@@ -908,25 +909,16 @@ export default function ChangementsEdr() {
         const sansCandidat = choixRequis && (p.candidats_asset_ids || []).length === 0;
         const peutAccepter = estGenreAcceptable(p.genre) && !sansCandidat;
         const accepterDesactive = occupe || (choixRequis && !ficheParCle[cle]);
-        const estUserDiff = p.genre === "utilisateur_different" && p.asset_id != null && p.utilisateur_reconnu_id != null;
+        const cibleUserDiff = cibleActionUtilisateurDifferent(p);
         const ouvrirParcoursUser = () => {
-          if (p.attributaire_actuel_id != null) {
-            navigate("/renouveler", {
-              state: { prefillEchange: { userId: p.attributaire_actuel_id, assetId: p.asset_id } },
-            });
-          } else {
-            navigate("/remises", {
-              state: { prefillRemise: { userId: p.utilisateur_reconnu_id, assetId: p.asset_id } },
-            });
-          }
+          if (!cibleUserDiff) return;
+          navigate(cibleUserDiff.to, cibleUserDiff.state ? { state: cibleUserDiff.state } : undefined);
         };
         return (
           <div className="k-edr-gestes">
-            {estUserDiff && (
+            {cibleUserDiff && (
               <Bouton variante="principal" disabled={occupe} onClick={ouvrirParcoursUser}>
-                {p.attributaire_actuel_id != null
-                  ? t("materiel.edr.preparer_echange")
-                  : t("materiel.edr.preparer_remise")}
+                {t(cibleUserDiff.cleLibelle)}
               </Bouton>
             )}
             {peutAccepter && (
