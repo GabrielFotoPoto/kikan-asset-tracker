@@ -267,6 +267,25 @@ def construire_index_salaries_actifs(salaries: Iterable[object]) -> IndexSalarie
     return IndexSalariesEdr(par_matricule=par_matricule, par_nom=par_nom)
 
 
+def _analyser_identifiant_windows(valeur: object) -> tuple[str | None, bool]:
+    """Analyse un identifiant Windows brut ; renvoie (login, illisible).
+    None ou chaine vide -> (None, False) ; valeur non vide mais illisible (type inattendu, trop long, domaine nu) -> (None, True)."""
+    if valeur is None:
+        return None, False
+    if not isinstance(valeur, str) or len(valeur) > 4096:
+        return None, True
+    propre = _nettoyer_invisibles(valeur).strip()
+    if not propre:
+        return None, False
+    if len(propre) > MAX_LONGUEUR_IDENTIFIANT_UTILISATEUR_EDR:
+        return None, True
+    if "\\" in propre:
+        propre = propre.rsplit("\\", 1)[-1].strip()
+    if not propre:
+        return None, True
+    return propre, False
+
+
 def resoudre_salarie_edr(
     *,
     sam_account_name: object,
@@ -279,15 +298,23 @@ def resoudre_salarie_edr(
     if index is None:
         return None
     motifs = tuple(comptes_ignores)
-    if compte_est_ignore(sam_account_name, motifs) or compte_est_ignore(last_user, motifs):
-        return None
-    login = _extraire_login_windows(sam_account_name) or _extraire_login_windows(last_user)
-    if login:
-        if compte_est_ignore(login, motifs):
+    cles_login: list[str] = []
+    for brut in (sam_account_name, last_user):
+        login, illisible = _analyser_identifiant_windows(brut)
+        if illisible:
             return None
-        cle_m = login.casefold()
-        if cle_m in index.par_matricule:
-            return index.par_matricule[cle_m]
+        if login:
+            if compte_est_ignore(login, motifs):
+                return None
+            cles_login.append(login.casefold())
+
+    trouves = [index.par_matricule[cle] for cle in cles_login if cle in index.par_matricule]
+    if trouves:
+        if any(uid is None for uid in trouves):
+            return None
+        uniques = set(trouves)
+        return next(iter(uniques)) if len(uniques) == 1 else None
+
     if isinstance(display_name, str) and len(display_name) <= 4096:
         propre = _nettoyer_invisibles(display_name).strip()
         if propre and len(propre) <= MAX_LONGUEUR_IDENTIFIANT_UTILISATEUR_EDR:

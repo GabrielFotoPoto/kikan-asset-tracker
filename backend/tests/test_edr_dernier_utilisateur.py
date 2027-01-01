@@ -1628,3 +1628,306 @@ def test_retouche_c_matricule_sorti_ou_ambigu_ne_bascule_pas_sur_nom_affiche():
         )
         == 2
     )
+
+
+# --- Corrections second avis T2 (points 1 a 3) ---
+
+
+def test_t2_p1_portee_salarie_reconnu_et_attributaire_hors_entite(monkeypatch):
+    from app import anti_flood
+    from app.models import utcnow
+    from app.scope import scope_dep
+
+    eng = _engine_memoire()
+    monkeypatch.setattr(db, "engine", eng)
+    monkeypatch.setattr(audit, "engine_annexe", eng)
+    monkeypatch.setattr(anti_flood, "consommer", lambda *a, **kw: True)
+    t_now = utcnow() - timedelta(hours=1)
+    t0 = t_now - timedelta(days=10)
+
+    with Session(eng) as session:
+        ent_a = Entite(code="ZZ-ENT-A", nom="Entite Alpha")
+        ent_b = Entite(code="ZZ-ENT-B", nom="Entite Beta")
+        session.add_all([ent_a, ent_b])
+        session.flush()
+
+        acc_it = Account(
+            username="zz-it-portee",
+            password_hash=hash_password("MotDePasse-Test-1234!"),
+            role="informatique",
+            actif=True,
+        )
+        session.add(acc_it)
+
+        user_a = _creer_salarie(
+            session, prenom="Alice", nom="EntiteAlpha", matricule="ZZ-MAT-A", entite_id=ent_a.id
+        )
+        user_b = User(
+            id=900123,
+            prenom="Benoit",
+            nom="EntiteBeta",
+            matricule="ZZ-MAT-B",
+            email="benoit.entitebeta@exemple.test",
+            statut="actif",
+            entite_id=ent_b.id,
+        )
+        holder_b = User(
+            id=900456,
+            prenom="Celine",
+            nom="DetenteurBeta",
+            matricule="ZZ-MAT-HB",
+            email="celine.detenteurbeta@exemple.test",
+            statut="actif",
+            entite_id=ent_b.id,
+        )
+        session.add_all([user_b, holder_b])
+        session.flush()
+
+        # Cas 1 : materiel en A, salarie reconnu en B
+        asset_1 = _creer_materiel(
+            session, identifiant="ZZ-PC-A1", serie="ZZ-SN-A1", statut=AssetStatus.stock, entite_id=ent_a.id
+        )
+        # Cas 2 : materiel en A, attributaire actuel en B, salarie reconnu en A
+        asset_2 = _creer_materiel(
+            session,
+            identifiant="ZZ-PC-A2",
+            serie="ZZ-SN-A2",
+            statut=AssetStatus.affecte,
+            entite_id=ent_a.id,
+            attributaire=holder_b,
+        )
+
+        edr_socle.enregistrer_reglages(
+            session,
+            {
+                "actif": True,
+                "mode": "api",
+                "suivre_dernier_utilisateur": True,
+                "seuil_dernier_utilisateur_jours": 7,
+                "conservation_dernier_utilisateur_jours": 30,
+            },
+        )
+        src = EdrSource(nom="ZZ-TEST-PORTEE", mode="api", derniere_lecture_le=t_now, dernier_statut="ok")
+        session.add(src)
+        session.flush()
+
+        for id_edr, nom_hote, sn, asset_obj, reconnu in [
+            ("ep-rec-b", "ZZ-PC-A1", "ZZ-SN-A1", asset_1, user_b),
+            ("ep-attr-b", "ZZ-PC-A2", "ZZ-SN-A2", asset_2, user_a),
+        ]:
+            session.add(
+                EdrMachine(
+                    source_id=src.id,
+                    id_edr=id_edr,
+                    nom_hote=nom_hote,
+                    numero_serie=sn,
+                    os_type="desktop",
+                    derniere_vue_le=t_now,
+                )
+            )
+            session.add(
+                EdrSuivi(
+                    source_id=src.id,
+                    id_edr=id_edr,
+                    asset_id=asset_obj.id,
+                    dernier_utilisateur_id=reconnu.id,
+                    dernier_utilisateur_premiere_vue_le=t0,
+                    dernier_utilisateur_derniere_vue_le=t_now,
+                )
+            )
+        session.commit()
+        session.refresh(acc_it)
+        ent_a_id = int(ent_a.id)
+        src_id = int(src.id)
+        user_b_id = int(user_b.id)
+        holder_b_id = int(holder_b.id)
+
+        # Un compte global voit bien les 2 propositions
+        ch_global = edr_changements.calculer_changements(session, Scope(globale=True), maintenant=t_now)
+        props_glob = {p.id_edr: p for p in ch_global.propositions if p.genre == "utilisateur_different"}
+        assert set(props_glob.keys()) == {"ep-rec-b", "ep-attr-b"}
+
+    app.dependency_overrides[get_session] = _override_session_pour(eng)
+    app.dependency_overrides[auth.get_current_account] = lambda: acc_it
+    try:
+        # Compte limite a l'entite A : ni proposition, ni nom, ni identifiant, ni compteur
+        app.dependency_overrides[scope_dep] = lambda: Scope(False, frozenset({ent_a_id}))
+        st_a, brut_a = _appeler_asgi("/edr/changements", "GET")
+        assert st_a == 200
+        corps_a = json.loads(brut_a.decode("utf-8"))
+        assert corps_a["total_propositions"] == 0
+        assert corps_a["nb_masquees"] == 0
+        assert corps_a["compteurs_par_genre"] == {}
+        assert corps_a["propositions"] == []
+        texte_a = brut_a.decode("utf-8")
+        assert "EntiteBeta" not in texte_a
+        assert "DetenteurBeta" not in texte_a
+        assert str(user_b_id) not in texte_a
+        assert str(holder_b_id) not in texte_a
+
+        # Reference : refus pour une proposition inexistante
+        st_inex_ign, brut_inex_ign = _appeler_asgi(
+            "/edr/changements/ignorer",
+            "POST",
+            {"lignes": [{"source_id": src_id, "id_edr": "ep-inexistant", "genre": "utilisateur_different", "empreinte": "0" * 64}]},
+        )
+        st_inex_pt, brut_inex_pt = _appeler_asgi(
+            "/edr/changements/plus-tard",
+            "POST",
+            {"lignes": [{"source_id": src_id, "id_edr": "ep-inexistant", "genre": "utilisateur_different", "empreinte": "0" * 64}]},
+        )
+        assert st_inex_ign == 404
+        assert st_inex_pt == 404
+
+        # Ignorer et Plus tard sur les 2 propositions hors portee -> meme 404, aucune ecriture
+        for id_edr in ("ep-rec-b", "ep-attr-b"):
+            p = props_glob[id_edr]
+            payload = {
+                "lignes": [
+                    {
+                        "source_id": p.source_id,
+                        "id_edr": p.id_edr,
+                        "genre": "utilisateur_different",
+                        "empreinte": p.empreinte,
+                    }
+                ]
+            }
+            st_ign, brut_ign = _appeler_asgi("/edr/changements/ignorer", "POST", payload)
+            assert st_ign == st_inex_ign
+            assert brut_ign == brut_inex_ign
+            st_pt, brut_pt = _appeler_asgi("/edr/changements/plus-tard", "POST", payload)
+            assert st_pt == st_inex_pt
+            assert brut_pt == brut_inex_pt
+
+        with Session(eng) as session:
+            assert session.exec(select(EdrDecision)).all() == []
+
+        # Compte global via HTTP : voit toujours les 2 propositions
+        app.dependency_overrides[scope_dep] = lambda: Scope(True)
+        st_g, brut_g = _appeler_asgi("/edr/changements", "GET")
+        assert st_g == 200
+        corps_g = json.loads(brut_g.decode("utf-8"))
+        assert corps_g["total_propositions"] == 2
+        assert corps_g["compteurs_par_genre"].get("utilisateur_different") == 2
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_t2_p2_purge_option_coupee_efface_decision_restante_sans_observation():
+    eng = _engine_memoire()
+    t0 = datetime(2026, 12, 10, 8, 0, 0)
+
+    with Session(eng) as session:
+        edr_socle.enregistrer_reglages(
+            session,
+            {"actif": True, "mode": "api", "suivre_dernier_utilisateur": False},
+        )
+        src = EdrSource(nom="ZZ-TEST-PURGE-DEC", mode="api", derniere_lecture_le=t0, dernier_statut="ok")
+        session.add(src)
+        session.flush()
+        # Aucune observation dans edr_suivi, uniquement une decision restante
+        session.add(
+            EdrDecision(
+                source_id=src.id,
+                id_edr="ep-orphelin",
+                genre="utilisateur_different",
+                empreinte="emp-orphelin",
+                decision="ignore",
+            )
+        )
+        session.commit()
+
+    with Session(eng) as session:
+        nb = edr_socle.purger_dernier_utilisateur_expire(session, t0)
+        assert nb >= 1
+
+    # Verifie dans une nouvelle session que la suppression est bien commitee et tracee par compteurs
+    with Session(eng) as session:
+        restantes = session.exec(
+            select(EdrDecision).where(EdrDecision.genre == "utilisateur_different")
+        ).all()
+        assert restantes == []
+        traces = session.exec(select(AuditLog).where(AuditLog.action == "edr_purge")).all()
+        assert len(traces) == 1
+        assert "0" in (traces[0].detail or "")
+        assert "1" in (traces[0].detail or "")
+
+        # Second appel a vide -> 0 et pas de nouvelle trace
+        assert edr_socle.purger_dernier_utilisateur_expire(session, t0) == 0
+        assert len(session.exec(select(AuditLog).where(AuditLog.action == "edr_purge")).all()) == 1
+
+
+def test_t2_p3_resoudre_salarie_deux_identifiants_et_illisible_sans_repli():
+    from types import SimpleNamespace
+
+    index = edr_moteur.construire_index_salaries_actifs(
+        [
+            SimpleNamespace(id=1, matricule="ZZ-SORTI-01", prenom="Ancien", nom="Salarie", statut="sorti"),
+            SimpleNamespace(id=2, matricule="ZZ-ACTIF-01", prenom="Camille", nom="Exemple", statut="actif"),
+            SimpleNamespace(id=5, matricule="ZZ-ACTIF-02", prenom="Dominique", nom="Unique", statut="actif"),
+        ]
+    )
+    # 1. Les deux identifiants sont examines : sam inconnu + last_user connu -> salarie du last_user (pas display_name)
+    assert (
+        edr_moteur.resoudre_salarie_edr(
+            sam_account_name="login_inconnu",
+            last_user="CORP\\ZZ-ACTIF-01",
+            display_name="Dominique Unique",
+            index=index,
+            comptes_ignores=(),
+        )
+        == 2
+    )
+    # 2. Deux cles connues qui designent le meme salarie -> salarie
+    assert (
+        edr_moteur.resoudre_salarie_edr(
+            sam_account_name="ZZ-ACTIF-01",
+            last_user="CORP\\ZZ-ACTIF-01",
+            display_name="Dominique Unique",
+            index=index,
+            comptes_ignores=(),
+        )
+        == 2
+    )
+    # 3. Deux cles connues divergentes -> None (sans repli sur display_name)
+    assert (
+        edr_moteur.resoudre_salarie_edr(
+            sam_account_name="ZZ-ACTIF-01",
+            last_user="ZZ-ACTIF-02",
+            display_name="Camille Exemple",
+            index=index,
+            comptes_ignores=(),
+        )
+        is None
+    )
+    # 4. Une cle connue inactive + une cle connue active -> None (sans repli)
+    assert (
+        edr_moteur.resoudre_salarie_edr(
+            sam_account_name="ZZ-SORTI-01",
+            last_user="ZZ-ACTIF-01",
+            display_name="Camille Exemple",
+            index=index,
+            comptes_ignores=(),
+        )
+        is None
+    )
+    # 5. Identifiant non vide mais illisible (trop long, type inattendu, domaine nu) -> None sans repli sur display_name
+    trop_long = "a" * (edr_moteur.MAX_LONGUEUR_IDENTIFIANT_UTILISATEUR_EDR + 10)
+    for sam, lu in [
+        (trop_long, None),
+        (None, trop_long),
+        (12345, None),
+        (None, ["inattendu"]),
+        ("CORP\\", None),
+        (None, "CORP\\"),
+    ]:
+        assert (
+            edr_moteur.resoudre_salarie_edr(
+                sam_account_name=sam,
+                last_user=lu,
+                display_name="Camille Exemple",
+                index=index,
+                comptes_ignores=(),
+            )
+            is None
+        ), f"Attendu None pour sam={sam!r}, last_user={lu!r}"

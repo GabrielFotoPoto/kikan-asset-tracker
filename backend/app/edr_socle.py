@@ -676,7 +676,7 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
     return lire_reglages(session)
 
 
-def effacer_observations_dernier_utilisateur(session: Session) -> int:
+def effacer_observations_dernier_utilisateur(session: Session) -> tuple[int, int]:
     """Efface immediatement toutes les observations de dernier utilisateur et decisions associees (dans la transaction courante)."""
     cond = or_(
         col(EdrSuivi.dernier_utilisateur_id).is_not(None),
@@ -695,8 +695,11 @@ def effacer_observations_dernier_utilisateur(session: Session) -> int:
         ).rowcount
         or 0
     )
-    session.exec(delete(EdrDecision).where(EdrDecision.genre == "utilisateur_different"))
-    return nb
+    nb_dec = int(
+        session.exec(delete(EdrDecision).where(EdrDecision.genre == "utilisateur_different")).rowcount
+        or 0
+    )
+    return nb, nb_dec
 
 
 LOT_SUPPRESSION_DECISIONS = 500
@@ -761,18 +764,18 @@ def purger_dernier_utilisateur_expire(session: Session, maintenant: datetime) ->
     verrouiller_brique(session)
     option_active = suivre_dernier_utilisateur_actif(session)
     if not option_active:
-        nb = effacer_observations_dernier_utilisateur(session)
-        if nb == 0:
+        nb_obs, nb_dec = effacer_observations_dernier_utilisateur(session)
+        if nb_obs == 0 and nb_dec == 0:
             session.rollback()
             return 0
         audit_scelle(
             session,
             "systeme",
             "edr_purge",
-            detail=f"observations dernier utilisateur effacees : {nb}",
+            detail=f"observations dernier utilisateur effacees : {nb_obs}, decisions : {nb_dec}",
         )
         session.commit()
-        return nb
+        return nb_obs + nb_dec
 
     limite = maintenant - timedelta(days=conservation_dernier_utilisateur_jours(session))
     salarie_actif = exists(

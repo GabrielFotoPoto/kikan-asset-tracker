@@ -559,6 +559,8 @@ def calculer_changements(
         reconnu = salaries_par_id.get(int(sv.dernier_utilisateur_id))
         if reconnu is None or reconnu.statut != "actif":
             return
+        if not scope.allows(reconnu.entite_id):
+            return
         aid = int(asset.id)
         attr_id = attributaire_par_asset.get(aid)
         if not edr_import._statut_materiel_admissible_dernier_utilisateur(asset.statut, attr_id):
@@ -566,6 +568,8 @@ def calculer_changements(
         if attr_id == int(reconnu.id):
             return
         attr_obj = salaries_par_id.get(attr_id) if attr_id is not None else None
+        if attr_id is not None and (attr_obj is None or not scope.allows(attr_obj.entite_id)):
+            return
         attr_nom = f"{attr_obj.prenom} {attr_obj.nom}".strip() if attr_obj is not None else None
         reconnu_nom = f"{reconnu.prenom} {reconnu.nom}".strip()
         statut_str = asset.statut.value if isinstance(asset.statut, AssetStatus) else str(asset.statut)
