@@ -69,6 +69,8 @@ L4 = [("GET /v1/remises/{remise_id}/document", "/v1/remises/{remise}/document", 
        "correctifs_lecture"),
       ("GET /v1/tickets/{reference}/correctif/appareils", "/v1/tickets/{m}-T1/correctif/appareils",
        "api_ticket_correctif_appareils_lecture", "correctifs_lecture"),
+      ("GET /v1/tickets/{reference}/correctif/propositions-edr", "/v1/tickets/{m}-T1/correctif/propositions-edr",
+       "edr_propositions_lecture", "edr_propositions_lecture"),
       ("GET /v1/materiel/{asset_id}", "/v1/materiel/{materiel}", "api_fiche_materiel_lue", "fiche_materiel_lecture"),
       ("GET /v1/rapports/detentions", "/v1/rapports/detentions", "api_rapport_detentions_lu", "detentions_lecture"),
       ("GET /v1/audit", "/v1/audit?limit=2", "api_journal_audit_lu", "audit_lecture"),
@@ -186,7 +188,10 @@ def refuser_la_file(actif):
     with engine.begin() as c:
         c.execute(text("ALTER TABLE audit_attente DROP CONSTRAINT IF EXISTS zz_essai_refus"))
         if actif:
-            c.execute(text("ALTER TABLE audit_attente ADD CONSTRAINT zz_essai_refus CHECK (action NOT LIKE 'api%') NOT VALID"))
+            c.execute(text(
+                "ALTER TABLE audit_attente ADD CONSTRAINT zz_essai_refus "
+                "CHECK (action NOT LIKE 'api%' AND action <> 'edr_propositions_lecture') NOT VALID"
+            ))
 
 
 def donnees():

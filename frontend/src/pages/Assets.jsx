@@ -24,6 +24,7 @@ import { canWrite, useAuth } from "../auth.jsx";
 import Autocomplete from "../components/Autocomplete.jsx";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import DupliquerMateriel from "../components/DupliquerMateriel.jsx";
+import VuParEdr from "../components/VuParEdr.jsx";
 import { Feedback, useNotify } from "../components/Notifications.jsx";
 import Pagination from "../components/Pagination.jsx";
 import { Empty, Loading, useFocusErreur } from "../components/State.jsx";
@@ -420,6 +421,7 @@ export default function Assets() {
         </section>
         {detail && (
           <Inspecteur key={detail.id} a={detail} retour={retours[detail.id]} entite={nomEntite(detail.entite_id)} writable={writable}
+                      estInformatique={user?.role === "informatique"}
                       onFermer={() => setDetailId(null)} onModifier={ouvrirModification} onDupliquer={setADupliquer} onSupprimer={supprimer} />
         )}
       </div>
@@ -439,7 +441,7 @@ export default function Assets() {
 }
 
 // Inspecteur d'un materiel : toutes ses informations et ses actions, a cote de la liste.
-function Inspecteur({ a, retour, entite, writable, onFermer, onModifier, onDupliquer, onSupprimer }) {
+function Inspecteur({ a, retour, entite, writable, estInformatique, onFermer, onModifier, onDupliquer, onSupprimer }) {
   return (
     <PanneauDetail titre={nomMateriel(a)} onFermer={onFermer}
                    pied={writable && a.statut !== "non_restitue" ? <Bouton variante="danger-discret" onClick={() => onSupprimer(a)}>{t("materiel.inspecteur.supprimer")}</Bouton> : null}>
@@ -473,6 +475,7 @@ function Inspecteur({ a, retour, entite, writable, onFermer, onModifier, onDupli
           {a.statut === "affecte" && <Link to={`/renouveler?asset=${a.id}`} className="k-btn k-btn-secondaire">{t("materiel.inspecteur.renouveler")}</Link>}
         </div>
       )}
+      {estInformatique && <VuParEdr assetId={a.id} />}
     </PanneauDetail>
   );
 }

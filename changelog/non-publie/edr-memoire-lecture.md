@@ -1,0 +1,2 @@
+### Corrigé
+- Connecteur API EDR : les pages de machines, CVE et logiciels sont désormais traitées au fil de la pagination sans accumuler les objets JSON bruts ni leurs champs inutiles en mémoire, et les structures intermédiaires des CVE sont libérées avant la lecture des logiciels, ce qui réduit fortement le pic mémoire sur les inventaires volumineux sans modifier le résultat ni le comportement tout-ou-rien.

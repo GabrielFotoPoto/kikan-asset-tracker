@@ -58,10 +58,27 @@ async def _lire_fichier(fichier: UploadFile) -> bytes:
     return brut
 
 
+class ReglagesEdrInterneOut(edr_import.ReglagesEdrOut):
+    """Schema interne GET/PUT /edr/reglages : ajoute conservation_suivi_jours et delai_plus_tard_jours hors /v1."""
+
+    conservation_suivi_jours: int = edr_socle.CONSERVATION_SUIVI_DEFAUT
+    delai_plus_tard_jours: int = edr_socle.DELAI_PLUS_TARD_DEFAUT
+
+
 class ReglagesEdrInterneIn(edr_import.ReglagesEdrIn):
-    """Schema interne PUT /edr/reglages : ajoute url_api et les durees actuelles confirmees sans toucher au contrat /v1."""
+    """Schema interne PUT /edr/reglages : ajoute url_api, conservation_suivi_jours, delai_plus_tard_jours et les durees actuelles confirmees sans toucher au contrat /v1."""
 
     url_api: Optional[str] = Field(default=None, max_length=edr_socle.MAX_LONGUEUR_URL_API)
+    conservation_suivi_jours: Optional[StrictInt] = Field(
+        default=None,
+        ge=edr_socle.CONSERVATION_MIN,
+        le=edr_socle.CONSERVATION_MAX,
+    )
+    delai_plus_tard_jours: Optional[StrictInt] = Field(
+        default=None,
+        ge=edr_socle.DELAI_PLUS_TARD_MIN,
+        le=edr_socle.DELAI_PLUS_TARD_MAX,
+    )
     conservation_jours_actuelle: Optional[StrictInt] = Field(
         default=None,
         ge=edr_socle.CONSERVATION_MIN,
@@ -72,14 +89,19 @@ class ReglagesEdrInterneIn(edr_import.ReglagesEdrIn):
         ge=edr_socle.CONSERVATION_MIN,
         le=edr_socle.CONSERVATION_MAX,
     )
+    conservation_suivi_jours_actuelle: Optional[StrictInt] = Field(
+        default=None,
+        ge=edr_socle.CONSERVATION_MIN,
+        le=edr_socle.CONSERVATION_MAX,
+    )
 
 
-@router.get("/reglages", response_model=edr_import.ReglagesEdrOut)
+@router.get("/reglages", response_model=ReglagesEdrInterneOut)
 def lire_reglages_edr(account: Account = Depends(INFORMATIQUE), session: Session = Depends(get_session)):
     return edr_socle.lire_reglages(session)
 
 
-@router.put("/reglages", response_model=edr_import.ReglagesEdrOut)
+@router.put("/reglages", response_model=ReglagesEdrInterneOut)
 def modifier_reglages_edr(
     request: Request,
     data: ReglagesEdrInterneIn,

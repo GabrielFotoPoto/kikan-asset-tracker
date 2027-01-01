@@ -25,7 +25,7 @@
 import { request as requeteExterne } from "@playwright/test";
 import {
   simulerDelegationActive, simulerDelegationAucunAssistant, simulerDelegationAucune, simulerDelegationProche, simulerPremiereConnexion, simulerRevueEnCours,
-  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE, simulerVeille,
+  simulerWebhooks, simulerApercuCertFr, simulerAvisImporte, REFERENCE_FICTIVE, simulerVeille, simulerChangementsEdrFiches, simulerChangementsEdrBilanConflit, simulerVuParEdrPcDemo,
 } from "../accessibilite/simulations.js";
 import { delegationChoix, delegationCode, delegationCoupee, delegationTerminee } from "../lib/delegation-ecran.js";
 import { apiGet, apiPost } from "../lib/session.js";
@@ -1022,4 +1022,34 @@ export const CAPTURES = [
   { nom: "tickets-correctif-apercu", chemin: "/vulnerabilites", simuler: simulerApercuCertFr, preparer: feuilleImportAvis, hauteur: 1100 },
   { nom: "tickets-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte, cadre: "contenu", hauteur: 1400 },
   { nom: "tickets-avis-a-valider", chemin: "/vulnerabilites", simuler: simulerVeille, hauteur: 1000 },
+  // Changements EDR et encart Vu par l'EDR (PR 3 et PR 4/10) : donnees fictives ZZ-TEST-* / DEMO-*.
+  { nom: "edr-changements-a-valider", chemin: "/materiel?vue=changements-edr", simuler: simulerChangementsEdrFiches, cadre: "contenu", hauteur: 1400 },
+  {
+    nom: "edr-changements-bilan-conflit",
+    chemin: "/materiel?vue=changements-edr",
+    simuler: simulerChangementsEdrBilanConflit,
+    cadre: "contenu",
+    hauteur: 900,
+    preparer: async (page) => {
+      await page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-PC-001" }).check();
+      await page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-SRV-001" }).check();
+      await page.getByLabel("Type pour la sélection").selectOption({ index: 1 });
+      await page.getByLabel("Entité").selectOption({ label: "ZZ-TEST-Entité A" });
+      await page.getByRole("button", { name: "Accepter la sélection..." }).click();
+      await page.getByRole("button", { name: "Créer les fiches" }).click();
+      await page.getByRole("table", { name: "Bilan de l'import" }).waitFor();
+      await page.getByRole("button", { name: "À valider (7)" }).waitFor();
+    },
+  },
+  {
+    nom: "edr-vu-par-edr",
+    chemin: "/materiel",
+    simuler: simulerVuParEdrPcDemo,
+    cadre: "contenu",
+    hauteur: 1000,
+    preparer: async (page) => {
+      await page.getByRole("row").filter({ hasText: "DEMO-PC-0400" }).first().click();
+      await page.getByRole("heading", { name: "Vu par l'EDR" }).waitFor();
+    },
+  },
 ];
