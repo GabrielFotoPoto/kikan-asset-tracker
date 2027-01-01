@@ -34,7 +34,7 @@ le bas, jamais en sens inverse :
      la purge des sources non lues (`edr_import.purger_sources_non_lues`) suit le meme ordre : `4_100_881`,
      `verrouiller_edr_machines` (SKIP LOCKED), tables filles, puis `edr_suivi` et `edr_decisions` (SKIP LOCKED), puis `audit_scelle` ;
      les gestes sur les changements EDR (`edr_changements.accepter_changements`, `enregistrer_decisions`) prennent `4_100_881`
-     puis `verrouiller_edr_machines` (rang 7) avant `sceller` / `audit_scelle` (rang 8) ; `edr_socle.purger_suivi_et_decisions`
+     puis `verrouiller_edr_machines` (rang 7), puis `verrouiller_materiels_vises` (rang 7) pour les fiches existantes modifiees ou rattachees, avant `sceller` / `audit_scelle` (rang 8) ; `edr_socle.purger_suivi_et_decisions`
      prend `4_100_881` puis verrouille en SQL les seules lignes `edr_suivi` et `edr_decisions` a effacer par identifiant croissant
      (SKIP LOCKED, lot borne, rang 7) avant `audit_scelle` (rang 8) ; `retablir_decisions` prend `4_100_881` puis verrouille `edr_decisions` par
      identifiant croissant (rang 7) avant `audit_scelle` (rang 8) ;

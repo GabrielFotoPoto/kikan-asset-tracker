@@ -25,19 +25,25 @@ import {
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
   cleProposition,
+  cleResumeBilan,
   cocherAbsentesAffichees,
   doitChargerKikanSeulement,
   droitsChangementsEdr,
   estConflitChangement,
   estGenreAcceptable,
+  estGenreChoixFiche,
+  estGenreGroupable,
   estPreselectionnable,
   extraireBilanConflit409,
   fichesKikanPourProposition,
   filtrerEvolutions,
   filtrerNouvelles,
+  identifiantInterneFiche,
   libelleMachineDecision,
   retirerLignesTraiteesSelection,
   validerAcceptation,
+  validerAcceptationEvolution,
+  validerAcceptationNoms,
 } from "./edrChangements.js";
 import { routeVisible } from "./nav.js";
 import fr from "./i18n/fr.js";
@@ -45,6 +51,7 @@ import en from "./i18n/en.js";
 
 const EMPREINTE_A = "a".repeat(64);
 const EMPREINTE_B = "b".repeat(64);
+const EMPREINTE_ACC_A = "1".repeat(64);
 
 const prop = (over = {}) => ({
   source_id: 1,
@@ -52,6 +59,7 @@ const prop = (over = {}) => ({
   id_edr: "edr-001",
   genre: "nouvelle_machine",
   empreinte: EMPREINTE_A,
+  empreinte_acceptation: EMPREINTE_ACC_A,
   nom_hote: "ZZ-TEST-PC-001",
   numero_serie: "DEMO-SN-0001",
   os_nom: "Windows 11",
@@ -87,11 +95,76 @@ test("droits : changements EDR et route /changements-edr reserves au role inform
   assert.equal(routeVisible("/changements-edr", "demandeur"), false);
 });
 
-test("genres acceptables PR 3 : seule nouvelle_machine a un bouton Accepter", () => {
-  assert.equal(estGenreAcceptable("nouvelle_machine"), true);
-  for (const g of ["nom_change", "serie_changee", "rattachement", "serie_double", "plus_vue"]) {
-    assert.equal(estGenreAcceptable(g), false, `${g} ne doit pas etre acceptable en PR 3`);
+test("genres acceptables et groupables PR 4 : nouvelles, noms, series, rattachements, conflits", () => {
+  for (const g of ["nouvelle_machine", "nom_change", "serie_changee", "rattachement", "serie_double"]) {
+    assert.equal(estGenreAcceptable(g), true, `${g} doit etre acceptable en PR 4`);
   }
+  assert.equal(estGenreAcceptable("plus_vue"), false, "plus_vue ne doit jamais etre acceptable");
+  assert.equal(estGenreGroupable("nouvelle_machine"), true);
+  assert.equal(estGenreGroupable("nom_change"), true);
+  for (const g of ["serie_changee", "rattachement", "serie_double", "plus_vue"]) {
+    assert.equal(estGenreGroupable(g), false, `${g} ne doit jamais etre groupable`);
+  }
+});
+
+test("PR 4 : validerAcceptationEvolution (unitaire, choix obligatoire sans defaut sur conflit) et validerAcceptationNoms", () => {
+  const pNom = prop({ id_edr: "e-nom", genre: "nom_change", asset_id: 1, avant: "ZZ-A", apres: "ZZ-B" });
+  const pSer = prop({ id_edr: "e-ser", genre: "serie_changee", asset_id: 1, avant: "SN-1", apres: "SN-2" });
+  const pRat1 = prop({ id_edr: "e-r1", genre: "rattachement", asset_id: 1, candidats_asset_ids: [1] });
+  const pRat2 = prop({ id_edr: "e-r2", genre: "rattachement", asset_id: null, candidats_asset_ids: [1, 2] });
+  const pDbl = prop({ id_edr: "e-dbl", genre: "serie_double", asset_id: null, candidats_asset_ids: [3, 4] });
+  const pVue = prop({ id_edr: "e-vue", genre: "plus_vue", asset_id: 1 });
+
+  assert.equal(estGenreChoixFiche(pDbl), true);
+  assert.equal(estGenreChoixFiche(pRat2), true);
+  assert.equal(estGenreChoixFiche(pRat1), false);
+  assert.equal(estGenreChoixFiche(pNom), false);
+
+  assert.equal(validerAcceptationEvolution(pVue).ok, false);
+  assert.equal(validerAcceptationEvolution(pDbl, { assetIdChoisi: "" }).code, "fiche");
+  assert.equal(validerAcceptationEvolution(pDbl, { assetIdChoisi: 999 }).code, "fiche");
+  const okDbl = validerAcceptationEvolution(pDbl, { assetIdChoisi: "3" });
+  assert.equal(okDbl.ok, true);
+  assert.deepEqual(okDbl.payload, {
+    lignes: [{ source_id: 1, id_edr: "e-dbl", genre: "serie_double", empreinte: EMPREINTE_ACC_A, asset_id: 3 }],
+  });
+
+  const okSer = validerAcceptationEvolution(pSer);
+  assert.equal(okSer.ok, true);
+  assert.deepEqual(okSer.payload, {
+    lignes: [{ source_id: 1, id_edr: "e-ser", genre: "serie_changee", empreinte: EMPREINTE_ACC_A }],
+  });
+
+  assert.equal(validerAcceptationNoms([pNom, pSer]).code, "genre");
+  const okNoms = validerAcceptationNoms([pNom]);
+  assert.equal(okNoms.ok, true);
+  assert.deepEqual(okNoms.payload, {
+    lignes: [{ source_id: 1, id_edr: "e-nom", genre: "nom_change", empreinte: EMPREINTE_ACC_A }],
+  });
+});
+
+test("identifiantInterneFiche privilegie identifiant_interne_actuel et retombe sur /assets sinon", () => {
+  const assetsParId = new Map([
+    [7, { id: 7, identifiant_interne: "DEMO-ETIQ-ANCIEN" }],
+    [8, { id: 8, identifiant_interne: null }],
+  ]);
+  const pFrais = prop({
+    genre: "nom_change",
+    asset_id: 7,
+    identifiant_interne_actuel: "DEMO-ETIQ-FRAIS",
+    avant: "DEMO-PC-1",
+    apres: "DEMO-PC-NEW",
+  });
+  assert.equal(identifiantInterneFiche(pFrais, assetsParId), "DEMO-ETIQ-FRAIS");
+  const pSansActuel = prop({ genre: "nom_change", asset_id: 7, avant: "DEMO-PC-1", apres: "DEMO-PC-NEW" });
+  assert.equal(identifiantInterneFiche(pSansActuel, assetsParId), "DEMO-ETIQ-ANCIEN");
+  assert.equal(identifiantInterneFiche(prop({ genre: "nom_change", asset_id: 8, identifiant_interne_actuel: "DEMO-FALLBACK" }), assetsParId), "DEMO-FALLBACK");
+  assert.equal(identifiantInterneFiche(prop({ genre: "nom_change", asset_id: 8 }), assetsParId), null);
+});
+
+test("cleResumeBilan choisit le resume selon le geste demande, pas selon le nombre applique", () => {
+  assert.equal(cleResumeBilan("evolutions"), "materiel.edr.bilan_resume_appliquees");
+  assert.equal(cleResumeBilan("nouvelles"), "materiel.edr.bilan_resume");
 });
 
 test("preselection : jamais pour serveur, VM, mobile sans serie ou a_classer", () => {
@@ -156,7 +229,7 @@ test("validerAcceptation : entite, type, plafond 200 et payload", () => {
         source_id: 1,
         id_edr: "e1",
         genre: "nouvelle_machine",
-        empreinte: EMPREINTE_A,
+        empreinte: EMPREINTE_ACC_A,
         type: "PC fixe",
         entite_id: 2,
       },

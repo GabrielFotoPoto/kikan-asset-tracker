@@ -35,16 +35,22 @@ import {
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
   cleProposition,
+  cleResumeBilan,
   cocherAbsentesAffichees,
   doitChargerKikanSeulement,
   estConflitChangement,
+  estGenreAcceptable,
+  estGenreChoixFiche,
   extraireBilanConflit409,
   fichesKikanPourProposition,
   filtrerEvolutions,
   filtrerNouvelles,
+  identifiantInterneFiche,
   libelleMachineDecision,
   retirerLignesTraiteesSelection,
   validerAcceptation,
+  validerAcceptationEvolution,
+  validerAcceptationNoms,
 } from "../edrChangements.js";
 import { avecVerrouSynchrone } from "../edrSource.js";
 import { formaterDateHeure } from "../format.js";
@@ -60,8 +66,8 @@ const TON_ETAT = {
   a_classer: "attention",
 };
 
-// Ecran « Changements EDR » (PR 3/10) sous Parc > Materiel, reserve au role informatique.
-// Vues : « A valider » (nouvelles machines avec acceptation par lot <= 200 + evolutions sans bouton Accepter en PR 3)
+// Ecran « Changements EDR » (PR 3 et PR 4/10) sous Parc > Materiel, reserve au role informatique.
+// Vues : « A valider » (nouvelles machines par lot <= 200, noms changes unitaire/lot, serie/rattachement/conflit unitaire)
 // et « Vus par Kikan seulement ».
 export default function ChangementsEdr() {
   const confirm = useConfirm();
@@ -83,8 +89,10 @@ export default function ChangementsEdr() {
   const [filtreCat, setFiltreCat] = useState("");
   const [recherche, setRecherche] = useState("");
 
-  // Selection nouvelles machines
+  // Selection nouvelles machines et evolutions (noms changes en lot, choix de fiche sur conflit)
   const [selection, setSelection] = useState(() => new Set());
+  const [selectionNoms, setSelectionNoms] = useState(() => new Set());
+  const [ficheParCle, setFicheParCle] = useState({});
   const [typesParCle, setTypesParCle] = useState({});
   const [typeDefaut, setTypeDefaut] = useState("");
   const [entiteDefaut, setEntiteDefaut] = useState("");
@@ -120,6 +128,10 @@ export default function ChangementsEdr() {
       definirChangementsEdr(ch?.source_active ? visibles.length : 0);
       const clesValides = new Set(visibles.filter((p) => p.genre === "nouvelle_machine").map(cleProposition));
       setSelection((cur) => new Set([...cur].filter((k) => clesValides.has(k))));
+      const clesNomsValides = new Set(visibles.filter((p) => p.genre === "nom_change").map(cleProposition));
+      setSelectionNoms((cur) => new Set([...cur].filter((k) => clesNomsValides.has(k))));
+      const clesChoixValides = new Set(visibles.filter(estGenreChoixFiche).map(cleProposition));
+      setFicheParCle((cur) => Object.fromEntries(Object.entries(cur).filter(([k]) => clesChoixValides.has(k))));
     } catch (ex) {
       setErreur(errorText(ex));
     } finally {
@@ -216,6 +228,169 @@ export default function ChangementsEdr() {
     });
   };
 
+  const basculerNom = (p) => {
+    const cle = cleProposition(p);
+    setSelectionNoms((cur) => {
+      const suivant = new Set(cur);
+      if (suivant.has(cle)) suivant.delete(cle);
+      else if (suivant.size < MAX_LIGNES_ACCEPTATION) suivant.add(cle);
+      return suivant;
+    });
+  };
+
+  const libelleFiche = (assetId) => {
+    if (assetId == null) return "-";
+    const a = assetsParId.get(Number(assetId));
+    return a?.identifiant_interne || t("materiel.numero_id", { id: assetId });
+  };
+
+  const executerAcceptation = async (payload, noms, { modeBilan = "toujours", nettoyerNoms = false } = {}) => {
+    await avecVerrouSynchrone(verrouAction, async () => {
+      setOccupe(true);
+      setErreur(null);
+      setMessage(null);
+      setConflit409(null);
+      try {
+        const res = await api.post("/edr/changements/accepter", payload);
+        if (nettoyerNoms) setSelectionNoms(new Set());
+        if (modeBilan === "toujours") {
+          setNomsBilan(noms);
+          setBilan({ ...res, geste: "evolutions" });
+        } else {
+          const premier = res?.resultats?.[0];
+          if (premier?.genre === "nom_change" && premier.identifiant_interne) {
+            setMessage(t("materiel.edr.msg_nom_accepte", { identifiant: premier.identifiant_interne }));
+          } else {
+            setMessage(t("materiel.edr.msg_changement_accepte"));
+          }
+        }
+        await charger();
+      } catch (ex) {
+        const bilan409 = extraireBilanConflit409(ex);
+        if (bilan409) {
+          setNomsBilan(noms);
+          setConflit409(estConflitChangement(bilan409) ? "changement" : "generique");
+          setBilan({ ...bilan409, geste: "evolutions" });
+          setSelection((cur) => retirerLignesTraiteesSelection(cur, bilan409.resultats));
+          setSelectionNoms((cur) => retirerLignesTraiteesSelection(cur, bilan409.resultats));
+          setDonnees((cur) => (cur ? {
+            ...cur,
+            propositions: appliquerPropositionsActuelles(cur.propositions, bilan409.resultats),
+          } : cur));
+          await charger();
+        } else {
+          const msg = errorText(ex);
+          if (ex?.status === 422) {
+            await charger();
+          }
+          setErreur(msg);
+        }
+      } finally {
+        setOccupe(false);
+      }
+    });
+  };
+
+  const accepterEvolution = async (p) => {
+    const cle = cleProposition(p);
+    const assetChoisi = estGenreChoixFiche(p) ? ficheParCle[cle] : p.asset_id;
+    const verif = validerAcceptationEvolution(p, { assetIdChoisi: assetChoisi });
+    setErreur(null);
+    setMessage(null);
+    setConflit409(null);
+    if (!verif.ok) return;
+
+    const ficheNom = libelleFiche(assetChoisi);
+    let title = "";
+    let msg = "";
+    if (p.genre === "nom_change") {
+      const identifiantActuel = identifiantInterneFiche(p, assetsParId);
+      const avantAffiche = identifiantActuel || t("materiel.edr.sans_identifiant_texte");
+      const apresAffiche = p.apres || p.nom_hote || "-";
+      title = t("materiel.edr.confirm_nom_titre");
+      msg = p.avant && p.avant !== identifiantActuel
+        ? t("materiel.edr.confirm_nom_message_avec_ref", {
+            fiche: ficheNom,
+            avant: avantAffiche,
+            apres: apresAffiche,
+            ref: p.avant,
+          })
+        : t("materiel.edr.confirm_nom_message", {
+            fiche: ficheNom,
+            avant: avantAffiche,
+            apres: apresAffiche,
+          });
+    } else if (p.genre === "serie_changee") {
+      title = t("materiel.edr.confirm_serie_titre");
+      msg = t("materiel.edr.confirm_serie_message", {
+        fiche: ficheNom,
+        avant: p.avant || t("materiel.edr.sans_serie_texte"),
+        apres: p.apres || "-",
+      });
+    } else if (p.genre === "rattachement") {
+      title = t("materiel.edr.confirm_rattachement_titre");
+      msg = t("materiel.edr.confirm_rattachement_message", {
+        nom: p.nom_hote || p.id_edr,
+        fiche: ficheNom,
+      });
+    } else if (p.genre === "serie_double") {
+      title = t("materiel.edr.confirm_conflit_titre");
+      msg = t("materiel.edr.confirm_conflit_message", {
+        nom: p.nom_hote || p.id_edr,
+        serie: p.apres || "-",
+        fiche: ficheNom,
+      });
+    }
+    const ok = await confirm({
+      title,
+      message: msg,
+      confirmLabel: t("materiel.edr.confirm_accepter_bouton"),
+    });
+    if (!ok) return;
+
+    const noms = { [cle]: p.nom_hote || ficheNom };
+    await executerAcceptation(verif.payload, noms, { modeBilan: "conflit" });
+  };
+
+  const accepterNomsSelection = async () => {
+    const choisies = propositions.filter(
+      (p) => p.genre === "nom_change" && selectionNoms.has(cleProposition(p)),
+    );
+    const verif = validerAcceptationNoms(choisies);
+    setErreur(null);
+    setMessage(null);
+    setConflit409(null);
+    if (!verif.ok) {
+      if (verif.code === "plafond") setErreur(t("materiel.edr.err_plafond", { max: MAX_LIGNES_ACCEPTATION }));
+      return;
+    }
+
+    const ok = await confirm({
+      title: tn("materiel.edr.confirm_noms_titre", choisies.length),
+      message: t("materiel.edr.confirm_noms_message"),
+      confirmLabel: t("materiel.edr.confirm_accepter_bouton"),
+      details: (
+        <ul className="k-edr-liste-confirm" tabIndex={0} role="region" aria-label={t("materiel.edr.evolutions_legende")}>
+          {choisies.map((p) => {
+            const actuel = identifiantInterneFiche(p, assetsParId);
+            const avantAffiche = actuel || t("materiel.edr.sans_identifiant_texte");
+            const afficherRef = p.avant && p.avant !== actuel;
+            return (
+              <li key={cleProposition(p)}>
+                <Donnee>{libelleFiche(p.asset_id)}</Donnee> : <Donnee>{avantAffiche}</Donnee> -&gt; <Donnee>{p.apres || p.nom_hote}</Donnee>
+                {afficherRef ? <> ({t("materiel.edr.ref_edr_avant", { nom: p.avant })})</> : null}
+              </li>
+            );
+          })}
+        </ul>
+      ),
+    });
+    if (!ok) return;
+
+    const noms = Object.fromEntries(choisies.map((p) => [cleProposition(p), p.apres || p.nom_hote]));
+    await executerAcceptation(verif.payload, noms, { modeBilan: "toujours", nettoyerNoms: true });
+  };
+
   const accepterSelection = async () => {
     const choisies = propositions.filter(
       (p) => p.genre === "nouvelle_machine" && selection.has(cleProposition(p)),
@@ -262,7 +437,7 @@ export default function ChangementsEdr() {
       try {
         const res = await api.post("/edr/changements/accepter", verif.payload);
         setNomsBilan(noms);
-        setBilan(res);
+        setBilan({ ...res, geste: "nouvelles" });
         setSelection(new Set());
         await charger();
       } catch (ex) {
@@ -270,7 +445,7 @@ export default function ChangementsEdr() {
         if (bilan409) {
           setNomsBilan(noms);
           setConflit409(estConflitChangement(bilan409) ? "changement" : "generique");
-          setBilan(bilan409);
+          setBilan({ ...bilan409, geste: "nouvelles" });
           setSelection((cur) => retirerLignesTraiteesSelection(cur, bilan409.resultats));
           setDonnees((cur) => (cur ? {
             ...cur,
@@ -468,8 +643,35 @@ export default function ChangementsEdr() {
     },
   ];
 
-  // PR 3/10 : nom_change, serie_changee, rattachement, serie_double et plus_vue s'affichent SANS bouton Accepter.
+  // PR 4/10 : nom_change (unitaire ou lot), serie_changee, rattachement et serie_double (unitaire + choix sans defaut).
+  // plus_vue reste un simple signalement sans bouton Accepter.
+  const aDesNomsChanges = evolutionsVisibles.some((p) => p.genre === "nom_change");
   const colonnesEvolutions = [
+    ...(aDesNomsChanges
+      ? [
+          {
+            cle: "selection",
+            titre: <span className="visually-hidden">{t("materiel.edr.col_selection")}</span>,
+            classe: "k-edr-prop-col-case",
+            rendu: (p) => {
+              if (p.genre !== "nom_change") return null;
+              const cle = cleProposition(p);
+              const coche = selectionNoms.has(cle);
+              const desactive = occupe || (!coche && selectionNoms.size >= MAX_LIGNES_ACCEPTATION);
+              return (
+                <input
+                  type="checkbox"
+                  className="k-coche"
+                  checked={coche}
+                  disabled={desactive}
+                  aria-label={t("materiel.edr.selectionner_nom", { nom: p.apres || p.nom_hote })}
+                  onChange={() => basculerNom(p)}
+                />
+              );
+            },
+          },
+        ]
+      : []),
     {
       cle: "changement",
       titre: t("materiel.edr.col_changement"),
@@ -489,6 +691,30 @@ export default function ChangementsEdr() {
       titre: t("materiel.edr.col_fiche"),
       rendu: (p) => {
         const fiches = fichesKikanPourProposition(p, assetsParId);
+        if (estGenreChoixFiche(p)) {
+          if (fiches.length === 0) {
+            return <span className="muted">{t("materiel.edr.aucune_fiche_candidate")}</span>;
+          }
+          const cle = cleProposition(p);
+          return (
+            <select
+              className="k-saisie k-edr-type-select"
+              value={ficheParCle[cle] || ""}
+              disabled={occupe}
+              aria-label={t("materiel.edr.choisir_fiche_pour", { nom: p.nom_hote || p.id_edr })}
+              onChange={(e) => setFicheParCle((cur) => ({ ...cur, [cle]: e.target.value }))}
+            >
+              <option value="">{t("materiel.edr.type_a_choisir")}</option>
+              {fiches.map((f) => {
+                const a = assetsParId.get(f.id);
+                const etiquette = a?.numero_serie
+                  ? `${f.nom || t("materiel.numero_id", { id: f.id })} (${a.numero_serie})`
+                  : (f.nom || t("materiel.numero_id", { id: f.id }));
+                return <option key={f.id} value={f.id}>{etiquette}</option>;
+              })}
+            </select>
+          );
+        }
         if (fiches.length === 0) return "-";
         return (
           <div>
@@ -512,6 +738,38 @@ export default function ChangementsEdr() {
           return dt
             ? <span className="chiffres">{t("materiel.edr.derniere_vue_le", { date: formaterDateHeure(dt) })}</span>
             : "-";
+        }
+        if (p.genre === "serie_changee") {
+          return <Donnee>{p.avant || t("materiel.edr.sans_serie_texte")}</Donnee>;
+        }
+        if (p.genre === "rattachement" && p.asset_id != null) {
+          const a = assetsParId.get(p.asset_id);
+          return <Donnee>{a?.numero_serie || t("materiel.edr.sans_serie_texte")}</Donnee>;
+        }
+        if (p.genre === "serie_double") {
+          const fiches = fichesKikanPourProposition(p, assetsParId);
+          if (fiches.length === 0) return "-";
+          return (
+            <div>
+              {fiches.map((f) => (
+                <div key={f.id}>
+                  <Link to={`/materiel?asset=${f.id}`}>
+                    <Donnee>{f.nom || t("materiel.numero_id", { id: f.id })}</Donnee>
+                  </Link>
+                </div>
+              ))}
+            </div>
+          );
+        }
+        if (p.genre === "nom_change") {
+          const actuel = identifiantInterneFiche(p, assetsParId);
+          const afficherRef = p.avant && p.avant !== actuel;
+          return (
+            <div>
+              <Donnee>{actuel || t("materiel.edr.sans_identifiant_texte")}</Donnee>
+              {afficherRef && <div className="muted"><Donnee>{t("materiel.edr.ref_edr_avant", { nom: p.avant })}</Donnee></div>}
+            </div>
+          );
         }
         return <Donnee>{p.avant || "-"}</Donnee>;
       },
@@ -543,16 +801,28 @@ export default function ChangementsEdr() {
     {
       cle: "gestes",
       titre: t("materiel.edr.col_gestes"),
-      rendu: (p) => (
-        <div className="k-edr-gestes">
-          <Bouton disabled={occupe} onClick={() => deciderLigne(p, "ignorer")}>
-            {t("materiel.edr.ignorer")}
-          </Bouton>
-          <Bouton disabled={occupe} onClick={() => deciderLigne(p, "plus_tard")}>
-            {t("materiel.edr.plus_tard")}
-          </Bouton>
-        </div>
-      ),
+      rendu: (p) => {
+        const cle = cleProposition(p);
+        const choixRequis = estGenreChoixFiche(p);
+        const sansCandidat = choixRequis && (p.candidats_asset_ids || []).length === 0;
+        const peutAccepter = estGenreAcceptable(p.genre) && !sansCandidat;
+        const accepterDesactive = occupe || (choixRequis && !ficheParCle[cle]);
+        return (
+          <div className="k-edr-gestes">
+            {peutAccepter && (
+              <Bouton variante="principal" disabled={accepterDesactive} onClick={() => accepterEvolution(p)}>
+                {t("materiel.edr.accepter")}
+              </Bouton>
+            )}
+            <Bouton disabled={occupe} onClick={() => deciderLigne(p, "ignorer")}>
+              {t("materiel.edr.ignorer")}
+            </Bouton>
+            <Bouton disabled={occupe} onClick={() => deciderLigne(p, "plus_tard")}>
+              {t("materiel.edr.plus_tard")}
+            </Bouton>
+          </div>
+        );
+      },
     },
   ];
 
@@ -569,15 +839,25 @@ export default function ChangementsEdr() {
       cle: "resultat",
       titre: t("materiel.edr.col_resultat"),
       rendu: (r) => (
-        <BadgeStatut ton={r.statut === "cree" ? "ok" : "danger"}>
-          {r.statut === "cree" ? t("materiel.edr.statut_cree") : t("materiel.edr.statut_conflit")}
+        <BadgeStatut ton={r.statut === "conflit" ? "danger" : "ok"}>
+          {r.statut === "cree"
+            ? t("materiel.edr.statut_cree")
+            : r.statut === "applique"
+              ? t("materiel.edr.statut_applique")
+              : t("materiel.edr.statut_conflit")}
         </BadgeStatut>
       ),
     },
     {
       cle: "detail",
       titre: t("materiel.edr.col_detail"),
-      rendu: (r) => <Donnee>{r.message || "-"}</Donnee>,
+      rendu: (r) => {
+        if (r.message) return <Donnee>{r.message}</Donnee>;
+        if (r.statut === "applique" && r.genre === "nom_change" && r.identifiant_interne) {
+          return <Donnee>{t("materiel.edr.bilan_identifiant_ecrit", { identifiant: r.identifiant_interne })}</Donnee>;
+        }
+        return <Donnee>-</Donnee>;
+      },
     },
   ];
 
@@ -698,10 +978,15 @@ export default function ChangementsEdr() {
         <section className="card">
           <p role="status">
             <strong>
-              {t("materiel.edr.bilan_resume", {
-                creees: tn("materiel.edr.nb_creees", bilan.nb_crees),
-                conflits: tn("materiel.edr.nb_conflits", bilan.nb_conflits),
-              })}
+              {cleResumeBilan(bilan.geste) === "materiel.edr.bilan_resume_appliquees"
+                ? t("materiel.edr.bilan_resume_appliquees", {
+                    appliquees: tn("materiel.edr.nb_appliquees", bilan.nb_appliques || 0),
+                    conflits: tn("materiel.edr.nb_conflits", bilan.nb_conflits || 0),
+                  })
+                : t("materiel.edr.bilan_resume", {
+                    creees: tn("materiel.edr.nb_creees", bilan.nb_crees || 0),
+                    conflits: tn("materiel.edr.nb_conflits", bilan.nb_conflits || 0),
+                  })}
             </strong>
           </p>
           <Tableau
@@ -839,6 +1124,23 @@ export default function ChangementsEdr() {
           {filtreGenre !== "nouvelle_machine" && (
             <section>
               <h2>{t("materiel.edr.evolutions_titre")}</h2>
+              {aDesNomsChanges && (
+                <div className="card">
+                  <div className="row">
+                    <strong role="status">{tn("materiel.edr.selection_noms_nb", selectionNoms.size)}</strong>
+                    <Bouton disabled={occupe || selectionNoms.size === 0} onClick={() => setSelectionNoms(new Set())}>
+                      {t("materiel.edr.tout_decocher")}
+                    </Bouton>
+                    <Bouton
+                      variante="principal"
+                      disabled={occupe || selectionNoms.size === 0}
+                      onClick={accepterNomsSelection}
+                    >
+                      {t("materiel.edr.accepter_noms_selection")}
+                    </Bouton>
+                  </div>
+                </div>
+              )}
               <Tableau
                 legende={t("materiel.edr.evolutions_legende")}
                 legendeMasquee

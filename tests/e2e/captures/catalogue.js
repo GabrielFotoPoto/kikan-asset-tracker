@@ -1022,8 +1022,8 @@ export const CAPTURES = [
   { nom: "tickets-correctif-apercu", chemin: "/vulnerabilites", simuler: simulerApercuCertFr, preparer: feuilleImportAvis, hauteur: 1100 },
   { nom: "tickets-correctif-avis", chemin: ticketCorrectif, simuler: simulerAvisImporte, cadre: "contenu", hauteur: 1400 },
   { nom: "tickets-avis-a-valider", chemin: "/vulnerabilites", simuler: simulerVeille, hauteur: 1000 },
-  // Changements EDR et encart Vu par l'EDR (PR 3/10) : donnees fictives ZZ-TEST-* / DEMO-*.
-  { nom: "edr-changements-a-valider", chemin: "/materiel?vue=changements-edr", simuler: simulerChangementsEdrFiches, cadre: "contenu", hauteur: 1200 },
+  // Changements EDR et encart Vu par l'EDR (PR 3 et PR 4/10) : donnees fictives ZZ-TEST-* / DEMO-*.
+  { nom: "edr-changements-a-valider", chemin: "/materiel?vue=changements-edr", simuler: simulerChangementsEdrFiches, cadre: "contenu", hauteur: 1400 },
   {
     nom: "edr-changements-bilan-conflit",
     chemin: "/materiel?vue=changements-edr",
@@ -1038,7 +1038,7 @@ export const CAPTURES = [
       await page.getByRole("button", { name: "Accepter la sélection..." }).click();
       await page.getByRole("button", { name: "Créer les fiches" }).click();
       await page.getByRole("table", { name: "Bilan de l'import" }).waitFor();
-      await page.getByRole("button", { name: "À valider (5)" }).waitFor();
+      await page.getByRole("button", { name: "À valider (7)" }).waitFor();
     },
   },
   {
