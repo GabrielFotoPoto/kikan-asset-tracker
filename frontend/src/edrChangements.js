@@ -17,8 +17,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-// Logique pure de l'ecran « Changements EDR » (PR 3/10) : selection, preselection prudente,
-// validation avant acceptation (plafond 200), gestion des conflits 409 et vue « Vus par Kikan seulement ».
+// Logique pure de l'ecran « Changements EDR » (PR 3 et PR 4/10) : selection, preselection prudente,
+// validation avant acceptation (nouvelles machines, noms en lot, serie/rattachement/conflit a l'unite),
+// gestion des conflits 409 et vue « Vus par Kikan seulement ».
 
 export const MAX_LIGNES_ACCEPTATION = 200;
 
@@ -31,8 +32,15 @@ export const GENRES_CHANGEMENT = [
   "plus_vue",
 ];
 
-// PR 3/10 : seule l'acceptation des nouvelles machines est active cote serveur (nom, serie, rattachement, conflit en PR 4).
-const GENRES_ACCEPTABLES = new Set(["nouvelle_machine"]);
+// PR 4/10 : nouvelles machines, noms changes, series, rattachements et conflits (plus_vue reste un signalement).
+const GENRES_ACCEPTABLES = new Set([
+  "nouvelle_machine",
+  "nom_change",
+  "serie_changee",
+  "rattachement",
+  "serie_double",
+]);
+const GENRES_GROUPABLES = new Set(["nouvelle_machine", "nom_change"]);
 
 export const CATEGORIES_FILTRE = ["poste", "serveur", "mobile", "a_classer", "sans_serie"];
 
@@ -46,6 +54,17 @@ export function droitsChangementsEdr(role) {
 
 export function estGenreAcceptable(genre) {
   return GENRES_ACCEPTABLES.has(genre);
+}
+
+export function estGenreGroupable(genre) {
+  return GENRES_GROUPABLES.has(genre);
+}
+
+export function estGenreChoixFiche(p) {
+  if (!p) return false;
+  if (p.genre === "serie_double") return true;
+  if (p.genre === "rattachement" && (p.candidats_asset_ids || []).length > 1) return true;
+  return false;
 }
 
 // Jamais cochee d'avance pour un serveur, une machine virtuelle, un mobile sans serie ou une machine « A classer ».
@@ -131,7 +150,7 @@ export function validerAcceptation(
       source_id: p.source_id,
       id_edr: p.id_edr,
       genre: p.genre,
-      empreinte: p.empreinte,
+      empreinte: p.empreinte_acceptation || p.empreinte,
       type: typeChoisi,
       entite_id: entiteId,
     });
@@ -147,6 +166,49 @@ export function validerAcceptation(
       entite_id_defaut: entiteId,
     },
   };
+}
+
+export function validerAcceptationNoms(choisies, { limite = MAX_LIGNES_ACCEPTATION } = {}) {
+  if (!choisies || choisies.length === 0) {
+    return { ok: false, code: "aucune" };
+  }
+  if (choisies.length > limite) {
+    return { ok: false, code: "plafond" };
+  }
+  const lignes = [];
+  for (const p of choisies) {
+    if (!p || p.genre !== "nom_change") {
+      return { ok: false, code: "genre" };
+    }
+    lignes.push({
+      source_id: p.source_id,
+      id_edr: p.id_edr,
+      genre: p.genre,
+      empreinte: p.empreinte_acceptation || p.empreinte,
+    });
+  }
+  return { ok: true, payload: { lignes } };
+}
+
+export function validerAcceptationEvolution(p, { assetIdChoisi = null } = {}) {
+  if (!p || !estGenreAcceptable(p.genre) || p.genre === "nouvelle_machine") {
+    return { ok: false, code: "genre" };
+  }
+  const ligne = {
+    source_id: p.source_id,
+    id_edr: p.id_edr,
+    genre: p.genre,
+    empreinte: p.empreinte_acceptation || p.empreinte,
+  };
+  if (estGenreChoixFiche(p)) {
+    const id = assetIdChoisi ? Number(assetIdChoisi) : null;
+    const cands = Array.isArray(p.candidats_asset_ids) ? p.candidats_asset_ids : [];
+    if (!id || !Number.isInteger(id) || !cands.includes(id)) {
+      return { ok: false, code: "fiche" };
+    }
+    ligne.asset_id = id;
+  }
+  return { ok: true, payload: { lignes: [ligne] } };
 }
 
 export function extraireBilanConflit409(err) {
@@ -171,7 +233,7 @@ export function appliquerPropositionsActuelles(propositions, resultats) {
   for (const r of resultats) {
     if (!r) continue;
     const cle = `${r.source_id}:${r.id_edr}:${r.genre}`;
-    if (r.statut === "cree") {
+    if (r.statut === "cree" || r.statut === "applique") {
       aRetirer.add(cle);
     } else if (r.statut === "conflit") {
       if (r.proposition_actuelle) {
@@ -195,7 +257,7 @@ export function retirerLignesTraiteesSelection(selectionCourante, resultats) {
   const suivant = new Set(selectionCourante);
   for (const r of resultats || []) {
     if (!r) continue;
-    if (r.statut === "cree" || r.statut === "conflit") {
+    if (r.statut === "cree" || r.statut === "applique" || r.statut === "conflit") {
       suivant.delete(`${r.source_id}:${r.id_edr}:${r.genre}`);
     }
   }
@@ -233,6 +295,20 @@ export function fichesKikanPourProposition(p, assetsParId) {
       nom: asset?.identifiant_interne || null,
     };
   });
+}
+
+export function identifiantInterneFiche(p, assetsParId) {
+  if (!p || p.asset_id == null) return null;
+  if (p.identifiant_interne_actuel) return p.identifiant_interne_actuel;
+  const id = Number(p.asset_id);
+  const asset = assetsParId instanceof Map ? assetsParId.get(id) : assetsParId?.[id];
+  return asset?.identifiant_interne || null;
+}
+
+export function cleResumeBilan(geste) {
+  return geste === "evolutions"
+    ? "materiel.edr.bilan_resume_appliquees"
+    : "materiel.edr.bilan_resume";
 }
 
 export function libelleMachineDecision(decision, propositions) {

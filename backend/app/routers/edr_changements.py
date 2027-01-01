@@ -76,8 +76,6 @@ def accepter_changements_edr(
     scope: Scope = Depends(scope_dep),
     session: Session = Depends(get_session),
 ):
-    if not scope.globale:
-        raise HTTPException(404, "Not Found")
     if not anti_flood.consommer(f"edr_changements_accepter:{account.id}", svc.ACCEPTATIONS_PAR_HEURE):
         raise HTTPException(429, "Trop d'acceptations de changements EDR dans l'heure : réessayez plus tard.")
     code, bilan = svc.accepter_changements(
