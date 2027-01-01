@@ -20876,7 +20876,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.100.0"
+    "version": "1.102.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -25646,7 +25646,7 @@
     },
     "/v1/edr/changements": {
       "get": {
-        "description": "Jeton outil a portee globale, droit edr_lecture. Lecture seule : accepter, ignorer ou reporter reste a l'ecran.",
+        "description": "Jeton outil a portee globale, droit edr_changements_lecture. Lecture seule : accepter, ignorer ou reporter reste a l'ecran.",
         "operationId": "get_changements_edr_v1_v1_edr_changements_get",
         "parameters": [
           {
@@ -25830,7 +25830,7 @@
         "tags": [
           "api-v1"
         ],
-        "x-kikan-droit": "edr_lecture"
+        "x-kikan-droit": "edr_changements_lecture"
       }
     },
     "/v1/edr/import": {

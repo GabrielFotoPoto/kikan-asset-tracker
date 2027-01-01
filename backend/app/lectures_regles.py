@@ -91,6 +91,7 @@ LECTURES_TRACEES = frozenset({
     "GET /v1/entites/{entite_id}",
     "GET /v1/tickets/{reference}/correctif/appareils",
     "GET /v1/tickets/{reference}/correctif/propositions-edr",
+    "GET /v1/edr/changements",
     "POST /v1/glpi/import/apercu",
     "POST /v1/glpi/export/apercu",
 })
@@ -146,7 +147,6 @@ LECTURES_SANS_TRACE = frozenset({
     "GET /v1/edr/reglages",
     "GET /v1/edr/sources",
     "GET /v1/edr/api/etat",
-    "GET /v1/edr/changements",
 })
 LECTURES_A_TRACER: dict[str, str] = {}
 

@@ -113,8 +113,8 @@ export const CATALOGUE_DROITS = [
     modeAssistant: "interdit",
     outilPermis: true,
     rolesAssistant: [],
-    libelle: "Lire les réglages, sources et changements EDR (jeton outil, portée globale)",
-    court: "Lire les données EDR",
+    libelle: "Lire les réglages et sources EDR (jeton outil, portée globale)",
+    court: "Lire les sources EDR",
   },
   {
     cle: "edr_ecriture",
@@ -125,6 +125,16 @@ export const CATALOGUE_DROITS = [
     rolesAssistant: [],
     libelle: "Importer des fichiers CSV EDR et modifier les réglages (jeton outil, portée globale)",
     court: "Gérer les sources EDR",
+  },
+  {
+    cle: "edr_changements_lecture",
+    domaine: "materiel",
+    genre: "lecture",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: [],
+    libelle: "Lire les changements proposés par l'EDR : noms de machines et numéros de série (jeton outil, portée globale, lecture tracée)",
+    court: "Lire les changements EDR",
   },
 
   // 3. Remises et chartes (5)

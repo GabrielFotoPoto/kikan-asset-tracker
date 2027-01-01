@@ -14,7 +14,7 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
-"""GET /v1/edr/changements (lot Changements EDR, PR 8) : lecture seule, droit edr_lecture, portee globale.
+"""GET /v1/edr/changements (lot Changements EDR, PR 8) : lecture seule, droit edr_changements_lecture, portee globale.
 SQLite memoire, donnees fictives ZZ-TEST-* / DEMO-* uniquement, aucun appel reseau. ASCII strict."""
 from datetime import date, datetime, timedelta
 import os
@@ -27,17 +27,18 @@ from fastapi import HTTPException  # noqa: E402
 import pytest  # noqa: E402
 from sqlmodel import Session, select  # noqa: E402
 
-from app import appsettings, confirmation_regles, edr_changements, edr_socle  # noqa: E402
+from app import apitoken, appsettings, confirmation_regles, edr_changements, edr_socle  # noqa: E402
 from app.apitoken import ApiAuth  # noqa: E402
 from app.models import (Account, ApiDelegation, ApiToken, Asset, AuditLog, EdrDecision, EdrMachine, EdrSource,
                         EdrSuivi, Entite, Role, utcnow)
-from app.routers import api_v1  # noqa: E402,F401  (enregistre les routes)
+from app.routers import api_v1, api_v1_edr_changements  # noqa: E402,F401  (api_v1 enregistre les routes)
 from app.routers.api_v1_edr_changements import get_changements_edr_v1  # noqa: E402
 from app.scope import GLOBAL  # noqa: E402
 
 from tests.test_edr_import import _creer_jeton, env_test  # noqa: F401  (fixture partagee)
 
 CHEMIN = "/v1/edr/changements"
+DROIT = "edr_changements_lecture"
 ACTION = "api_edr_changements_lecture"
 CHAMPS_LIGNE = {
     "genre", "categorie", "etat", "nom_hote", "numero_serie", "os_nom", "os_type", "os_version", "asset_id",
@@ -72,6 +73,15 @@ def _semer(engine) -> None:
         s.commit()
 
 
+def _ignorer_nom_change(engine) -> None:
+    with Session(engine) as s:
+        masquee = next(p for p in edr_changements.calculer_changements(s, GLOBAL).propositions
+                       if p.genre == "nom_change")
+        s.add(EdrDecision(source_id=masquee.source_id, id_edr=masquee.id_edr, genre=masquee.genre,
+                          empreinte=masquee.empreinte, decision="ignore"))
+        s.commit()
+
+
 def _lire(env, jeton: str | None, requete: str = ""):
     entetes = {"Authorization": f"Bearer {jeton}"} if jeton else {}
     return env["client"].get(CHEMIN + requete, headers=entetes)
@@ -79,7 +89,7 @@ def _lire(env, jeton: str | None, requete: str = ""):
 
 def test_c1_memes_changements_que_l_ecran_avec_nombres(env_test):
     _semer(env_test["engine"])
-    reponse = _lire(env_test, _creer_jeton(env_test["engine"], ["edr_lecture"]))
+    reponse = _lire(env_test, _creer_jeton(env_test["engine"], [DROIT]))
     assert reponse.status_code == 200
     corps = reponse.json()
     with Session(env_test["engine"]) as s:
@@ -93,7 +103,7 @@ def test_c1_memes_changements_que_l_ecran_avec_nombres(env_test):
 
 def test_c1_pagination_sans_changer_les_nombres(env_test):
     _semer(env_test["engine"])
-    jeton = _creer_jeton(env_test["engine"], ["edr_lecture"])
+    jeton = _creer_jeton(env_test["engine"], [DROIT])
     tout = _lire(env_test, jeton).json()["propositions"]
     page = _lire(env_test, jeton, "?limit=2&offset=2").json()
     assert page["propositions"] == tout[2:4]
@@ -104,22 +114,17 @@ def test_c1_pagination_sans_changer_les_nombres(env_test):
 
 def test_c1_filtres_et_lignes_masquees(env_test):
     _semer(env_test["engine"])
-    jeton = _creer_jeton(env_test["engine"], ["edr_lecture"])
+    jeton = _creer_jeton(env_test["engine"], [DROIT])
     assert _lire(env_test, jeton, "?genre=nom_change").json()["total"] == 1
     assert _lire(env_test, jeton, "?categorie=serveur").json()["total"] == 1
-    with Session(env_test["engine"]) as s:
-        masquee = next(p for p in edr_changements.calculer_changements(s, GLOBAL).propositions
-                       if p.genre == "nom_change")
-        s.add(EdrDecision(source_id=masquee.source_id, id_edr=masquee.id_edr, genre=masquee.genre,
-                          empreinte=masquee.empreinte, decision="ignore"))
-        s.commit()
+    _ignorer_nom_change(env_test["engine"])
     corps = _lire(env_test, jeton).json()
     assert (corps["total"], corps["nb_masquees"]) == (4, 1)
     assert _lire(env_test, jeton, "?inclure_masquees=true").json()["total"] == 5
 
 
 def test_c1_source_desactivee_liste_vide(env_test):
-    corps = _lire(env_test, _creer_jeton(env_test["engine"], ["edr_lecture"])).json()
+    corps = _lire(env_test, _creer_jeton(env_test["engine"], [DROIT])).json()
     assert corps["source_active"] is False
     assert corps["propositions"] == [] and corps["total"] == 0
 
@@ -128,7 +133,9 @@ def test_c1_source_desactivee_liste_vide(env_test):
     (["assets_lecture"], True),
     (["edr_ecriture"], True),
     (["edr_propositions_lecture"], True),
-    (["edr_lecture"], False),
+    (["edr_lecture"], True),
+    (["edr_lecture", "edr_ecriture"], True),
+    ([DROIT], False),
 ])
 def test_c2_refus_403_sans_rien_reveler(env_test, droits, globale):
     _semer(env_test["engine"])
@@ -151,7 +158,7 @@ def test_c2_jeton_assistant_403_meme_avec_le_droit_ecrit(env_test, role):
         s.add(compte)
         s.flush()
         jeton = ApiToken(nom="ZZ-TEST-Assistant", token_hash=secrets.token_hex(8), prefixe="zz", source="zz",
-                         droits="edr_lecture", portee_globale=True, confirmation_requise=True,
+                         droits=DROIT, portee_globale=True, confirmation_requise=True,
                          expire_le=date.today() + timedelta(days=1), roles_delegants=role.value)
         s.add(jeton)
         s.flush()
@@ -177,20 +184,20 @@ def test_c3_lecture_tracee_sans_donnee_et_sans_autre_ecriture(env_test):
             return [[ligne.model_dump() for ligne in s.exec(select(m).order_by(m.id)).all()] for m in modeles]
 
     avant = photo()
-    jeton = _creer_jeton(env_test["engine"], ["edr_lecture"])
+    jeton = _creer_jeton(env_test["engine"], [DROIT])
     assert _lire(env_test, jeton).status_code == 200
     assert photo() == avant
     with Session(env_test["engine"]) as s:
         traces = s.exec(select(AuditLog)).all()
     assert [t.action for t in traces] == [ACTION]
     texte = f"{traces[0].target} {traces[0].detail}"
-    assert "jeton=" in texte
+    assert "jeton=" in texte and "lignes=5 total=5" in texte
     assert "ZZ-TEST-PC" not in texte and "DEMO-" not in texte and jeton not in texte
 
 
 def test_c4_champs_rendus_exactement(env_test):
     _semer(env_test["engine"])
-    corps = _lire(env_test, _creer_jeton(env_test["engine"], ["edr_lecture"])).json()
+    corps = _lire(env_test, _creer_jeton(env_test["engine"], [DROIT])).json()
     assert corps["propositions"]
     for ligne in corps["propositions"]:
         assert set(ligne) == CHAMPS_LIGNE
@@ -201,4 +208,35 @@ def test_c4_champs_rendus_exactement(env_test):
     "?limit=0", "?limit=501", "?offset=-1", "?offset=1000001", "?genre=zz", "?categorie=zz", "?inclure_masquees=zz",
 ])
 def test_c5_parametres_invalides_422(env_test, requete):
-    assert _lire(env_test, _creer_jeton(env_test["engine"], ["edr_lecture"]), requete).status_code == 422
+    assert _lire(env_test, _creer_jeton(env_test["engine"], [DROIT]), requete).status_code == 422
+
+
+def test_c2_droit_jamais_delegable_a_un_assistant():
+    assert DROIT in apitoken.DROITS
+    assert all(DROIT not in droits for droits in confirmation_regles.ROLE_DROITS.values())
+
+
+def test_genres_v1_liste_fermee_de_six():
+    assert api_v1_edr_changements.GENRES_V1 == {
+        "nouvelle_machine", "nom_change", "serie_changee", "rattachement", "serie_double", "plus_vue"}
+
+
+@pytest.mark.parametrize("masquer", [False, True])
+def test_genre_hors_liste_ni_ligne_ni_nombre(env_test, monkeypatch, masquer):
+    """Un genre ajoute a l'ecran n'apparait pas sur /v1 tant qu'il n'est pas declare : nom_change joue ce role."""
+    _semer(env_test["engine"])
+    if masquer:
+        _ignorer_nom_change(env_test["engine"])
+    monkeypatch.setattr(api_v1_edr_changements, "GENRES_V1", api_v1_edr_changements.GENRES_V1 - {"nom_change"})
+    jeton = _creer_jeton(env_test["engine"], [DROIT])
+    for requete in ("", "?inclure_masquees=true"):
+        reponse = _lire(env_test, jeton, requete)
+        corps = reponse.json()
+        assert (corps["total"], corps["nb_masquees"]) == (4, 0)
+        assert corps["compteurs_par_genre"] == {"nouvelle_machine": 4}
+        assert corps["compteurs_par_categorie"] == {"poste": 3, "serveur": 1}
+        assert "ZZ-TEST-ANCIEN" not in reponse.text and "ZZ-TEST-NOUVEAU" not in reponse.text
+
+
+def test_genre_hors_liste_demande_en_filtre_422(env_test):
+    assert _lire(env_test, _creer_jeton(env_test["engine"], [DROIT]), "?genre=utilisateur_different").status_code == 422

@@ -261,7 +261,7 @@ def test_parite_modes_confirmation_et_roles_delegants():
     }
     assert interdits_assistant_ui == {
         "tickets_ecriture", "tickets_creation", "tickets_proposition",
-        "vm_ecriture", "edr_lecture", "edr_ecriture",
+        "vm_ecriture", "edr_lecture", "edr_ecriture", "edr_changements_lecture",
     }
 
     demandes_sans_conf_ui = {
