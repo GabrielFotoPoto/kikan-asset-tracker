@@ -895,7 +895,9 @@ def _enregistrer_resultat_sync(
 
     try:
         # Ordre des verrous : rang 1 (4_100_881 puis 4_100_891 via appsettings.verrouiller) ->
-        # rang 7 (Setting puis edr_machines) -> rang 8 (audit_scelle).
+        # rang 7 (Setting) -> rang 3 (users FOR KEY SHARE par id croissant si suivi dernier utilisateur actif,
+        # sans risque car aucun chemin de suppression de salarie n'appelle appsettings.verrouiller) ->
+        # rang 7 (edr_machines puis edr_suivi) -> rang 8 (audit_scelle).
         edr_import._verrouiller_brique(session)
         appsettings.verrouiller(session, _CLES_REGLAGES_ET_ETAT)
         raison_abandon, actuels = _detecter_abandon(session, reglages, source_api_id_avant)

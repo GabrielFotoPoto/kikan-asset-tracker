@@ -22,6 +22,7 @@ import json
 import os
 
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
@@ -1440,3 +1441,190 @@ def test_p5_statuts_materiel_admissibles_remise_echange_et_non_restitue_reforme(
         ch2 = edr_changements.calculer_changements(session, Scope(globale=True), maintenant=t1)
         assert not any(p.genre == "utilisateur_different" and p.asset_id == a_non_rest.id for p in ch2.propositions)
         assert a_stock.id and a_rendu.id and a_affecte.id and a_reforme.id
+
+
+# --- Retouches finales etape 7 (lots IN, decision A->B, matricule contradictoire) ---
+
+def test_retouche_a_supprimer_decisions_utilisateur_different_en_lots():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        src = EdrSource(nom="API EDR", mode="api", dernier_statut="ok")
+        session.add(src)
+        session.flush()
+        for idx in (0, 499, 500, 549):
+            session.add(
+                EdrDecision(
+                    source_id=src.id,
+                    id_edr=f"ep-lot-{idx:04d}",
+                    genre="utilisateur_different",
+                    empreinte=f"emp-{idx}",
+                    decision="ignore",
+                )
+            )
+        # Decision d'un autre genre : ne doit pas etre touchee
+        session.add(
+            EdrDecision(
+                source_id=src.id,
+                id_edr="ep-lot-0000",
+                genre="plus_vue",
+                empreinte="emp-autre",
+                decision="ignore",
+            )
+        )
+        session.commit()
+
+        tailles_delete: list[int] = []
+
+        def _ecouter(conn, cursor, statement, parameters, context, executemany):
+            if "DELETE FROM edr_decisions" in statement:
+                n = len(parameters) if isinstance(parameters, (list, tuple, dict)) else 0
+                tailles_delete.append(n)
+
+        sa.event.listen(eng, "before_cursor_execute", _ecouter)
+        try:
+            paires = [(src.id, f"ep-lot-{i:04d}") for i in range(550)]
+            nb = edr_socle.supprimer_decisions_utilisateur_different(session, paires)
+            session.commit()
+        finally:
+            sa.event.remove(eng, "before_cursor_execute", _ecouter)
+
+        assert nb == 4
+        assert len(tailles_delete) >= 2
+        assert all(n <= 510 for n in tailles_delete)
+        restantes = session.exec(select(EdrDecision)).all()
+        assert len(restantes) == 1
+        assert restantes[0].genre == "plus_vue"
+
+
+def test_retouche_b_changement_utilisateur_a_vers_b_supprime_decision_a_mais_meme_user_la_garde():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        alex = _creer_salarie(session, prenom="Alex", nom="Demo", matricule="ZZ-TEST-B1")
+        user_a = _creer_salarie(session, prenom="Camille", nom="Un", matricule="ZZ-TEST-B2")
+        user_b = _creer_salarie(session, prenom="Dominique", nom="Deux", matricule="ZZ-TEST-B3")
+        _creer_materiel(session, identifiant="ZZ-PC-AB", serie="SN-AB", attributaire=alex)
+        edr_socle.enregistrer_reglages(
+            session,
+            {
+                "actif": True,
+                "mode": "api",
+                "suivre_dernier_utilisateur": True,
+                "seuil_dernier_utilisateur_jours": 7,
+                "conservation_dernier_utilisateur_jours": 30,
+            },
+        )
+        session.commit()
+
+        t0 = datetime(2026, 12, 1, 10, 0, 0)
+
+        def _sync(uid: int, dt: datetime):
+            m = edr_import.MachineLue(
+                id_edr="ep-ab",
+                nom_hote="ZZ-PC-AB",
+                numero_serie="SN-AB",
+                uuid_materiel=None,
+                os_nom="Windows 11",
+                derniere_vue_le=dt,
+                cves=(),
+                logiciels=(),
+                dernier_utilisateur_id=uid,
+            )
+            edr_import.enregistrer_cliche_api(
+                session,
+                [m],
+                nom_source="API EDR",
+                cves_total=0,
+                cves_ignorees=0,
+                logiciels_total=0,
+                sans_date=0,
+                confirmer_disparitions=True,
+                acteur="systeme",
+                suivre_dernier_utilisateur=True,
+                maintenant=dt,
+            )
+            session.commit()
+
+        # Observation de A puis pose d'une decision utilisateur_different pour A
+        _sync(user_a.id, t0)
+        sv = session.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "ep-ab")).one()
+        assert sv.dernier_utilisateur_id == user_a.id
+        session.add(
+            EdrDecision(
+                source_id=sv.source_id,
+                id_edr="ep-ab",
+                genre="utilisateur_different",
+                empreinte="emp-user-a",
+                decision="ignore",
+            )
+        )
+        session.commit()
+
+        # Nouvelle observation du MEME utilisateur A : la decision ne doit PAS etre supprimee
+        _sync(user_a.id, t0 + timedelta(days=2))
+        dec_meme = session.exec(
+            select(EdrDecision).where(
+                EdrDecision.id_edr == "ep-ab",
+                EdrDecision.genre == "utilisateur_different",
+            )
+        ).first()
+        assert dec_meme is not None
+        assert dec_meme.empreinte == "emp-user-a"
+
+        # Passage a un autre utilisateur B : la decision de A doit etre supprimee
+        _sync(user_b.id, t0 + timedelta(days=4))
+        session.refresh(sv)
+        assert sv.dernier_utilisateur_id == user_b.id
+        dec_apres = session.exec(
+            select(EdrDecision).where(
+                EdrDecision.id_edr == "ep-ab",
+                EdrDecision.genre == "utilisateur_different",
+            )
+        ).first()
+        assert dec_apres is None
+
+
+def test_retouche_c_matricule_sorti_ou_ambigu_ne_bascule_pas_sur_nom_affiche():
+    from types import SimpleNamespace
+
+    index = edr_moteur.construire_index_salaries_actifs(
+        [
+            SimpleNamespace(id=1, matricule="ZZ-SORTI-01", prenom="Ancien", nom="Salarie", statut="sorti"),
+            SimpleNamespace(id=2, matricule="ZZ-ACTIF-01", prenom="Camille", nom="Exemple", statut="actif"),
+            SimpleNamespace(id=3, matricule="ZZ-DUP-01", prenom="Alpha", nom="Doublon", statut="actif"),
+            SimpleNamespace(id=4, matricule="ZZ-DUP-01", prenom="Beta", nom="Doublon", statut="actif"),
+            SimpleNamespace(id=5, matricule="ZZ-ACTIF-02", prenom="Dominique", nom="Unique", statut="actif"),
+        ]
+    )
+    # Matricule d'un salarie sorti : resultat definitif None, pas de bascule sur display_name
+    assert (
+        edr_moteur.resoudre_salarie_edr(
+            sam_account_name="CORP\\ZZ-SORTI-01",
+            last_user=None,
+            display_name="Camille Exemple",
+            index=index,
+            comptes_ignores=(),
+        )
+        is None
+    )
+    # Matricule ambigu : resultat definitif None, pas de bascule sur display_name
+    assert (
+        edr_moteur.resoudre_salarie_edr(
+            sam_account_name="ZZ-DUP-01",
+            last_user=None,
+            display_name="Dominique Unique",
+            index=index,
+            comptes_ignores=(),
+        )
+        is None
+    )
+    # Login inconnu (absent de par_matricule) : bascule normale sur display_name
+    assert (
+        edr_moteur.resoudre_salarie_edr(
+            sam_account_name="login_hors_matricule",
+            last_user=None,
+            display_name="Camille Exemple",
+            index=index,
+            comptes_ignores=(),
+        )
+        == 2
+    )

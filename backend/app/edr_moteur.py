@@ -285,9 +285,9 @@ def resoudre_salarie_edr(
     if login:
         if compte_est_ignore(login, motifs):
             return None
-        trouve = index.par_matricule.get(login.casefold())
-        if trouve is not None:
-            return trouve
+        cle_m = login.casefold()
+        if cle_m in index.par_matricule:
+            return index.par_matricule[cle_m]
     if isinstance(display_name, str) and len(display_name) <= 4096:
         propre = _nettoyer_invisibles(display_name).strip()
         if propre and len(propre) <= MAX_LONGUEUR_IDENTIFIANT_UTILISATEUR_EDR:

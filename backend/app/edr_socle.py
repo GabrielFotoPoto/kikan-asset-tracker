@@ -699,11 +699,14 @@ def effacer_observations_dernier_utilisateur(session: Session) -> int:
     return nb
 
 
+LOT_SUPPRESSION_DECISIONS = 500
+
+
 def supprimer_decisions_utilisateur_different(
     session: Session,
     paires: Iterable[tuple[int, str]],
 ) -> int:
-    """Supprime les decisions 'utilisateur_different' des machines (source_id, id_edr) donnees."""
+    """Supprime les decisions 'utilisateur_different' des machines (source_id, id_edr) donnees, par lots bornes."""
     normalisees = sorted({(int(sid), id_edr.casefold()) for sid, id_edr in paires if id_edr})
     if not normalisees:
         return 0
@@ -712,14 +715,16 @@ def supprimer_decisions_utilisateur_different(
         par_source.setdefault(sid, []).append(id_lower)
     total = 0
     for sid, ids_lower in par_source.items():
-        res = session.exec(
-            delete(EdrDecision).where(
-                EdrDecision.source_id == sid,
-                EdrDecision.genre == "utilisateur_different",
-                func.lower(EdrDecision.id_edr).in_(ids_lower),
+        for i in range(0, len(ids_lower), LOT_SUPPRESSION_DECISIONS):
+            lot = ids_lower[i : i + LOT_SUPPRESSION_DECISIONS]
+            res = session.exec(
+                delete(EdrDecision).where(
+                    EdrDecision.source_id == sid,
+                    EdrDecision.genre == "utilisateur_different",
+                    func.lower(EdrDecision.id_edr).in_(lot),
+                )
             )
-        )
-        total += int(res.rowcount or 0)
+            total += int(res.rowcount or 0)
     return total
 
 

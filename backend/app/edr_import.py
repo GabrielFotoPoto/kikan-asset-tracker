@@ -1303,6 +1303,8 @@ def _mettre_a_jour_dernier_utilisateur_suivis(
                 sv.dernier_utilisateur_derniere_vue_le = vue
                 session.add(sv)
         else:
+            if sv.dernier_utilisateur_id is not None and sv.dernier_utilisateur_id != uid:
+                decisions_a_supprimer.append((source_id, sv.id_edr))
             sv.dernier_utilisateur_id = uid
             sv.dernier_utilisateur_premiere_vue_le = vue
             sv.dernier_utilisateur_derniere_vue_le = vue
