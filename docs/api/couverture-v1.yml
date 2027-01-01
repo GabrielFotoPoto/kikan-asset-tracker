@@ -1004,6 +1004,26 @@ routes:
     exclusion:
       categorie: signature-humaine
       motif: "Encart en lecture seule 'Vu par l'EDR' sur une fiche de materiel, reserve au role informatique (PR 1/10) ; ouverture /v1 en lecture seule prevue en PR 8."
+  "POST /edr/changements/accepter":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Validation humaine par l'informatique des propositions de changements EDR (PR 2/10) : aucune acceptation ni ecriture de fiche par /v1 ou assistant IA (cadrage)."
+  "POST /edr/changements/ignorer":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Decision humaine 'Ignorer' par l'informatique sur une proposition EDR (PR 2/10), exclue de /v1."
+  "POST /edr/changements/plus-tard":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Decision humaine 'Plus tard' par l'informatique sur une proposition EDR (PR 2/10), exclue de /v1."
+  "GET /edr/changements/decisions":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Consultation par l'informatique des decisions 'Ignorer' et 'Plus tard' sur les changements EDR (PR 2/10), exclue de /v1."
+  "POST /edr/changements/decisions/retablir":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Retablissement humain par l'informatique d'une decision sur les changements EDR (PR 2/10), exclu de /v1."
   "GET /tickets/{ticket_id}/correctif/propositions-edr":
     exclusion:
       categorie: signature-humaine

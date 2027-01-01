@@ -59,6 +59,20 @@ CODES: dict[str, str] = {
     "Trop de synchronisations API EDR dans l'heure : réessayez plus tard.": "edr_api_synchro_trop_d_appels",
     "L'alerte confirmée (code, disparues et actives) est requise pour confirmer.": "edr_api_alerte_requise",
     "L'alerte a changé. Relisez-la avant de confirmer.": "edr_api_alerte_changee",
+    "La conservation du suivi et des décisions EDR ne peut pas être inférieure à la conservation des machines disparues.": "edr_reglage_conservation_suivi_trop_courte",
+    "Source EDR désactivée.": "edr_source_desactivee",
+    "Seules les nouvelles machines peuvent être acceptées pour le moment.": "edr_changement_genre_non_accepte",
+    "Ligne en double dans la demande d'acceptation.": "edr_changement_ligne_doublon",
+    "Type de matériel requis.": "edr_changement_type_requis",
+    "Type de matériel inconnu ou inactif.": "edr_changement_type_invalide",
+    "Entité requise.": "edr_changement_entite_requise",
+    "Entité inconnue.": "edr_changement_entite_inconnue",
+    "Un conflit ne peut pas être accepté en lot.": "edr_changement_conflit_en_lot",
+    "Genre de proposition inconnu.": "edr_changement_genre_inconnu",
+    "Ligne en double dans la demande.": "edr_changement_ligne_doublon",
+    "La proposition a changé depuis l'affichage : rechargez la liste.": "edr_changement_proposition_modifiee",
+    "Trop d'acceptations de changements EDR dans l'heure : réessayez plus tard.": "edr_changement_acceptation_trop_d_appels",
+    "Trop de décisions sur les changements EDR dans l'heure : réessayez plus tard.": "edr_changement_decision_trop_d_appels",
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -119,4 +133,7 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
         ),
         "edr_import_plafond_logiciels_par_machine",
     ),
+    (re.compile(r"^[0-9]+ lignes au plus par acceptation\.$"), "edr_changement_trop_de_lignes"),
+    (re.compile(r"^[0-9]+ lignes au plus par demande\.$"), "edr_changement_trop_de_lignes"),
+    (re.compile(r"^Entre 1 et [0-9]+ décisions attendues\.$"), "edr_changement_trop_de_decisions"),
 )

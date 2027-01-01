@@ -548,6 +548,7 @@ def test_reminders_tick_purge_jetons_revoques_et_isole_echec(auth_mod, monkeypat
     monkeypatch.setattr(vm_service, "purger_disparues", lambda _s, _maintenant: 0)
     monkeypatch.setattr(edr_socle, "purger_disparues", lambda _s, _maintenant: 0)
     monkeypatch.setattr(edr_import, "purger_sources_non_lues", lambda _s, _maintenant: 0)
+    monkeypatch.setattr(edr_socle, "purger_suivi_et_decisions", lambda _s, _maintenant: 0)
     monkeypatch.setattr(mailer, "load_config", lambda _s: SimpleNamespace(actif=False, pret=False))
     monkeypatch.setattr(anti_flood, "purger_compteurs_notification", lambda _now=None: 0)
 
