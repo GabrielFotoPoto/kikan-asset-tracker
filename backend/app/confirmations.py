@@ -50,7 +50,7 @@ from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
                      Confirmation, CoutRemplacement, Entite, ExternalLink, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service,
-                     Ticket, TicketNature, User, UserApplication, utcnow)
+                     Ticket, TicketCorrectif, TicketNature, User, UserApplication, utcnow)
 from .scope import Scope, compute_scope
 
 log = logging.getLogger("kikan.confirmations")
@@ -89,7 +89,7 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          "ticket_securite_niveau": "ticket", "ticket_securite_dossier": "ticket", "ticket_correctif": "ticket",
          "ticket_correctif_creation": "ticket",
          "ticket_securite_suspicion": "ticket", "ticket_correctif_avis": "ticket",
-         "ticket_statut": "ticket", "ticket_commentaire": "ticket",
+         "ticket_statut": "ticket", "ticket_commentaire": "ticket", "ticket_edition": "ticket",
          **{g: "ticket" for g in regles.GENRES_CORRECTIF_APPAREILS},
          "salarie_suppression": "user", "salaries_suppression_lot": "user",
          "materiel_suppression": "asset", "materiel_suppression_lot": "asset",
@@ -114,7 +114,7 @@ MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "ticket_securite_niveau": Ticket, "ticket_securite_dossier": Ticket, "ticket_correctif": Ticket,
           "ticket_correctif_creation": Ticket,
           "ticket_securite_suspicion": Ticket, "ticket_correctif_avis": Ticket,
-          "ticket_statut": Ticket, "ticket_commentaire": Ticket,
+          "ticket_statut": Ticket, "ticket_commentaire": Ticket, "ticket_edition": Ticket,
           **{g: Ticket for g in regles.GENRES_CORRECTIF_APPAREILS},
           **{g: None for g in regles.GENRES_ACTIONS + regles.GENRES_REVUES_RGPD}, **{g: None for g in regles.GENRES_COMPTES_ENTITES},
           "salarie_suppression": User, "salaries_suppression_lot": None,
@@ -427,6 +427,10 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
                                         "titre": correctifs_import.TITRE_TICKET_MAX},
           "ticket_statut": {"reference": 40, "statut_precedent": 20, "statut": 20},
           "ticket_commentaire": {"reference": 40},   # le commentaire garde ses sauts de ligne : traite a part
+          "ticket_edition": {"reference": 40, "nature_precedente": 40, "nature_code": 40,
+                             "criticite_precedente": 20, "criticite": 20, "materiel_precedent": 100, "materiel": 100,
+                             "suivi_correctif_precedent": 20, "suivi_correctif": 20,
+                             "echeance_precedente": 20, "echeance": 20},
           "ticket_correctif_appareils_ajout": {"reference": 40, "libelle": 200},
           "ticket_correctif_appareil_maj": {"reference": 40},   # action et motif gardent leurs sauts de ligne
           "materiel_duplication": {},
@@ -874,6 +878,13 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
         return {}
     if genre == "materiel_duplication":
         return _contexte_duplication_materiel(session, conf, token, account)
+    if genre == "ticket_edition":
+        portee = compute_scope(session, account)
+        ticket = session.exec(select(Ticket).where(Ticket.reference == (conf.contenu or {}).get("reference"),
+                                                   Ticket.anonymise_le.is_(None))).first()
+        if ticket is None or not portee.allows(ticket.entite_id):
+            return {}
+        return {"ticket": ticket.titre, "statut_ticket": ticket.statut}
     if genre in regles.GENRES_TICKETS_SUIVI:
         return tickets_suivi_api.contexte(session, genre, conf.contenu or {}, compute_scope(session, account))
     if genre in regles.GENRES_CORRECTIF_APPAREILS:
@@ -1203,6 +1214,68 @@ def _ecrire_ticket_correctif_creation(session: Session, systeme: str, contenu: d
     return {"resultat": resultats.CREE, "id": ticket.id, "reference": ticket.reference, "traces": traces}
 
 
+def etat_ticket_edition(ticket: Ticket, cor: TicketCorrectif | None) -> str:
+    """Empreinte d'etat d'un ticket edite, incluant son suivi correctif et son echeance."""
+    suivi = bool(cor and cor.actif)
+    return regles.empreinte_etat({
+        "statut": ticket.statut,
+        "niveau_securite": ticket.niveau_securite,
+        "entite_id": ticket.entite_id,
+        "nature_code": ticket.nature_code,
+        "criticite": ticket.criticite,
+        "asset_id": ticket.asset_id,
+        "user_id": ticket.user_id,
+        "suivi_correctif": suivi,
+        "correctif_echeance_le": cor.echeance_le.isoformat() if (suivi and cor.echeance_le) else None,
+        "correctif_importance": cor.importance_choisie if suivi else None,
+    })
+
+
+def _ecrire_ticket_edition(session: Session, contenu: dict, portee, account: Account, acteur: str) -> dict:
+    ref = str(contenu.get("reference") or "")
+    asset_fourni = "asset_id" in contenu
+    asset_id = int(contenu["asset_id"]) if asset_fourni and contenu["asset_id"] is not None else None
+    if asset_id is not None:
+        materiel = tickets_svc.retenir_materiel(session, asset_id)
+        if materiel is None or not portee.allows(materiel.entite_id):
+            raise arrivees.Refus(404, "Matériel introuvable")
+    ticket = session.exec(select(Ticket).where(Ticket.reference == ref, Ticket.anonymise_le.is_(None))
+                          .with_for_update().execution_options(populate_existing=True)).first()
+    if ticket is None or not portee.allows(ticket.entite_id):
+        raise arrivees.Refus(404, "Ticket introuvable")
+    if ticket.niveau_securite in ("signale", "incident"):
+        raise arrivees.Refus(403, "Ticket sécurité réservé à l'interface informatique")
+    if contenu.get("nature_code"):
+        nat = session.exec(select(TicketNature).where(TicketNature.code == contenu["nature_code"])).first()
+        if nat is not None and nat.signale_securite:
+            raise arrivees.RefusDeRole(403, "Nature sécurité réservée à l'interface informatique")
+    etat = etat_ticket_edition(ticket, session.get(TicketCorrectif, ticket.id))
+    hors_aff_upd = False
+    if asset_fourni and asset_id is not None and ticket.user_id is not None and bool(contenu.get("materiel_hors_affectation")):
+        from .detentions import detenteur_actuel_actif
+        det = detenteur_actuel_actif(session, asset_id)
+        hors_aff_upd = bool(det is not None and det != ticket.user_id)
+    audit_out: dict[str, str] = {}
+    tickets_svc.modifier_ticket(
+        session, account, ticket.id,
+        nature_code=contenu.get("nature_code"),
+        criticite=contenu.get("criticite"),
+        asset_id=asset_id,
+        asset_fourni=asset_fourni,
+        materiel_hors_affectation=bool(contenu.get("materiel_hors_affectation")),
+        commit=False,
+        audit_out=audit_out,
+    )
+    traces = []
+    if audit_out.get("ticket_correctif_importance"):
+        traces.append(("ticket_correctif_importance", ticket.reference, audit_out["ticket_correctif_importance"]))
+    if hors_aff_upd and ticket.asset_id is not None and ticket.user_id is not None:
+        traces.append(("ticket_materiel_hors_affectation", ticket.reference,
+                       f"asset_id={ticket.asset_id} user_id={ticket.user_id}"))
+    return {"resultat": resultats.MODIFIE, "id": ticket.id, "reference": ticket.reference, "etat": etat,
+            "traces": traces}
+
+
 def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Account, portee) -> dict:
     """Ecriture de l'operation stockee, par la fonction que la route /v1 appelle elle-meme (jamais de mode souple). Un
     changement de statut de besoin, un depart et sa cloture, une remise et un constat de non-restitution, un acces applicatif,
@@ -1222,6 +1295,8 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     if genre == "ticket_correctif_creation":
         return _ecrire_ticket_correctif_creation(session, systeme, contenu, portee, token, account, acteur,
                                                  session.info.pop("preparation_correctif", None))
+    if genre == "ticket_edition":
+        return _ecrire_ticket_edition(session, contenu, portee, account, acteur)
     if genre == "ticket_correctif_avis":
         return correctifs.appliquer_avis_relu(session, portee, contenu, session.info.pop(AVIS_RELU, None))
     if genre in regles.GENRES_TICKETS_SUIVI:
@@ -1401,6 +1476,9 @@ def _audit_clic(genre: str, conf: Confirmation, contenu_avant: dict, resultat: d
     if genre == "ticket_correctif_creation":
         return (regles.action_clic(genre), str(resultat.get("reference") or contenu_avant.get("id_externe")),
                 f"avis={contenu_avant.get('reference')} ; {base}")
+    if genre == "ticket_edition":
+        return (regles.action_clic(genre), str(contenu_avant.get("reference")),
+                f"champs={','.join(contenu_avant.get('champs_modifies') or ())} ; {base}")
     if genre in ("ticket_correctif", "ticket_correctif_avis"):
         detail = f"champs={','.join(contenu_avant['champs_modifies'])} ; {base}"
         if genre == "ticket_correctif_avis":
@@ -1527,8 +1605,9 @@ def _verrouiller_avant_confirmation(session: Session, genre: str, conf: Confirma
         comptes_entites_actions.verrouiller_avant_clic(session, genre, conf.contenu, account)
         return
     # Commentaire, qualification ou decision signes : le compte se prend avant la confirmation et la ligne ecrite.
-    if genre in ("ticket_correctif", "ticket_correctif_creation", "ticket_securite_niveau", "poste_demande_acceptation",
-                 "poste_demande_refus", *regles.GENRES_TICKETS_SUIVI, "ticket_correctif_appareil_maj"):
+    if genre in ("ticket_correctif", "ticket_correctif_creation", "ticket_edition", "ticket_securite_niveau",
+                 "poste_demande_acceptation", "poste_demande_refus", *regles.GENRES_TICKETS_SUIVI,
+                 "ticket_correctif_appareil_maj"):
         tickets_svc.retenir_comptes(session, account.id)
         return
     salaries = _salaries_vises(session, genre, conf)

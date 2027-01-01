@@ -245,6 +245,13 @@ describe("recu", () => {
     assert.equal(libelleBouton("ticket_correctif_creation.creer"), "Valider et créer le ticket de correctif");
     assert.equal(texteRecu("ticket_correctif_creation.creer", "cree", "42"), "Ticket de correctif créé : référence Kikan 42.");
     assert.deepEqual(lienReference("ticket_correctif_creation.creer", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
+    assert.equal(libelleBouton("ticket_edition.modifier"), "Valider et modifier le ticket");
+    assert.equal(texteRecu("ticket_edition.modifier", "modifie", "42"), "Ticket modifié : référence Kikan 42.");
+    assert.deepEqual(lienReference("ticket_edition.modifier", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });
+    assert.equal(valeurRecap("ticket_edition.modifier", "materiel_precedent", "materiel hors perimetre"), "matériel hors périmètre");
+    definirLangue("en");
+    assert.equal(valeurRecap("ticket_edition.modifier", "materiel_precedent", "materiel hors perimetre"), "asset out of scope");
+    definirLangue("fr");
     assert.equal(libelleBouton("ticket_correctif_avis.actualiser"), "Valider et actualiser l'avis");
     assert.equal(texteRecu("ticket_correctif_avis.actualiser", "modifie", "42"), "Avis du correctif actualisé : référence Kikan 42.");
     assert.deepEqual(lienReference("ticket_correctif_avis.actualiser", "42"), { to: "/tickets/42", texte: "Ouvrir le ticket" });

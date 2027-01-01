@@ -171,6 +171,9 @@ export const CATALOGUE_DROITS = [
   actionAssistant("tickets_suivi_ecriture", "tickets", INFO,
     "Changer le statut et commenter publiquement les tickets (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
     "Suivre les tickets"),
+  actionAssistant("tickets_edition", "tickets", INFO,
+    "Modifier la nature, la criticité ou le matériel d'un ticket (informatique, jeton assistant seulement, chaque action validée dans Kikan)",
+    "Modifier les tickets"),
   {
     cle: "tickets_proposition",
     domaine: "tickets",

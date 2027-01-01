@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.94.0"
+API_V1_VERSION = "1.95.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -2623,6 +2623,169 @@ def _proposer_suivi(session: Session, auth: ApiAuth, genre: str, reference: str,
     reponse = TicketSuiviSimuleOut(simulation=True, resultat=resultats.MODIFIE, reference=reference,
                                    confirmation=confirmation)
     return JSONResponse(reponse.model_dump(mode="json"), status_code=202)
+
+
+class TicketEditionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    nature_code: str | None = Field(default=None, min_length=1, max_length=40)
+    criticite: str | None = Field(default=None, max_length=20)
+    asset_id_externe: str | None = Field(default=None, max_length=100)
+    asset_identifiant: str | None = Field(default=None, max_length=100)
+    materiel_hors_affectation: bool = False
+
+
+class TicketEditionOut(BaseModel):
+    simulation: bool
+    resultat: Literal["modifie", "inchange"]
+    id: int | None
+    reference: str
+    confirmation: ConfirmationProposeeOut | None = None
+
+
+def _resolve_edition_asset(session: Session, auth: ApiAuth, data: TicketEditionIn) -> Asset | None:
+    if (data.asset_id_externe is not None and not data.asset_id_externe.strip()) or (
+        data.asset_identifiant is not None and not data.asset_identifiant.strip()
+    ):
+        raise HTTPException(422, "Identifiant de matériel vide (utilisez null pour détacher)")
+    if data.asset_id_externe and data.asset_identifiant:
+        raise HTTPException(422, "Indiquez un seul identifiant de matériel")
+    if data.asset_id_externe:
+        link = integration.get_link(session, auth.systeme, "asset", data.asset_id_externe.strip())
+        asset = session.get(Asset, link.kikan_id) if link else None
+        if not asset or not auth.scope.allows(asset.entite_id):
+            raise HTTPException(404, "Matériel introuvable")
+        return asset
+    if data.asset_identifiant:
+        ident = data.asset_identifiant.strip().lower()
+        asset = session.exec(
+            auth.scope.where(select(Asset), Asset.entite_id).where(func.lower(Asset.identifiant_interne) == ident)
+        ).first()
+        if not asset:
+            raise HTTPException(404, "Matériel introuvable")
+        return asset
+    return None
+
+
+@router.patch("/tickets/{reference}", response_model=TicketEditionOut, response_model_exclude_unset=True,
+              summary="Modifier la nature, la criticite ou le materiel d'un ticket par sa reference",
+              description="Ticket clos, annule ou de securite (signale, incident) refuse (409 / 403). "
+                          "Creation, titre et demandeur hors perimetre (422). "
+                          "Jeton assistant seulement : droit dedie tickets_edition, ?dry_run=true obligatoire, puis confirmation dans Kikan ; jeton outil : 403.",
+              responses=_erreurs({403: DROIT_INSUFFISANT + " ; jeton outil refuse (assistant avec tickets_edition seulement) ; ou ticket de securite", 404: INTROUVABLE,
+                                  409: "Ticket ferme ou annule, ou materiel affecte a un autre salarie sans confirmation",
+                                  422: "Champ inconnu, nature ou criticite invalide", 429: TROP_EN_ATTENTE}),
+              openapi_extra=_droit("tickets_edition"))
+def patch_ticket_v1(
+    request: Request,
+    reference: str,
+    data: TicketEditionIn,
+    background: BackgroundTasks,
+    dry_run: bool = False,
+    auth: ApiAuth = Depends(api_auth),
+    session: Session = Depends(get_session),
+):
+    auth.need("tickets_edition")
+    if not auth.assistant:
+        raise HTTPException(403, "Édition d'un ticket réservée aux assistants sous confirmation")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    fournis = data.model_fields_set
+    if not (fournis & {"nature_code", "criticite", "asset_identifiant", "asset_id_externe"}):
+        raise HTTPException(422, "Indiquez au moins un champ a modifier (nature_code, criticite ou materiel)")
+    if "nature_code" in fournis:
+        if data.nature_code is None:
+            raise HTTPException(422, "Nature de ticket inconnue ou inactive")
+        nat = session.exec(select(TicketNature).where(TicketNature.code == data.nature_code)).first()
+        if nat is not None and nat.signale_securite:
+            raise HTTPException(403, "Nature sécurité réservée à l'interface informatique")
+    if "criticite" in fournis and data.criticite is None:
+        raise HTTPException(422, "Criticité invalide")
+
+    ticket = _ticket_by_ref(session, auth, reference)
+    _refuser_si_securite(ticket)
+    if ticket.statut in tickets_svc.STATUTS_FINAUX:
+        raise HTTPException(409, "Un ticket fermé ou annulé ne peut plus être modifié")
+
+    asset_fourni = bool(fournis & {"asset_identifiant", "asset_id_externe"})
+    asset_upd = _resolve_edition_asset(session, auth, data) if asset_fourni else None
+    asset_changed = asset_fourni and ((asset_upd.id if asset_upd else None) != ticket.asset_id)
+    nature_changed = "nature_code" in fournis and data.nature_code != ticket.nature_code
+    crit_changed = "criticite" in fournis and data.criticite != ticket.criticite
+    if not (nature_changed or crit_changed or asset_changed):
+        return {"simulation": True, "resultat": resultats.INCHANGE, "id": None, "reference": ticket.reference}
+
+    cor_avant = session.get(TicketCorrectif, ticket.id)
+    etat = confirmations.etat_ticket_edition(ticket, cor_avant)
+    suivi_avant = bool(cor_avant and cor_avant.actif)
+    ech_avant = cor_avant.echeance_le.isoformat() if (suivi_avant and cor_avant.echeance_le) else None
+    ancien_asset = session.get(Asset, ticket.asset_id) if asset_changed and ticket.asset_id is not None else None
+    hors_aff_upd = False
+    if asset_changed and asset_upd is not None and ticket.user_id is not None:
+        from ..detentions import detenteur_actuel_actif
+        det = detenteur_actuel_actif(session, asset_upd.id)
+        hors_aff_upd = bool(det is not None and det != ticket.user_id and data.materiel_hors_affectation)
+    contenu: dict = {"reference": ticket.reference}
+    champs_modifies: list[str] = []
+    if nature_changed:
+        champs_modifies.append("nature_code")
+        contenu["nature_precedente"] = ticket.nature_code
+        contenu["nature_code"] = data.nature_code
+    if crit_changed:
+        champs_modifies.append("criticite")
+        contenu["criticite_precedente"] = ticket.criticite
+        contenu["criticite"] = data.criticite
+    if asset_changed:
+        champs_modifies.append("materiel")
+        if ancien_asset is None:
+            contenu["materiel_precedent"] = "aucun"
+        elif not auth.scope.allows(ancien_asset.entite_id):
+            contenu["materiel_precedent"] = "materiel hors perimetre"
+        else:
+            contenu["materiel_precedent"] = ancien_asset.identifiant_interne
+        contenu["asset_id"] = asset_upd.id if asset_upd else None
+        contenu["materiel"] = asset_upd.identifiant_interne if asset_upd else "aucun"
+        if hors_aff_upd:
+            contenu["materiel_hors_affectation"] = True
+    contenu["champs_modifies"] = champs_modifies
+
+    acteur, pour, ip = auth.actor, _pour(auth), client_ip(request)
+    audit_out: dict[str, str] = {}
+    effets_correctif: dict[str, str | bool | None] = {}
+
+    def appliquer() -> Ticket:
+        with _materiel_retenu_v1(auth, asset_upd if asset_changed else None):
+            if asset_changed and asset_upd is not None:
+                tickets_svc.retenir_materiel(session, asset_upd.id)
+            res = tickets_svc.modifier_ticket(
+                session, None, ticket.id,
+                nature_code=data.nature_code if nature_changed else None,
+                criticite=data.criticite if crit_changed else None,
+                asset_id=asset_upd.id if asset_upd else None,
+                asset_fourni=asset_changed,
+                materiel_hors_affectation=data.materiel_hors_affectation,
+                actor_name=acteur, commit=False, audit_out=audit_out,
+            )
+            cor_apres = session.get(TicketCorrectif, ticket.id)
+            suivi_apres = bool(cor_apres and cor_apres.actif)
+            effets_correctif["suivi_apres"] = suivi_apres
+            effets_correctif["ech_apres"] = (
+                cor_apres.echeance_le.isoformat() if (suivi_apres and cor_apres.echeance_le) else None
+            )
+            return res
+
+    _appliquer(session, appliquer, True)
+    if effets_correctif["suivi_apres"] != suivi_avant:
+        contenu["suivi_correctif_precedent"] = "actif" if suivi_avant else "inactif"
+        contenu["suivi_correctif"] = "actif" if effets_correctif["suivi_apres"] else "inactif"
+    if effets_correctif["ech_apres"] != ech_avant:
+        contenu["echeance_precedente"] = ech_avant or "aucune"
+        contenu["echeance"] = effets_correctif["ech_apres"] or "aucune"
+    contenu = _normaliser_assistant(session, auth, "ticket_edition", contenu)
+    audit(acteur, "api_ticket_edition_simulation", target=ticket.reference, ip=ip,
+          detail=f"champs={','.join(champs_modifies)}" + pour)
+    return {
+        "simulation": True, "resultat": resultats.MODIFIE, "id": None, "reference": ticket.reference,
+        "confirmation": _proposer(session, auth, "ticket_edition", contenu, resultats.MODIFIE, ticket.id, etat),
+    }
 
 
 @router.post("/tickets/{reference}/statut", response_model=TicketOut,

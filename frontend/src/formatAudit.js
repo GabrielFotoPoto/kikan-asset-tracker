@@ -199,6 +199,7 @@ const LIBELLES_ACTIONS = Object.freeze({
   api_ticket_correctif_lecture: "Fiche de correctif d'un ticket lue",
   api_ticket_correctif_avis_actualisation: "Avis de correctif actualisé sur proposition d'un assistant",
   api_ticket_correctif_maj: "Fiche de correctif d'un ticket modifiée",
+  api_ticket_edition: "Ticket modifié (nature, criticité ou matériel) par un assistant",
   api_ticket_commentaire: "Commentaire de ticket proposé par un assistant",
   api_ticket_lu: "Ticket lu",
   api_ticket_pieces_lues: "Pièces jointes d'un ticket lues",

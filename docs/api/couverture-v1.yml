@@ -242,7 +242,7 @@ routes:
     v1: "GET /v1/tickets/{reference}"
   "PUT /tickets/{ticket_id}":
     v1: "PUT /v1/tickets/{id_externe}"
-    note: "Nature, criticité et matériel d'un ticket lié."
+    note: "Nature, criticité et matériel d'un ticket lié (jeton outil) ; jeton assistant seulement par référence via PATCH /v1/tickets/{reference} (droit dédié tickets_edition, sous confirmation prouvée ; jeton outil refusé 403)."
   "POST /tickets/{ticket_id}/statut":
     v1: "POST /v1/tickets/{reference}/statut"
     note: "Jeton assistant : droit dedie tickets_suivi_ecriture, sous confirmation prouvee (#743)."
