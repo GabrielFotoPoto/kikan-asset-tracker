@@ -25,6 +25,7 @@
 // les autres roles, et l'ancienne adresse /renouvellements repond « Page introuvable » (routeVisible, nav.js) ;
 // la fiche /renouveler en herite.
 
+import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth.jsx";
 import { useCompteurs } from "../compteurs.jsx";
@@ -46,12 +47,20 @@ const VUES = [
 
 export default function Materiel() {
   const { user } = useAuth();
-  const { valeurs: compteurs } = useCompteurs();
+  const { valeurs: compteurs, chargerChangementsEdr } = useCompteurs();
   const [searchParams, setSearchParams] = useSearchParams();
   // Une vue non permise n'existe pas dans la page : elle n'est pas offerte, et ?vue= non permise retombe sur la vue par defaut.
   const vues = VUES.filter(([, , roles]) => !roles || roles.includes(user?.role));
   const demandee = searchParams.get("vue");
   const vue = vues.some(([v]) => v === demandee) ? demandee : "inventaire";
+
+  // Le compteur Changements EDR n'est lu qu'a l'ouverture de la page Materiel (jamais sur les autres pages ni au focus).
+  // Si l'utilisateur arrive directement sur la vue changements-edr, l'ecran met lui-meme le compteur a jour.
+  useEffect(() => {
+    if (user?.role === "informatique" && vue !== "changements-edr") {
+      chargerChangementsEdr();
+    }
+  }, [user?.role, chargerChangementsEdr]);
 
   const changerVue = (v) => {
     const p = new URLSearchParams(searchParams);

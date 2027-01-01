@@ -447,11 +447,72 @@ export async function simulerPropositionIa(page) {
   });
 }
 
-// Changements EDR et encart Vu par l'EDR (PR 3/10) : donnees strictement fictives (ZZ-TEST-*, DEMO-*).
+// Changements EDR et encart Vu par l'EDR (PR 3/10) : donnees strictement fictives (ZZ-TEST-*, DEMO-*),
+// alignees sur les vraies reponses de backend/app/edr_changements.py.
 export async function simulerChangementsEdr(page) {
   const emp = (c) => c.repeat(64);
+  const visibles = [
+    {
+      source_id: 1, machine_edr_id: 101, id_edr: "edr-pc-001", genre: "nouvelle_machine",
+      empreinte: emp("a"), nom_hote: "ZZ-TEST-PC-001", numero_serie: "DEMO-SN-0001",
+      os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+      categorie: "poste", etat: "absente", a_part: false, groupable: true, preselectionnable: true,
+      asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-PC-001",
+      derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+    },
+    {
+      source_id: 1, machine_edr_id: 102, id_edr: "edr-mob-001", genre: "nouvelle_machine",
+      empreinte: emp("b"), nom_hote: "ZZ-TEST-MOB-001", numero_serie: null,
+      os_nom: "Android 15", os_type: "mobile", os_version: "15",
+      categorie: "mobile", etat: "sans_serie", a_part: true, groupable: true, preselectionnable: false,
+      asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-MOB-001",
+      derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+    },
+    {
+      source_id: 1, machine_edr_id: 103, id_edr: "edr-srv-001", genre: "nouvelle_machine",
+      empreinte: emp("c"), nom_hote: "ZZ-TEST-SRV-001", numero_serie: "DEMO-SN-0101",
+      os_nom: "Windows Server 2022", os_type: "server", os_version: "21H2",
+      categorie: "serveur", etat: "serveur", a_part: false, groupable: true, preselectionnable: false,
+      asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-SRV-001",
+      derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+    },
+    {
+      source_id: 1, machine_edr_id: 104, id_edr: "edr-pc-020", genre: "nom_change",
+      empreinte: emp("d"), nom_hote: "ZZ-TEST-PC-120", numero_serie: "DEMO-SN-0020",
+      os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+      categorie: "poste", etat: null, a_part: false, groupable: true, preselectionnable: true,
+      asset_id: 1, candidats_asset_ids: [], avant: "ZZ-TEST-PC-020", apres: "ZZ-TEST-PC-120",
+      derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+    },
+    {
+      source_id: 1, machine_edr_id: 105, id_edr: "edr-pc-050", genre: "plus_vue",
+      empreinte: emp("e"), nom_hote: "ZZ-TEST-PC-050", numero_serie: "DEMO-SN-0050",
+      os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+      categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
+      asset_id: 2, candidats_asset_ids: [], avant: "2026-11-16T06:00:00Z", apres: null,
+      derniere_vue_le: "2026-11-16T06:00:00Z", jours_absence: 45, masquee: false, decision: null, jusqu_au: null,
+    },
+    {
+      source_id: 1, machine_edr_id: 106, id_edr: "edr-pc-030", genre: "serie_double",
+      empreinte: emp("f"), nom_hote: "ZZ-TEST-PC-030", numero_serie: "DEMO-SN-0030",
+      os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+      categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
+      asset_id: null, candidats_asset_ids: [3, 4], avant: null, apres: "DEMO-SN-0030",
+      derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+    },
+  ];
+  const masquee = {
+    source_id: 1, machine_edr_id: 107, id_edr: "edr-pc-099", genre: "nouvelle_machine",
+    empreinte: emp("9"), nom_hote: "ZZ-TEST-PC-099", numero_serie: "DEMO-SN-0099",
+    os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+    categorie: "poste", etat: "absente", a_part: false, groupable: true, preselectionnable: true,
+    asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-PC-099",
+    derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: true, decision: "ignore", jusqu_au: null,
+  };
   await page.route(/\/api\/edr\/changements(\?.*)?$/, (route) => {
     if (route.request().method() !== "GET") return route.fallback();
+    const inclure = new URL(route.request().url()).searchParams.get("inclure_masquees") === "true";
+    const propositions = inclure ? [...visibles, masquee] : visibles;
     return json(route, {
       source_active: true,
       mode_actif: "api",
@@ -459,51 +520,10 @@ export async function simulerChangementsEdr(page) {
       avertissement: null,
       derniere_lecture_le: "2026-12-31T06:00:00Z",
       seuil_obsolescence_jours: 30,
-      total_propositions: 5,
+      total_propositions: propositions.length,
       nb_masquees: 1,
-      compteurs_par_genre: { nouvelle_machine: 3, nom_change: 1, plus_vue: 1 },
-      propositions: [
-        {
-          source_id: 1, machine_edr_id: 101, id_edr: "edr-pc-001", genre: "nouvelle_machine",
-          empreinte: emp("a"), nom_hote: "ZZ-TEST-PC-001", numero_serie: "DEMO-SN-0001",
-          os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
-          categorie: "poste", etat: "absente", a_part: false, groupable: true, preselectionnable: true,
-          asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-PC-001",
-          derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
-        },
-        {
-          source_id: 1, machine_edr_id: 102, id_edr: "edr-mob-001", genre: "nouvelle_machine",
-          empreinte: emp("b"), nom_hote: "ZZ-TEST-MOB-001", numero_serie: null,
-          os_nom: "Android 15", os_type: "mobile", os_version: "15",
-          categorie: "mobile", etat: "sans_serie", a_part: true, groupable: true, preselectionnable: false,
-          asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-MOB-001",
-          derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
-        },
-        {
-          source_id: 1, machine_edr_id: 103, id_edr: "edr-srv-001", genre: "nouvelle_machine",
-          empreinte: emp("c"), nom_hote: "ZZ-TEST-SRV-001", numero_serie: "DEMO-SN-0101",
-          os_nom: "Windows Server 2022", os_type: "server", os_version: "21H2",
-          categorie: "serveur", etat: "serveur", a_part: false, groupable: true, preselectionnable: false,
-          asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-SRV-001",
-          derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
-        },
-        {
-          source_id: 1, machine_edr_id: 104, id_edr: "edr-pc-020", genre: "nom_change",
-          empreinte: emp("d"), nom_hote: "ZZ-TEST-PC-120", numero_serie: "DEMO-SN-0020",
-          os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
-          categorie: "poste", etat: null, a_part: false, groupable: true, preselectionnable: false,
-          asset_id: 1, candidats_asset_ids: [], avant: "ZZ-TEST-PC-020", apres: "ZZ-TEST-PC-120",
-          derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
-        },
-        {
-          source_id: 1, machine_edr_id: 105, id_edr: "edr-pc-050", genre: "plus_vue",
-          empreinte: emp("e"), nom_hote: "ZZ-TEST-PC-050", numero_serie: "DEMO-SN-0050",
-          os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
-          categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
-          asset_id: 2, candidats_asset_ids: [], avant: "ZZ-TEST-PC-050", apres: "Plus vue depuis 45 jours",
-          derniere_vue_le: "2026-11-16T06:00:00Z", jours_absence: 45, masquee: false, decision: null, jusqu_au: null,
-        },
-      ],
+      compteurs_par_genre: { nouvelle_machine: inclure ? 4 : 3, nom_change: 1, plus_vue: 1, serie_double: 1 },
+      propositions,
       rattachees: [],
     });
   });
@@ -521,5 +541,57 @@ export async function simulerChangementsEdr(page) {
       os_type: "desktop",
       os_version: "24H2",
       derniere_vue_le: "2026-12-31T06:00:00Z",
+    }));
+}
+
+export async function simulerChangementsEdrFiches(page) {
+  await simulerChangementsEdr(page);
+  await page.route(/\/api\/assets$/, (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return json(route, [
+      { id: 1, identifiant_interne: "ZZ-TEST-PC-020", numero_serie: "DEMO-SN-0020", type: "PC portable", statut: "affecte" },
+      { id: 2, identifiant_interne: "ZZ-TEST-PC-050", numero_serie: "DEMO-SN-0050", type: "PC portable", statut: "affecte" },
+      { id: 3, identifiant_interne: "ZZ-TEST-PC-030", numero_serie: "DEMO-SN-0030", type: "PC fixe", statut: "stock" },
+      { id: 4, identifiant_interne: "ZZ-TEST-PC-031", numero_serie: "DEMO-SN-0030", type: "PC fixe", statut: "stock" },
+    ]);
+  });
+}
+
+export async function simulerChangementsEdrBilanConflit(page) {
+  await simulerChangementsEdrFiches(page);
+  await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
+    json(route, ["PC portable", "PC fixe", "Serveur"]));
+  await page.route(/\/api\/entites$/, (route) =>
+    json(route, [{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]));
+  await page.route(/\/api\/edr\/changements\/accepter$/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        nb_crees: 1,
+        nb_conflits: 1,
+        resultats: [
+          {
+            source_id: 1,
+            id_edr: "edr-pc-001",
+            genre: "nouvelle_machine",
+            statut: "cree",
+            asset_id: 901,
+            identifiant_interne: "ZZ-TEST-PC-001",
+            message: null,
+            proposition_actuelle: null,
+          },
+          {
+            source_id: 1,
+            id_edr: "edr-srv-001",
+            genre: "nouvelle_machine",
+            statut: "conflit",
+            asset_id: null,
+            identifiant_interne: null,
+            message: "Numéro de série déjà utilisé par une fiche existante.",
+            proposition_actuelle: null,
+          },
+        ],
+      }),
     }));
 }

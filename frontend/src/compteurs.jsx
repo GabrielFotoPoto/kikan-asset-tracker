@@ -21,7 +21,12 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { api } from "./api.js";
 import { DELAI_MIN_MS, appliquerCompteursAccueil, fautRecharger } from "./compteurs.js";
 
-const CompteursContext = createContext({ valeurs: {}, recharger: () => {} });
+const CompteursContext = createContext({
+  valeurs: {},
+  recharger: () => {},
+  chargerChangementsEdr: () => {},
+  definirChangementsEdr: () => {},
+});
 
 // Compteurs du menu et du tableau de bord : lus a l'ouverture, au retour sur l'onglet et toutes les 5 minutes.
 // Les composants qui en ont besoin les lisent ici au lieu de les recharger ; `recharger()` ne rappelle le serveur
@@ -30,6 +35,18 @@ export function CompteursProvider({ role, children }) {
   const [valeurs, setValeurs] = useState({});
   const dernier = useRef(null);
   const vivant = useRef(true);  // les effets des enfants (accueil) s'executent avant ceux du parent : `dernier` ne doit pas etre remis a zero ici
+
+  const definirChangementsEdr = useCallback((nb) => {
+    if (!vivant.current) return;
+    setValeurs((o) => ({ ...o, changements_edr: Number(nb) || 0 }));
+  }, []);
+
+  const chargerChangementsEdr = useCallback(() => {
+    if (role !== "informatique") return;
+    api.get("/edr/changements")
+      .then((r) => definirChangementsEdr(r?.source_active ? (r.total_propositions || 0) : 0))
+      .catch(() => {});
+  }, [role, definirChangementsEdr]);
 
   const recharger = useCallback((forcer) => {
     if (role === "demandeur") return;
@@ -44,9 +61,6 @@ export function CompteursProvider({ role, children }) {
     api.get("/confirmations/compteur").then(mettre("confirmations")).catch(() => {});
     if (role === "informatique") {
       api.get("/tickets/compteurs").then((r) => mettre("tickets")(r.nouveaux || 0)).catch(() => {});
-      api.get("/edr/changements")
-        .then((r) => mettre("changements_edr")(r?.source_active ? (r.total_propositions || 0) : 0))
-        .catch(() => {});
     }
   }, [role]);
 
@@ -58,7 +72,10 @@ export function CompteursProvider({ role, children }) {
     return () => { vivant.current = false; clearInterval(minuteur); window.removeEventListener("focus", recharger); };
   }, [recharger]);
 
-  const valeur = useMemo(() => ({ valeurs, recharger }), [valeurs, recharger]);
+  const valeur = useMemo(
+    () => ({ valeurs, recharger, chargerChangementsEdr, definirChangementsEdr }),
+    [valeurs, recharger, chargerChangementsEdr, definirChangementsEdr],
+  );
   return <CompteursContext.Provider value={valeur}>{children}</CompteursContext.Provider>;
 }
 

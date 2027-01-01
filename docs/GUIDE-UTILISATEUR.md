@@ -200,6 +200,8 @@ Page **Matériel** : le bouton **Ajouter du matériel…**, en haut à droite, o
 
 ![Écran Changements EDR](captures/edr-changements-a-valider.png)
 
+![Bilan d'import EDR avec un conflit](captures/edr-changements-bilan-conflit.png)
+
 ![Encart Vu par l'EDR dans l'inspecteur d'un matériel](captures/edr-vu-par-edr.png)
 
 ### 5.4 Remettre du matériel (informatique)

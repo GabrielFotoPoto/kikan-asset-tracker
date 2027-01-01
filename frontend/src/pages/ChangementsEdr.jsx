@@ -36,9 +36,14 @@ import {
   calculerVusParKikanSeulement,
   cleProposition,
   cocherAbsentesAffichees,
+  doitChargerKikanSeulement,
+  estConflitChangement,
   extraireBilanConflit409,
+  fichesKikanPourProposition,
   filtrerEvolutions,
   filtrerNouvelles,
+  libelleMachineDecision,
+  retirerLignesTraiteesSelection,
   validerAcceptation,
 } from "../edrChangements.js";
 import { avecVerrouSynchrone } from "../edrSource.js";
@@ -60,17 +65,18 @@ const TON_ETAT = {
 // et « Vus par Kikan seulement ».
 export default function ChangementsEdr() {
   const confirm = useConfirm();
-  const { recharger: rechargerCompteurs } = useCompteurs();
+  const { definirChangementsEdr } = useCompteurs();
   const verrouAction = useRef(false);
 
   const [vue, setVue] = useState("valider"); // "valider" | "ecarts"
   const [donnees, setDonnees] = useState(null);
   const [types, setTypes] = useState([]);
   const [entites, setEntites] = useState([]);
+  const [assets, setAssets] = useState([]);
   const [chargement, setChargement] = useState(true);
   const [erreur, setErreur] = useState(null);
   const [message, setMessage] = useState(null);
-  const [conflit409, setConflit409] = useState(false);
+  const [conflit409, setConflit409] = useState(null); // null | "changement" | "generique"
 
   // Filtres (vue A valider)
   const [filtreGenre, setFiltreGenre] = useState("");
@@ -83,6 +89,7 @@ export default function ChangementsEdr() {
   const [typeDefaut, setTypeDefaut] = useState("");
   const [entiteDefaut, setEntiteDefaut] = useState("");
   const [bilan, setBilan] = useState(null);
+  const [nomsBilan, setNomsBilan] = useState({});
   const [occupe, setOccupe] = useState(false);
 
   // Decisions (ignorees / reportees)
@@ -93,27 +100,32 @@ export default function ChangementsEdr() {
   // Vue « Vus par Kikan seulement »
   const [kikanData, setKikanData] = useState(null);
   const [chargementKikan, setChargementKikan] = useState(false);
+  const [erreurKikan, setErreurKikan] = useState(null);
 
   const charger = useCallback(async () => {
     setChargement(true);
     setErreur(null);
     try {
-      const [ch, ts, ents] = await Promise.all([
-        api.get("/edr/changements"),
+      const [ch, ts, ents, lstAssets] = await Promise.all([
+        api.get("/edr/changements?inclure_masquees=true"),
         api.get("/assets/catalogue/types").catch(() => []),
         api.get("/entites").catch(() => []),
+        api.get("/assets").catch(() => []),
       ]);
       setDonnees(ch);
       setTypes(Array.isArray(ts) ? ts : []);
       setEntites(Array.isArray(ents) ? ents : []);
-      const clesValides = new Set((ch?.propositions || []).filter((p) => p.genre === "nouvelle_machine").map(cleProposition));
+      setAssets(Array.isArray(lstAssets) ? lstAssets : []);
+      const visibles = (ch?.propositions || []).filter((p) => !p.masquee);
+      definirChangementsEdr(ch?.source_active ? visibles.length : 0);
+      const clesValides = new Set(visibles.filter((p) => p.genre === "nouvelle_machine").map(cleProposition));
       setSelection((cur) => new Set([...cur].filter((k) => clesValides.has(k))));
     } catch (ex) {
       setErreur(errorText(ex));
     } finally {
       setChargement(false);
     }
-  }, []);
+  }, [definirChangementsEdr]);
 
   const chargerDecisions = useCallback(async () => {
     setChargementDecisions(true);
@@ -129,9 +141,9 @@ export default function ChangementsEdr() {
 
   const chargerKikanSeulement = useCallback(async () => {
     setChargementKikan(true);
-    setErreur(null);
+    setErreurKikan(null);
     try {
-      const [reglages, assets, typesComplets] = await Promise.all([
+      const [reglages, lstAssets, typesComplets] = await Promise.all([
         api.get("/edr/reglages"),
         api.get("/assets"),
         api.get("/parametres/types"),
@@ -140,12 +152,14 @@ export default function ChangementsEdr() {
       const nomsSuivis = (Array.isArray(typesComplets) ? typesComplets : [])
         .filter((tp) => idsSuivis.has(tp.id))
         .map((tp) => tp.nom);
+      const assetsValides = Array.isArray(lstAssets) ? lstAssets : [];
+      setAssets(assetsValides);
       setKikanData({
-        assets: Array.isArray(assets) ? assets : [],
+        assets: assetsValides,
         typesSuivisNoms: nomsSuivis,
       });
     } catch (ex) {
-      setErreur(errorText(ex));
+      setErreurKikan(errorText(ex));
     } finally {
       setChargementKikan(false);
     }
@@ -154,10 +168,16 @@ export default function ChangementsEdr() {
   useEffect(() => { charger(); }, [charger]);
 
   useEffect(() => {
-    if (vue === "ecarts" && donnees?.source_active && !kikanData && !chargementKikan) {
+    if (doitChargerKikanSeulement({
+      vue,
+      sourceActive: donnees?.source_active,
+      kikanData,
+      chargementKikan,
+      erreurKikan,
+    })) {
       chargerKikanSeulement();
     }
-  }, [vue, donnees?.source_active, kikanData, chargementKikan, chargerKikanSeulement]);
+  }, [vue, donnees?.source_active, kikanData, chargementKikan, erreurKikan, chargerKikanSeulement]);
 
   useEffect(() => {
     if (voirDecisions && donnees?.source_active) {
@@ -165,7 +185,9 @@ export default function ChangementsEdr() {
     }
   }, [voirDecisions, donnees?.source_active, chargerDecisions]);
 
-  const propositions = donnees?.propositions || [];
+  const toutesPropositions = useMemo(() => donnees?.propositions || [], [donnees]);
+  const propositions = useMemo(() => toutesPropositions.filter((p) => !p.masquee), [toutesPropositions]);
+  const assetsParId = useMemo(() => new Map((assets || []).map((a) => [a.id, a])), [assets]);
   const nouvellesVisibles = useMemo(
     () => filtrerNouvelles(propositions, { categorie: filtreCat, recherche }),
     [propositions, filtreCat, recherche],
@@ -179,10 +201,10 @@ export default function ChangementsEdr() {
     return calculerVusParKikanSeulement(
       kikanData.assets,
       donnees.rattachees,
-      donnees.propositions,
+      toutesPropositions,
       kikanData.typesSuivisNoms,
     );
-  }, [kikanData, donnees]);
+  }, [kikanData, donnees, toutesPropositions]);
 
   const basculerLigne = (p) => {
     const cle = cleProposition(p);
@@ -205,7 +227,7 @@ export default function ChangementsEdr() {
     });
     setErreur(null);
     setMessage(null);
-    setConflit409(false);
+    setConflit409(null);
     if (!verif.ok) {
       if (verif.code === "entite") setErreur(t("materiel.edr.err_entite"));
       else if (verif.code === "types") setErreur(t("materiel.edr.err_types", { noms: verif.manquants.join(", ") }));
@@ -234,29 +256,33 @@ export default function ChangementsEdr() {
     });
     if (!ok) return;
 
+    const noms = Object.fromEntries(choisies.map((m) => [cleProposition(m), m.nom_hote]));
     await avecVerrouSynchrone(verrouAction, async () => {
       setOccupe(true);
       try {
         const res = await api.post("/edr/changements/accepter", verif.payload);
+        setNomsBilan(noms);
         setBilan(res);
         setSelection(new Set());
-        rechargerCompteurs(true);
         await charger();
       } catch (ex) {
         const bilan409 = extraireBilanConflit409(ex);
         if (bilan409) {
-          setConflit409(true);
-          setBilan(bilan409.nb_crees > 0 ? bilan409 : null);
+          setNomsBilan(noms);
+          setConflit409(estConflitChangement(bilan409) ? "changement" : "generique");
+          setBilan(bilan409);
+          setSelection((cur) => retirerLignesTraiteesSelection(cur, bilan409.resultats));
           setDonnees((cur) => (cur ? {
             ...cur,
             propositions: appliquerPropositionsActuelles(cur.propositions, bilan409.resultats),
           } : cur));
-          rechargerCompteurs(true);
-          if (bilan409.nb_crees > 0) {
+          await charger();
+        } else {
+          const msg = errorText(ex);
+          if (ex?.status === 422) {
             await charger();
           }
-        } else {
-          setErreur(errorText(ex));
+          setErreur(msg);
         }
       } finally {
         setOccupe(false);
@@ -269,7 +295,7 @@ export default function ChangementsEdr() {
       setOccupe(true);
       setErreur(null);
       setMessage(null);
-      setConflit409(false);
+      setConflit409(null);
       try {
         const chemin = action === "ignorer" ? "/edr/changements/ignorer" : "/edr/changements/plus-tard";
         await api.post(chemin, {
@@ -289,11 +315,15 @@ export default function ChangementsEdr() {
           return suivant;
         });
         setMessage(action === "ignorer" ? t("materiel.edr.msg_ignoree") : t("materiel.edr.msg_reportee"));
-        rechargerCompteurs(true);
         await charger();
         if (voirDecisions) await chargerDecisions();
       } catch (ex) {
-        setErreur(errorText(ex));
+        const msg = errorText(ex);
+        if (ex?.status === 409) {
+          await charger();
+          if (voirDecisions) await chargerDecisions();
+        }
+        setErreur(msg);
       } finally {
         setOccupe(false);
       }
@@ -308,7 +338,6 @@ export default function ChangementsEdr() {
       try {
         await api.post("/edr/changements/decisions/retablir", { ids: [id] });
         setMessage(t("materiel.edr.msg_retablie"));
-        rechargerCompteurs(true);
         await Promise.all([charger(), chargerDecisions()]);
       } catch (ex) {
         setErreur(errorText(ex));
@@ -346,7 +375,7 @@ export default function ChangementsEdr() {
     );
   }
 
-  const nbTotal = donnees?.total_propositions || 0;
+  const nbTotal = propositions.length;
   const nbMasquees = donnees?.nb_masquees || 0;
   const vuesOptions = [
     ["valider", nbTotal > 0 ? t("materiel.edr.vue_a_valider_nb", { n: nbTotal }) : t("materiel.edr.vue_a_valider")],
@@ -458,35 +487,58 @@ export default function ChangementsEdr() {
     {
       cle: "fiche",
       titre: t("materiel.edr.col_fiche"),
-      rendu: (p) => (
-        <div>
-          <Donnee>{p.nom_hote}</Donnee>
-          {p.asset_id && (
-            <div>
-              <Link to={`/materiel?asset=${p.asset_id}`} className="k-lien-discret">
-                {t("materiel.edr.voir_fiche")}
-              </Link>
-            </div>
-          )}
-        </div>
-      ),
+      rendu: (p) => {
+        const fiches = fichesKikanPourProposition(p, assetsParId);
+        if (fiches.length === 0) return "-";
+        return (
+          <div>
+            {fiches.map((f) => (
+              <div key={f.id}>
+                <Link to={`/materiel?asset=${f.id}`}>
+                  <Donnee>{f.nom || t("materiel.numero_id", { id: f.id })}</Donnee>
+                </Link>
+              </div>
+            ))}
+          </div>
+        );
+      },
     },
     {
       cle: "avant",
       titre: t("materiel.edr.col_avant"),
-      rendu: (p) => <Donnee>{p.avant || "-"}</Donnee>,
+      rendu: (p) => {
+        if (p.genre === "plus_vue") {
+          const dt = p.avant || p.derniere_vue_le;
+          return dt
+            ? <span className="chiffres">{t("materiel.edr.derniere_vue_le", { date: formaterDateHeure(dt) })}</span>
+            : "-";
+        }
+        return <Donnee>{p.avant || "-"}</Donnee>;
+      },
     },
     {
       cle: "vu_edr",
       titre: t("materiel.edr.col_vu_edr"),
-      rendu: (p) => (
-        <div>
-          <Donnee>{p.apres || "-"}</Donnee>
-          {p.genre === "plus_vue" && p.derniere_vue_le && (
-            <div className="muted chiffres">{formaterDateHeure(p.derniere_vue_le)}</div>
-          )}
-        </div>
-      ),
+      rendu: (p) => {
+        if (p.genre === "plus_vue") {
+          return (
+            <div>
+              {p.jours_absence != null
+                ? <span className="chiffres">{tn("materiel.edr.plus_vue_depuis", p.jours_absence)}</span>
+                : "-"}
+              {p.nom_hote && <div className="muted"><Donnee>{p.nom_hote}</Donnee></div>}
+            </div>
+          );
+        }
+        const principal = p.apres || p.nom_hote || "-";
+        const afficherNomEnSousLigne = p.nom_hote && p.apres && p.apres !== p.nom_hote;
+        return (
+          <div>
+            <Donnee>{principal}</Donnee>
+            {afficherNomEnSousLigne && <div className="muted"><Donnee>{p.nom_hote}</Donnee></div>}
+          </div>
+        );
+      },
     },
     {
       cle: "gestes",
@@ -508,7 +560,10 @@ export default function ChangementsEdr() {
     {
       cle: "machine",
       titre: t("materiel.edr.col_machine"),
-      rendu: (r) => <Donnee>{r.identifiant_interne || r.id_edr}</Donnee>,
+      rendu: (r) => {
+        const cle = `${r.source_id}:${r.id_edr}:${r.genre}`;
+        return <Donnee>{r.identifiant_interne || r.proposition_actuelle?.nom_hote || nomsBilan[cle] || r.id_edr}</Donnee>;
+      },
     },
     {
       cle: "resultat",
@@ -532,7 +587,7 @@ export default function ChangementsEdr() {
       titre: t("materiel.edr.col_ligne"),
       rendu: (d) => (
         <span>
-          {t(`materiel.edr.genre_singulier.${d.genre}`)} - <Donnee>{d.id_edr}</Donnee>
+          {t(`materiel.edr.genre_singulier.${d.genre}`)} - <Donnee>{libelleMachineDecision(d, toutesPropositions)}</Donnee>
         </span>
       ),
     },
@@ -585,11 +640,15 @@ export default function ChangementsEdr() {
     {
       cle: "derniere_vue",
       titre: t("materiel.edr.col_derniere_vue"),
-      rendu: (item) => (
-        item.jamais_vue
-          ? <BadgeStatut ton="danger">{t("materiel.edr.jamais_vue")}</BadgeStatut>
-          : <span className="chiffres">{formaterDateHeure(item.derniere_vue_le)}</span>
-      ),
+      rendu: (item) => {
+        if (item.etat_vue === "plus_vue" && item.derniere_vue_le) {
+          return <span className="chiffres">{formaterDateHeure(item.derniere_vue_le)}</span>;
+        }
+        if (item.etat_vue === "rattachement_a_confirmer") {
+          return <BadgeStatut ton="info">{t("materiel.edr.rattachement_a_confirmer")}</BadgeStatut>;
+        }
+        return <BadgeStatut ton="danger">{t("materiel.edr.absente_source")}</BadgeStatut>;
+      },
     },
   ];
 
@@ -621,8 +680,14 @@ export default function ChangementsEdr() {
 
       {conflit409 && (
         <div className="card k-edr-avert" role="alert">
-          <strong>{t("materiel.edr.conflit_409_titre")}</strong>{" "}
-          {t("materiel.edr.conflit_409_texte")}
+          <strong>
+            {conflit409 === "changement"
+              ? t("materiel.edr.conflit_409_titre")
+              : t("materiel.edr.conflit_409_generique_titre")}
+          </strong>{" "}
+          {conflit409 === "changement"
+            ? t("materiel.edr.conflit_409_texte")
+            : t("materiel.edr.conflit_409_generique_texte")}
         </div>
       )}
 
@@ -648,7 +713,7 @@ export default function ChangementsEdr() {
             empilable
           />
           <p>
-            <Bouton onClick={() => setBilan(null)}>{t("materiel.edr.revenir_liste")}</Bouton>
+            <Bouton onClick={() => { setBilan(null); setConflit409(null); }}>{t("materiel.edr.revenir_liste")}</Bouton>
           </p>
         </section>
       )}
@@ -819,6 +884,13 @@ export default function ChangementsEdr() {
           </p>
           {chargementKikan ? (
             <Loading label={t("materiel.edr.chargement")} />
+          ) : erreurKikan ? (
+            <div className="card k-edr-avert" role="alert">
+              <p>{erreurKikan}</p>
+              <p>
+                <Bouton onClick={chargerKikanSeulement}>{t("materiel.edr.reessayer")}</Bouton>
+              </p>
+            </div>
           ) : kikanData && kikanData.typesSuivisNoms.length === 0 ? (
             <div className="card">
               <p>{t("materiel.edr.kikan_aucun_type")}</p>
@@ -826,7 +898,7 @@ export default function ChangementsEdr() {
                 {t("materiel.edr.ouvrir_parametrage")}
               </Link>
             </div>
-          ) : (
+          ) : kikanData ? (
             <Tableau
               legende={t("materiel.edr.kikan_legende")}
               legendeMasquee
@@ -836,7 +908,7 @@ export default function ChangementsEdr() {
               vide={t("materiel.edr.kikan_vide")}
               empilable
             />
-          )}
+          ) : null}
         </section>
       )}
     </div>

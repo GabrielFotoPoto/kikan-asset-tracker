@@ -13,7 +13,7 @@
 // Lot Changements EDR, PR 3/10 : ecran « Changements EDR » sous Parc > Materiel,
 // encart « Vu par l'EDR » sur la fiche materiel, gestes, 409 et controle des droits.
 import { expect, test } from "@playwright/test";
-import { simulerChangementsEdr } from "../accessibilite/simulations.js";
+import { simulerChangementsEdr, simulerChangementsEdrFiches } from "../accessibilite/simulations.js";
 import { PASSAGE, apiPost } from "../lib/session.js";
 
 const EMP_A = "a".repeat(64);
@@ -79,8 +79,38 @@ test("Changements EDR : source injoignable affiche avertissement et derniere cop
   await expect(page.getByText("ZZ-TEST-PC-001")).toBeVisible();
 });
 
-test("Changements EDR : preselection prudente, evolutions sans Accepter, et conflit 409", async ({ page }) => {
-  await simulerChangementsEdr(page);
+test("Changements EDR : preselection prudente, evolutions alignees serveur, et conflit 409", async ({ page }) => {
+  let majChargee = false;
+  await simulerChangementsEdrFiches(page);
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET" || !majChargee) return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source_active: true,
+        mode_actif: "api",
+        source_injoignable: false,
+        avertissement: null,
+        derniere_lecture_le: "2026-12-31T06:00:00Z",
+        seuil_obsolescence_jours: 30,
+        total_propositions: 1,
+        nb_masquees: 0,
+        compteurs_par_genre: { nouvelle_machine: 1 },
+        propositions: [
+          {
+            source_id: 1, machine_edr_id: 101, id_edr: "edr-pc-001", genre: "nouvelle_machine",
+            empreinte: EMP_B, nom_hote: "ZZ-TEST-PC-001-MAJ", numero_serie: "DEMO-SN-0001",
+            os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+            categorie: "poste", etat: "absente", a_part: false, groupable: true, preselectionnable: true,
+            asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-PC-001-MAJ",
+            derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+          },
+        ],
+        rattachees: [],
+      }),
+    });
+  });
   await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
     route.fulfill({
       status: 200,
@@ -93,8 +123,9 @@ test("Changements EDR : preselection prudente, evolutions sans Accepter, et conf
       contentType: "application/json",
       body: JSON.stringify([{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]),
     }));
-  await page.route(/\/api\/edr\/changements\/accepter$/, (route) =>
-    route.fulfill({
+  await page.route(/\/api\/edr\/changements\/accepter$/, (route) => {
+    majChargee = true;
+    return route.fulfill({
       status: 409,
       contentType: "application/json",
       body: JSON.stringify({
@@ -108,7 +139,7 @@ test("Changements EDR : preselection prudente, evolutions sans Accepter, et conf
             statut: "conflit",
             asset_id: null,
             identifiant_interne: null,
-            message: "La proposition a changé depuis son affichage.",
+            message: "La proposition ou la fiche a changé depuis l'affichage.",
             proposition_actuelle: {
               source_id: 1, machine_edr_id: 101, id_edr: "edr-pc-001", genre: "nouvelle_machine",
               empreinte: EMP_B, nom_hote: "ZZ-TEST-PC-001-MAJ", numero_serie: "DEMO-SN-0001",
@@ -120,17 +151,23 @@ test("Changements EDR : preselection prudente, evolutions sans Accepter, et conf
           },
         ],
       }),
-    }));
+    });
+  });
 
   await page.goto("/materiel?vue=changements-edr");
   await expect(page.getByText("ZZ-TEST-PC-001")).toBeVisible();
   await expect(page.getByText("ZZ-TEST-MOB-001")).toBeVisible();
   await expect(page.getByText("ZZ-TEST-SRV-001")).toBeVisible();
 
-  // Evolutions affichees sans bouton Accepter (PR 4)
+  // Evolutions affichees sans bouton Accepter (PR 4), avec noms de fiches Kikan, candidats et Plus vue alignee serveur
   const tableauEvolutions = page.getByRole("table", { name: "Changements sur des fiches existantes" });
   await expect(tableauEvolutions).toBeVisible();
   await expect(tableauEvolutions.getByRole("button", { name: /Accepter/i })).toHaveCount(0);
+  await expect(tableauEvolutions.getByRole("link", { name: "ZZ-TEST-PC-020" })).toBeVisible();
+  await expect(tableauEvolutions.getByRole("link", { name: "ZZ-TEST-PC-030" })).toBeVisible();
+  await expect(tableauEvolutions.getByRole("link", { name: "ZZ-TEST-PC-031" })).toBeVisible();
+  await expect(tableauEvolutions).toContainText("Dernière vue le");
+  await expect(tableauEvolutions).toContainText("Plus vue depuis 45 jours");
 
   // Cocher les absentes ne coche ni le mobile sans serie ni le serveur
   await page.getByRole("button", { name: "Cocher les lignes « Absente » affichées" }).click();
@@ -138,14 +175,282 @@ test("Changements EDR : preselection prudente, evolutions sans Accepter, et conf
   await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-MOB-001" })).not.toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-SRV-001" })).not.toBeChecked();
 
-  // Choisir type et entite, confirmer, puis verifier la gestion du 409 (ligne actualisee)
+  // Choisir type et entite, confirmer, puis verifier bilan 409 + rechargement + decochage
   await page.getByLabel("Type pour la sélection").selectOption({ index: 1 });
   await page.getByLabel("Entité").selectOption({ label: "ZZ-TEST-Entité A" });
   await page.getByRole("button", { name: "Accepter la sélection..." }).click();
   await page.getByRole("button", { name: "Créer les fiches" }).click();
 
   await expect(page.locator(".k-edr-avert")).toContainText("ont changé depuis l'affichage");
+  const tableauBilan = page.getByRole("table", { name: "Bilan de l'import" });
+  await expect(tableauBilan).toBeVisible();
+  await expect(tableauBilan).toContainText("La proposition ou la fiche a changé depuis l'affichage.");
+
+  await page.getByRole("button", { name: "Revenir à la liste" }).click();
   await expect(page.getByText("ZZ-TEST-PC-001-MAJ")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-PC-001-MAJ" })).not.toBeChecked();
+});
+
+test("Changements EDR : 409 avec creation partielle affiche le bilan, le motif reel et decoche le conflit", async ({ page }) => {
+  let apresAccept = false;
+  await simulerChangementsEdrFiches(page);
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET" || !apresAccept) return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source_active: true,
+        mode_actif: "api",
+        source_injoignable: false,
+        avertissement: null,
+        derniere_lecture_le: "2026-12-31T06:00:00Z",
+        seuil_obsolescence_jours: 30,
+        total_propositions: 1,
+        nb_masquees: 0,
+        compteurs_par_genre: { nouvelle_machine: 1 },
+        propositions: [
+          {
+            source_id: 1, machine_edr_id: 103, id_edr: "edr-srv-001", genre: "nouvelle_machine",
+            empreinte: "c".repeat(64), nom_hote: "ZZ-TEST-SRV-001", numero_serie: "DEMO-SN-0101",
+            os_nom: "Windows Server 2022", os_type: "server", os_version: "21H2",
+            categorie: "serveur", etat: "serveur", a_part: false, groupable: true, preselectionnable: false,
+            asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-SRV-001",
+            derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+          },
+        ],
+        rattachees: [],
+      }),
+    });
+  });
+  await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(["PC portable", "Serveur"]) }));
+  await page.route(/\/api\/entites$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]) }));
+  await page.route(/\/api\/edr\/changements\/accepter$/, (route) => {
+    apresAccept = true;
+    return route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        nb_crees: 1,
+        nb_conflits: 1,
+        resultats: [
+          {
+            source_id: 1, id_edr: "edr-pc-001", genre: "nouvelle_machine", statut: "cree",
+            asset_id: 901, identifiant_interne: "ZZ-TEST-PC-001", message: null, proposition_actuelle: null,
+          },
+          {
+            source_id: 1, id_edr: "edr-srv-001", genre: "nouvelle_machine", statut: "conflit",
+            asset_id: null, identifiant_interne: null,
+            message: "Numéro de série déjà utilisé par une fiche existante.",
+            proposition_actuelle: {
+              source_id: 1, machine_edr_id: 103, id_edr: "edr-srv-001", genre: "nouvelle_machine",
+              empreinte: "c".repeat(64), nom_hote: "ZZ-TEST-SRV-001", numero_serie: "DEMO-SN-0101",
+              os_nom: "Windows Server 2022", os_type: "server", os_version: "21H2",
+              categorie: "serveur", etat: "serveur", a_part: false, groupable: true, preselectionnable: false,
+              asset_id: null, candidats_asset_ids: [], avant: null, apres: "ZZ-TEST-SRV-001",
+              derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+            },
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.goto("/materiel?vue=changements-edr");
+  await page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-PC-001" }).check();
+  await page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-SRV-001" }).check();
+  await page.getByLabel("Type pour la sélection").selectOption({ index: 1 });
+  await page.getByLabel("Entité").selectOption({ label: "ZZ-TEST-Entité A" });
+  await page.getByRole("button", { name: "Accepter la sélection..." }).click();
+  await page.getByRole("button", { name: "Créer les fiches" }).click();
+
+  await expect(page.locator(".k-edr-avert")).toContainText("n'ont pas pu être acceptées");
+  await expect(page.locator(".k-edr-avert")).not.toContainText("ont changé");
+  const tableauBilan = page.getByRole("table", { name: "Bilan de l'import" });
+  await expect(tableauBilan).toContainText("ZZ-TEST-PC-001");
+  await expect(tableauBilan).toContainText("Créé en stock");
+  await expect(tableauBilan).toContainText("ZZ-TEST-SRV-001");
+  await expect(tableauBilan).toContainText("Numéro de série déjà utilisé par une fiche existante.");
+
+  await page.getByRole("button", { name: "Revenir à la liste" }).click();
+  await expect(page.getByText("ZZ-TEST-PC-001")).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-SRV-001" })).not.toBeChecked();
+});
+
+test("Changements EDR : 409 sans proposition_actuelle affiche le bilan et retire la ligne perimee", async ({ page }) => {
+  let apresAccept = false;
+  await simulerChangementsEdrFiches(page);
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET" || !apresAccept) return route.fallback();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        source_active: true,
+        mode_actif: "api",
+        source_injoignable: false,
+        avertissement: null,
+        derniere_lecture_le: "2026-12-31T06:00:00Z",
+        seuil_obsolescence_jours: 30,
+        total_propositions: 0,
+        nb_masquees: 0,
+        compteurs_par_genre: {},
+        propositions: [],
+        rattachees: [],
+      }),
+    });
+  });
+  await page.route(/\/api\/assets\/catalogue\/types$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(["PC portable"]) }));
+  await page.route(/\/api\/entites$/, (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: 1, nom: "ZZ-TEST-Entité A", code: "ZZ-A" }]) }));
+  await page.route(/\/api\/edr\/changements\/accepter$/, (route) => {
+    apresAccept = true;
+    return route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({
+        nb_crees: 0,
+        nb_conflits: 1,
+        resultats: [
+          {
+            source_id: 1, id_edr: "edr-pc-001", genre: "nouvelle_machine", statut: "conflit",
+            asset_id: null, identifiant_interne: null,
+            message: "Machine EDR introuvable ou disparue.",
+            proposition_actuelle: null,
+          },
+        ],
+      }),
+    });
+  });
+
+  await page.goto("/materiel?vue=changements-edr");
+  await page.getByRole("checkbox", { name: "Sélectionner ZZ-TEST-PC-001" }).check();
+  await page.getByLabel("Type pour la sélection").selectOption({ index: 1 });
+  await page.getByLabel("Entité").selectOption({ label: "ZZ-TEST-Entité A" });
+  await page.getByRole("button", { name: "Accepter la sélection..." }).click();
+  await page.getByRole("button", { name: "Créer les fiches" }).click();
+
+  const tableauBilan = page.getByRole("table", { name: "Bilan de l'import" });
+  await expect(tableauBilan).toBeVisible();
+  await expect(tableauBilan).toContainText("Machine EDR introuvable ou disparue.");
+
+  await page.getByRole("button", { name: "Revenir à la liste" }).click();
+  await expect(page.getByText("ZZ-TEST-PC-001")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Rien à valider" })).toBeVisible();
+});
+
+test("Changements EDR : 409 sur Ignorer recharge la liste et conserve le message d'erreur", async ({ page }) => {
+  let nbLectures = 0;
+  await simulerChangementsEdrFiches(page);
+  await page.route(/\/api\/edr\/changements(\?.*)?$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    nbLectures += 1;
+    return route.fallback();
+  });
+  await page.route(/\/api\/edr\/changements\/ignorer$/, (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ detail: "La proposition a changé depuis l'affichage : rechargez la liste." }),
+    }));
+
+  await page.goto("/materiel?vue=changements-edr");
+  await expect(page.getByText("ZZ-TEST-PC-001")).toBeVisible();
+  const lecturesAvant = nbLectures;
+
+  await page.getByRole("row", { name: /ZZ-TEST-PC-001/ }).getByRole("button", { name: "Ignorer" }).click();
+  await expect(page.locator(".k-edr-avert")).toContainText("La proposition a changé depuis l'affichage");
+  expect(nbLectures).toBeGreaterThan(lecturesAvant);
+});
+
+test("Changements EDR : echec de Vus par Kikan seulement sans boucle, avec bouton Reessayer", async ({ page }) => {
+  let nbAppelsReglages = 0;
+  let enEchec = true;
+  await simulerChangementsEdrFiches(page);
+  await page.route(/\/api\/edr\/reglages$/, (route) => {
+    nbAppelsReglages += 1;
+    if (enEchec) {
+      return route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ detail: "Erreur serveur simulee" }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ types_materiel_suivis_ids: [10] }),
+    });
+  });
+  await page.route(/\/api\/parametres\/types$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([{ id: 10, nom: "PC portable" }, { id: 11, nom: "PC fixe" }]),
+    }));
+
+  await page.goto("/materiel?vue=changements-edr");
+  await page.getByRole("button", { name: "Vus par Kikan seulement" }).click();
+
+  await expect(page.locator(".k-edr-avert")).toContainText("Erreur serveur simulee");
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
+  await expect(page.getByText("Tous les matériels des types suivis sont vus")).toHaveCount(0);
+
+  await page.waitForTimeout(400);
+  expect(nbAppelsReglages).toBe(1);
+
+  enEchec = false;
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  const tableauKikan = page.getByRole("table", { name: "Matériels vus par Kikan seulement" });
+  await expect(tableauKikan).toBeVisible();
+  await expect(tableauKikan).toContainText("Absente de la source");
+  expect(nbAppelsReglages).toBe(2);
+});
+
+test("Changements EDR : liste des decisions affiche le nom de la machine et Retablir fonctionne", async ({ page }) => {
+  let retablie = false;
+  await simulerChangementsEdrFiches(page);
+  await page.route(/\/api\/edr\/changements\/decisions$/, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(retablie ? [] : [
+        {
+          id: 42,
+          source_id: 1,
+          id_edr: "edr-pc-099",
+          genre: "nouvelle_machine",
+          empreinte: "9".repeat(64),
+          decision: "ignore",
+          jusqu_au: null,
+          decide_le: "2026-12-30T10:00:00Z",
+          active: true,
+          asset_id: null,
+        },
+      ]),
+    }));
+  await page.route(/\/api\/edr\/changements\/decisions\/retablir$/, (route) => {
+    retablie = true;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ nb_retablies: 1 }),
+    });
+  });
+
+  await page.goto("/materiel?vue=changements-edr");
+  await page.getByRole("button", { name: /Voir les ignorées ou reportées/ }).click();
+
+  const tableauDecisions = page.getByRole("table", { name: "Lignes ignorées ou reportées" });
+  await expect(tableauDecisions).toBeVisible();
+  await expect(tableauDecisions).toContainText("ZZ-TEST-PC-099");
+  await expect(tableauDecisions).not.toContainText("edr-pc-099");
+
+  await tableauDecisions.getByRole("button", { name: "Rétablir" }).click();
+  await expect(page.getByText("Proposition rétablie dans la liste.")).toBeVisible();
 });
 
 test("Fiche materiel : encart Vu par l'EDR visible et date pour informatique", async ({ page }) => {

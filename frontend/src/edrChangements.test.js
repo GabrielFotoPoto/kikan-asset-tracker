@@ -26,12 +26,17 @@ import {
   calculerVusParKikanSeulement,
   cleProposition,
   cocherAbsentesAffichees,
+  doitChargerKikanSeulement,
   droitsChangementsEdr,
+  estConflitChangement,
   estGenreAcceptable,
   estPreselectionnable,
   extraireBilanConflit409,
+  fichesKikanPourProposition,
   filtrerEvolutions,
   filtrerNouvelles,
+  libelleMachineDecision,
+  retirerLignesTraiteesSelection,
   validerAcceptation,
 } from "./edrChangements.js";
 import { routeVisible } from "./nav.js";
@@ -193,26 +198,149 @@ test("conflit 409 : extraction du bilan et mise a jour de la ligne avec proposit
   assert.equal(maj[0].nom_hote, "ZZ-TEST-PC-001-BIS");
 });
 
-test("calculerVusParKikanSeulement : exclut reformes et rattaches actifs, garde jamais vues et plus_vue", () => {
+test("calculerVusParKikanSeulement : absente de la source, plus_vue masquee et rattachement a confirmer", () => {
   const assets = [
     { id: 1, identifiant_interne: "ZZ-TEST-PC-090", numero_serie: "DEMO-SN-0900", type: "PC portable", statut: "affecte" },
     { id: 2, identifiant_interne: "ZZ-TEST-PC-091", numero_serie: "DEMO-SN-0901", type: "PC fixe", statut: "stock" },
     { id: 3, identifiant_interne: "ZZ-TEST-PC-092", numero_serie: "DEMO-SN-0902", type: "PC portable", statut: "affecte" },
     { id: 4, identifiant_interne: "ZZ-TEST-PC-093", numero_serie: "DEMO-SN-0903", type: "PC portable", statut: "reforme" },
     { id: 5, identifiant_interne: "ZZ-TEST-IMP-001", numero_serie: "DEMO-SN-0904", type: "Imprimante", statut: "stock" },
+    { id: 6, identifiant_interne: "ZZ-TEST-PC-094", numero_serie: "DEMO-SN-0905", type: "PC portable", statut: "stock" },
+    { id: 7, identifiant_interne: "ZZ-TEST-PC-095", numero_serie: "DEMO-SN-0906", type: "PC fixe", statut: "stock" },
   ];
   const rattachees = [{ source_id: 1, machine_edr_id: 20, id_edr: "edr-20", asset_id: 3, mode_rattachement: "suivi" }];
   const propositions = [
-    prop({ genre: "plus_vue", asset_id: 2, derniere_vue_le: "2026-11-02T06:00:00Z", jours_absence: 59 }),
+    prop({
+      id_edr: "edr-091",
+      genre: "plus_vue",
+      asset_id: 2,
+      avant: "2026-11-02T06:00:00Z",
+      apres: null,
+      derniere_vue_le: "2026-11-02T06:00:00Z",
+      jours_absence: 59,
+      masquee: true,
+      decision: "ignore",
+    }),
+    prop({
+      id_edr: "edr-094",
+      genre: "rattachement",
+      asset_id: 6,
+      candidats_asset_ids: [6],
+      avant: null,
+      apres: "ZZ-TEST-PC-094",
+    }),
+    prop({
+      id_edr: "edr-095",
+      genre: "serie_double",
+      asset_id: null,
+      candidats_asset_ids: [7],
+      avant: null,
+      apres: "DEMO-SN-0906",
+    }),
   ];
 
   const ecarts = calculerVusParKikanSeulement(assets, rattachees, propositions, ["PC portable", "PC fixe"]);
-  assert.equal(ecarts.length, 2);
+  assert.equal(ecarts.length, 4);
   assert.equal(ecarts[0].asset.id, 1);
-  assert.equal(ecarts[0].jamais_vue, true);
+  assert.equal(ecarts[0].etat_vue, "absente_source");
   assert.equal(ecarts[1].asset.id, 2);
-  assert.equal(ecarts[1].jamais_vue, false);
+  assert.equal(ecarts[1].etat_vue, "plus_vue");
   assert.equal(ecarts[1].derniere_vue_le, "2026-11-02T06:00:00Z");
+  assert.equal(ecarts[2].asset.id, 6);
+  assert.equal(ecarts[2].etat_vue, "rattachement_a_confirmer");
+  assert.equal(ecarts[3].asset.id, 7);
+  assert.equal(ecarts[3].etat_vue, "rattachement_a_confirmer");
+});
+
+test("correction 1 : doitChargerKikanSeulement ne relance pas en boucle apres une erreur", () => {
+  assert.equal(
+    doitChargerKikanSeulement({ vue: "ecarts", sourceActive: true, kikanData: null, chargementKikan: false, erreurKikan: null }),
+    true,
+  );
+  assert.equal(
+    doitChargerKikanSeulement({ vue: "ecarts", sourceActive: true, kikanData: null, chargementKikan: false, erreurKikan: "Erreur 500" }),
+    false,
+  );
+  assert.equal(
+    doitChargerKikanSeulement({ vue: "ecarts", sourceActive: true, kikanData: { assets: [] }, chargementKikan: false, erreurKikan: null }),
+    false,
+  );
+  assert.equal(
+    doitChargerKikanSeulement({ vue: "valider", sourceActive: true, kikanData: null, chargementKikan: false, erreurKikan: null }),
+    false,
+  );
+});
+
+test("correction 2 : 409 sans proposition_actuelle retire la ligne perimee, decoche conflits et distingue les motifs", () => {
+  const p1 = prop({ id_edr: "e1", empreinte: EMPREINTE_A, nom_hote: "ZZ-TEST-PC-001" });
+  const p2 = prop({ id_edr: "e2", empreinte: EMPREINTE_A, nom_hote: "ZZ-TEST-PC-002" });
+  const p3 = prop({ id_edr: "e3", empreinte: EMPREINTE_A, nom_hote: "ZZ-TEST-PC-003" });
+
+  const resultats = [
+    { source_id: 1, id_edr: "e1", genre: "nouvelle_machine", statut: "cree", asset_id: 10, identifiant_interne: "ZZ-TEST-PC-001" },
+    { source_id: 1, id_edr: "e2", genre: "nouvelle_machine", statut: "conflit", message: "Machine EDR introuvable ou disparue.", proposition_actuelle: null },
+  ];
+
+  const maj = appliquerPropositionsActuelles([p1, p2, p3], resultats);
+  assert.deepEqual(maj.map((p) => p.id_edr), ["e3"]);
+
+  const sel = new Set([cleProposition(p1), cleProposition(p2), cleProposition(p3)]);
+  const selApres = retirerLignesTraiteesSelection(sel, resultats);
+  assert.deepEqual([...selApres], [cleProposition(p3)]);
+
+  assert.equal(estConflitChangement({
+    resultats: [{ statut: "conflit", message: "La proposition ou la fiche a changé depuis l'affichage." }],
+  }), true);
+  assert.equal(estConflitChangement({
+    resultats: [{ statut: "conflit", message: "Numéro de série déjà utilisé par une fiche existante." }],
+  }), false);
+  assert.equal(estConflitChangement({
+    resultats: [{ statut: "conflit", message: "Numéro de série trop long (100 caractères maximum)." }],
+  }), false);
+});
+
+test("correction 6 : fichesKikanPourProposition renvoie le nom de la fiche ou des candidats, pas nom_hote EDR", () => {
+  const assetsParId = new Map([
+    [1, { id: 1, identifiant_interne: "ZZ-TEST-PC-020", numero_serie: "DEMO-SN-0020" }],
+    [5, { id: 5, identifiant_interne: "ZZ-TEST-PC-030", numero_serie: "DEMO-SN-0030" }],
+    [6, { id: 6, identifiant_interne: "ZZ-TEST-PC-031", numero_serie: "DEMO-SN-0030" }],
+  ]);
+
+  const pNom = prop({ genre: "nom_change", nom_hote: "ZZ-TEST-PC-120", asset_id: 1, candidats_asset_ids: [], preselectionnable: true });
+  assert.deepEqual(fichesKikanPourProposition(pNom, assetsParId), [
+    { id: 1, nom: "ZZ-TEST-PC-020" },
+  ]);
+
+  const pDouble = prop({ genre: "serie_double", nom_hote: "ZZ-TEST-PC-999", asset_id: null, candidats_asset_ids: [5, 6] });
+  assert.deepEqual(fichesKikanPourProposition(pDouble, assetsParId), [
+    { id: 5, nom: "ZZ-TEST-PC-030" },
+    { id: 6, nom: "ZZ-TEST-PC-031" },
+  ]);
+});
+
+test("correction 7 : libelleMachineDecision affiche nom_hote depuis inclure_masquees=true, sinon id_edr", () => {
+  const propositions = [
+    prop({ source_id: 1, id_edr: "edr-pc-001", genre: "nouvelle_machine", nom_hote: "ZZ-TEST-PC-001", masquee: true }),
+    prop({ source_id: 1, id_edr: "edr-pc-050", genre: "plus_vue", nom_hote: "ZZ-TEST-PC-050", masquee: true }),
+  ];
+
+  assert.equal(
+    libelleMachineDecision({ source_id: 1, id_edr: "EDR-PC-001", genre: "nouvelle_machine" }, propositions),
+    "ZZ-TEST-PC-001",
+  );
+  assert.equal(
+    libelleMachineDecision({ source_id: 1, id_edr: "edr-inconnue-999", genre: "nouvelle_machine" }, propositions),
+    "edr-inconnue-999",
+  );
+});
+
+test("correction 8 : compteurs.jsx ne telecharge pas /edr/changements globalement dans recharger()", () => {
+  const srcCompteurs = readFileSync(new URL("./compteurs.jsx", import.meta.url), "utf8");
+  const blocRecharger = srcCompteurs.slice(
+    srcCompteurs.indexOf("const recharger ="),
+    srcCompteurs.indexOf("useEffect("),
+  );
+  assert.equal(blocRecharger.includes("/edr/changements"), false, "recharger() global ne doit pas appeler /edr/changements");
 });
 
 test("i18n changements EDR : cles presentes en FR et EN sans tiret long", () => {

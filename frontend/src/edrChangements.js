@@ -167,13 +167,87 @@ export function appliquerPropositionsActuelles(propositions, resultats) {
     return propositions || [];
   }
   const parCle = new Map();
+  const aRetirer = new Set();
   for (const r of resultats) {
-    if (r?.statut === "conflit" && r.proposition_actuelle) {
-      parCle.set(`${r.source_id}:${r.id_edr}:${r.genre}`, r.proposition_actuelle);
+    if (!r) continue;
+    const cle = `${r.source_id}:${r.id_edr}:${r.genre}`;
+    if (r.statut === "cree") {
+      aRetirer.add(cle);
+    } else if (r.statut === "conflit") {
+      if (r.proposition_actuelle) {
+        parCle.set(cle, r.proposition_actuelle);
+      } else {
+        aRetirer.add(cle);
+      }
     }
   }
-  if (parCle.size === 0) return propositions;
-  return propositions.map((p) => parCle.get(cleProposition(p)) || p);
+  if (parCle.size === 0 && aRetirer.size === 0) return propositions;
+  const sortie = [];
+  for (const p of propositions) {
+    const cle = cleProposition(p);
+    if (aRetirer.has(cle)) continue;
+    sortie.push(parCle.get(cle) || p);
+  }
+  return sortie;
+}
+
+export function retirerLignesTraiteesSelection(selectionCourante, resultats) {
+  const suivant = new Set(selectionCourante);
+  for (const r of resultats || []) {
+    if (!r) continue;
+    if (r.statut === "cree" || r.statut === "conflit") {
+      suivant.delete(`${r.source_id}:${r.id_edr}:${r.genre}`);
+    }
+  }
+  return suivant;
+}
+
+export function estConflitChangement(bilan) {
+  const conflits = (bilan?.resultats || []).filter((r) => r?.statut === "conflit");
+  if (conflits.length === 0) return false;
+  return conflits.every((r) => normaliserRecherche(r.message).includes("a change"));
+}
+
+export function doitChargerKikanSeulement({ vue, sourceActive, kikanData, chargementKikan, erreurKikan }) {
+  return vue === "ecarts" && Boolean(sourceActive) && !kikanData && !chargementKikan && !erreurKikan;
+}
+
+export function fichesKikanPourProposition(p, assetsParId) {
+  if (!p) return [];
+  const ids = [];
+  const vus = new Set();
+  const ajouter = (id) => {
+    if (id == null || vus.has(id)) return;
+    vus.add(id);
+    ids.push(id);
+  };
+  if (Array.isArray(p.candidats_asset_ids) && p.candidats_asset_ids.length > 0) {
+    for (const id of p.candidats_asset_ids) ajouter(id);
+  } else if (p.asset_id != null) {
+    ajouter(p.asset_id);
+  }
+  return ids.map((id) => {
+    const asset = assetsParId instanceof Map ? assetsParId.get(id) : assetsParId?.[id];
+    return {
+      id,
+      nom: asset?.identifiant_interne || null,
+    };
+  });
+}
+
+export function libelleMachineDecision(decision, propositions) {
+  if (!decision) return "";
+  const idNorm = String(decision.id_edr || "").toLowerCase();
+  let repli = null;
+  for (const p of propositions || []) {
+    if (!p || p.source_id !== decision.source_id) continue;
+    if (String(p.id_edr || "").toLowerCase() !== idNorm) continue;
+    if (p.nom_hote) {
+      if (p.genre === decision.genre) return p.nom_hote;
+      if (repli == null) repli = p.nom_hote;
+    }
+  }
+  return repli || decision.id_edr || "";
 }
 
 export function calculerVusParKikanSeulement(assets, rattachees, propositions, typesSuivisNoms) {
@@ -181,9 +255,17 @@ export function calculerVusParKikanSeulement(assets, rattachees, propositions, t
   if (typesNorm.size === 0) return [];
   const rattachesIds = new Set((rattachees || []).map((r) => r.asset_id));
   const plusVueParAsset = new Map();
+  const candidatsIds = new Set();
   for (const p of propositions || []) {
     if (p.genre === "plus_vue" && p.asset_id != null) {
-      plusVueParAsset.set(p.asset_id, p);
+      if (!plusVueParAsset.has(p.asset_id)) {
+        plusVueParAsset.set(p.asset_id, p);
+      }
+    } else if (p.genre === "rattachement" || p.genre === "serie_double") {
+      if (p.asset_id != null) candidatsIds.add(p.asset_id);
+      for (const cid of p.candidats_asset_ids || []) {
+        if (cid != null) candidatsIds.add(cid);
+      }
     }
   }
   const ecarts = [];
@@ -191,19 +273,20 @@ export function calculerVusParKikanSeulement(assets, rattachees, propositions, t
     if (a.statut === "reforme") continue;
     if (!typesNorm.has(String(a.type || "").trim().toLowerCase())) continue;
     const plusVue = plusVueParAsset.get(a.id);
-    if (!rattachesIds.has(a.id)) {
+    if (plusVue) {
       ecarts.push({
         asset: a,
-        jamais_vue: !plusVue,
-        derniere_vue_le: plusVue?.derniere_vue_le || null,
-        jours_absence: plusVue?.jours_absence ?? null,
-      });
-    } else if (plusVue) {
-      ecarts.push({
-        asset: a,
-        jamais_vue: false,
-        derniere_vue_le: plusVue.derniere_vue_le || null,
+        etat_vue: "plus_vue",
+        derniere_vue_le: plusVue.derniere_vue_le || plusVue.avant || null,
         jours_absence: plusVue.jours_absence ?? null,
+      });
+    } else if (!rattachesIds.has(a.id)) {
+      const etat_vue = candidatsIds.has(a.id) ? "rattachement_a_confirmer" : "absente_source";
+      ecarts.push({
+        asset: a,
+        etat_vue,
+        derniere_vue_le: null,
+        jours_absence: null,
       });
     }
   }
