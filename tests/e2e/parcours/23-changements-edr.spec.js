@@ -159,15 +159,22 @@ test("Changements EDR : preselection prudente, evolutions alignees serveur, et c
   await expect(page.getByText("ZZ-TEST-MOB-001")).toBeVisible();
   await expect(page.getByText("ZZ-TEST-SRV-001")).toBeVisible();
 
-  // Evolutions affichees sans bouton Accepter (PR 4), avec noms de fiches Kikan, candidats et Plus vue alignee serveur
+  // Evolutions affichees avec bouton Accepter pour nom_change, serie_changee, rattachement, serie_double (et jamais plus_vue)
   const tableauEvolutions = page.getByRole("table", { name: "Changements sur des fiches existantes" });
   await expect(tableauEvolutions).toBeVisible();
-  await expect(tableauEvolutions.getByRole("button", { name: /Accepter/i })).toHaveCount(0);
   await expect(tableauEvolutions.getByRole("link", { name: "ZZ-TEST-PC-020" })).toBeVisible();
   await expect(tableauEvolutions.getByRole("link", { name: "ZZ-TEST-PC-030" })).toBeVisible();
   await expect(tableauEvolutions.getByRole("link", { name: "ZZ-TEST-PC-031" })).toBeVisible();
   await expect(tableauEvolutions).toContainText("Dernière vue le");
   await expect(tableauEvolutions).toContainText("Plus vue depuis 45 jours");
+  const lignePlusVue = tableauEvolutions.getByRole("row", { name: /Plus vue/ });
+  await expect(lignePlusVue.getByRole("button", { name: /^Accepter$/ })).toHaveCount(0);
+  await expect(lignePlusVue.getByRole("checkbox")).toHaveCount(0);
+  // Conflit serie_double : selecteur sans choix par defaut, bouton Accepter desactive tant qu'aucune fiche n'est choisie
+  const ligneConflit = tableauEvolutions.getByRole("row", { name: /Série en double/ });
+  const selectConflit = ligneConflit.getByRole("combobox", { name: /Choisir la fiche/ });
+  await expect(selectConflit).toHaveValue("");
+  await expect(ligneConflit.getByRole("button", { name: /^Accepter$/ })).toBeDisabled();
 
   // Cocher les absentes ne coche ni le mobile sans serie ni le serveur
   await page.getByRole("button", { name: "Cocher les lignes « Absente » affichées" }).click();
@@ -497,4 +504,87 @@ test("Droits : un compte non-informatique ne voit ni la vue Changements EDR ni l
 
   await page.goto("/changements-edr");
   await expect(page.getByRole("heading", { name: /introuvable/i })).toBeVisible();
+});
+
+test("Changements EDR (PR 4) : accepter nom change, serie changee, rattachement et resoudre conflit serie en double", async ({ page }) => {
+  const corpsEnvoyes = [];
+  await simulerChangementsEdrFiches(page);
+  await page.route(/\/api\/edr\/changements\/accepter$/, async (route) => {
+    const corps = route.request().postDataJSON();
+    corpsEnvoyes.push(corps);
+    const l = corps.lignes[0];
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        nb_crees: 0,
+        nb_appliques: corps.lignes.length,
+        nb_conflits: 0,
+        resultats: corps.lignes.map((x) => ({
+          source_id: x.source_id,
+          id_edr: x.id_edr,
+          genre: x.genre,
+          statut: "applique",
+          asset_id: x.asset_id || 1,
+          identifiant_interne: "ZZ-TEST-PC-120",
+          message: null,
+          proposition_actuelle: null,
+        })),
+      }),
+    });
+  });
+
+  await page.goto("/materiel?vue=changements-edr");
+  const tableauEvolutions = page.getByRole("table", { name: "Changements sur des fiches existantes" });
+  await expect(tableauEvolutions).toBeVisible();
+
+  // 1. Accepter un nom change a l'unite (avant/apres affiche dans la confirmation)
+  const ligneNom = tableauEvolutions.getByRole("row", { name: /Nom changé/ });
+  await ligneNom.getByRole("button", { name: /^Accepter$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("ZZ-TEST-PC-020");
+  await expect(page.getByRole("dialog")).toContainText("ZZ-TEST-PC-120");
+  await page.getByRole("dialog").getByRole("button", { name: /^Accepter$/ }).click();
+  await expect(page.getByText("Changement accepté et enregistré.")).toBeVisible();
+  expect(corpsEnvoyes[0].lignes[0]).toEqual({
+    source_id: 1,
+    id_edr: "edr-pc-020",
+    genre: "nom_change",
+    empreinte: "d".repeat(64),
+  });
+
+  // 2. Accepter une serie changee a l'unite
+  const ligneSerie = tableauEvolutions.getByRole("row", { name: /Série changée/ });
+  await expect(ligneSerie.getByRole("checkbox")).toHaveCount(0);
+  await ligneSerie.getByRole("button", { name: /^Accepter$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("DEMO-SN-0021");
+  await expect(page.getByRole("dialog")).toContainText("DEMO-SN-0921");
+  await page.getByRole("dialog").getByRole("button", { name: /^Accepter$/ }).click();
+  expect(corpsEnvoyes[1].lignes[0].genre).toBe("serie_changee");
+
+  // 3. Accepter un rattachement a confirmer a l'unite
+  const ligneRat = tableauEvolutions.getByRole("row", { name: /Rattachement à confirmer/ });
+  await expect(ligneRat.getByRole("checkbox")).toHaveCount(0);
+  await ligneRat.getByRole("button", { name: /^Accepter$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Aucun champ de la fiche ne sera modifié.");
+  await page.getByRole("dialog").getByRole("button", { name: /^Accepter$/ }).click();
+  expect(corpsEnvoyes[2].lignes[0].genre).toBe("rattachement");
+
+  // 4. Resoudre un conflit serie_double : pas de choix par defaut, bouton actif apres selection
+  const ligneConflit = tableauEvolutions.getByRole("row", { name: /Série en double/ });
+  await expect(ligneConflit.getByRole("checkbox")).toHaveCount(0);
+  const selectConflit = ligneConflit.getByRole("combobox", { name: /Choisir la fiche/ });
+  await expect(selectConflit).toHaveValue("");
+  await expect(ligneConflit.getByRole("button", { name: /^Accepter$/ })).toBeDisabled();
+  await selectConflit.selectOption("3");
+  await expect(ligneConflit.getByRole("button", { name: /^Accepter$/ })).toBeEnabled();
+  await ligneConflit.getByRole("button", { name: /^Accepter$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("ZZ-TEST-PC-030");
+  await page.getByRole("dialog").getByRole("button", { name: /^Accepter$/ }).click();
+  expect(corpsEnvoyes[3].lignes[0]).toEqual({
+    source_id: 1,
+    id_edr: "edr-pc-030",
+    genre: "serie_double",
+    empreinte: "f".repeat(64),
+    asset_id: 3,
+  });
 });

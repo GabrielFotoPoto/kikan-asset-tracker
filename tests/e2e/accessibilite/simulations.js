@@ -485,6 +485,22 @@ function construirePropositionsEdr() {
       derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
     },
     {
+      source_id: 1, machine_edr_id: 108, id_edr: "edr-pc-021", genre: "serie_changee",
+      empreinte: emp("1"), nom_hote: "ZZ-TEST-PC-021", numero_serie: "DEMO-SN-0921",
+      os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+      categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
+      asset_id: 5, candidats_asset_ids: [], avant: "DEMO-SN-0021", apres: "DEMO-SN-0921",
+      derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+    },
+    {
+      source_id: 1, machine_edr_id: 109, id_edr: "edr-pc-005", genre: "rattachement",
+      empreinte: emp("2"), nom_hote: "ZZ-TEST-PC-005", numero_serie: "DEMO-SN-0005",
+      os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
+      categorie: "poste", etat: null, a_part: false, groupable: false, preselectionnable: false,
+      asset_id: 6, candidats_asset_ids: [6], avant: null, apres: "ZZ-TEST-PC-005",
+      derniere_vue_le: "2026-12-31T06:00:00Z", jours_absence: null, masquee: false, decision: null, jusqu_au: null,
+    },
+    {
       source_id: 1, machine_edr_id: 105, id_edr: "edr-pc-050", genre: "plus_vue",
       empreinte: emp("e"), nom_hote: "ZZ-TEST-PC-050", numero_serie: "DEMO-SN-0050",
       os_nom: "Windows 11", os_type: "desktop", os_version: "24H2",
@@ -585,6 +601,8 @@ export async function simulerChangementsEdrFiches(page) {
       { id: 2, identifiant_interne: "ZZ-TEST-PC-050", numero_serie: "DEMO-SN-0050", type: "PC portable", statut: "affecte" },
       { id: 3, identifiant_interne: "ZZ-TEST-PC-030", numero_serie: "DEMO-SN-0030", type: "PC fixe", statut: "stock" },
       { id: 4, identifiant_interne: "ZZ-TEST-PC-031", numero_serie: "DEMO-SN-0030", type: "PC fixe", statut: "stock" },
+      { id: 5, identifiant_interne: "ZZ-TEST-PC-021", numero_serie: "DEMO-SN-0021", type: "PC portable", statut: "affecte" },
+      { id: 6, identifiant_interne: "ZZ-TEST-PC-005", numero_serie: "DEMO-SN-0900", type: "PC portable", statut: "stock" },
     ]);
   });
 }

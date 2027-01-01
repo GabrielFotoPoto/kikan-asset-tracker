@@ -52,7 +52,7 @@ from .models import (
     MachineVirtuelle,
     utcnow,
 )
-from .ordre_verrous import verrouiller_edr_machines
+from .ordre_verrous import verrouiller_edr_machines, verrouiller_materiels_vises
 from .scope import Scope
 
 GenreChangement = Literal[
@@ -93,6 +93,8 @@ ACCEPTATIONS_PAR_HEURE = 60
 DECISIONS_PAR_HEURE = 120
 _GENRES_DECISION = frozenset({"nouvelle_machine", "nom_change", "serie_changee", "rattachement", "serie_double", "plus_vue"})
 _GENRES_CONFLIT = frozenset({"serie_double", "rattachement"})
+_GENRES_ACCEPTABLES = frozenset({"nouvelle_machine", "nom_change", "serie_changee", "rattachement", "serie_double"})
+_GENRES_UNITAIRES = frozenset({"serie_changee", "rattachement", "serie_double"})
 
 
 class PropositionChangementEdrOut(BaseModel):
@@ -201,8 +203,9 @@ def calculer_empreinte_proposition(
     candidats_asset_ids: list[int],
     numero_serie_norm: str | None = None,
     categorie: str | None = None,
+    fiche_etat: object = None,
 ) -> str:
-    """Empreinte SHA-256 deterministe de la valeur proposee (utilisee par Ignorer / Plus tard)."""
+    """Empreinte SHA-256 deterministe de la valeur proposee (utilisee par Ignorer / Plus tard / 409)."""
     payload: list[object] = [
         genre,
         id_edr.casefold(),
@@ -215,6 +218,10 @@ def calculer_empreinte_proposition(
     # L'acceptation d'une nouvelle machine ecrit la serie et applique la regle mobile selon la categorie.
     if genre == "nouvelle_machine":
         payload.extend([numero_serie_norm, categorie])
+    elif genre in ("rattachement", "serie_double"):
+        payload.append(numero_serie_norm)
+    if fiche_etat is not None:
+        payload.append(fiche_etat)
     return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -374,6 +381,7 @@ def calculer_changements(
         avant: str | None = None,
         apres: str | None = None,
         jours_absence: int | None = None,
+        fiche_etat: object = None,
     ) -> None:
         cands = sorted(set(candidats_asset_ids or []))
         emp = calculer_empreinte_proposition(
@@ -386,6 +394,7 @@ def calculer_changements(
             candidats_asset_ids=cands,
             numero_serie_norm=edr_moteur.normaliser_numero_serie(m.numero_serie),
             categorie=cat,
+            fiche_etat=fiche_etat,
         )
         masquee, dec_val, jusqu_au = _verifier_decision(
             decisions, int(m.source_id), m.id_edr, genre, emp, ref_maintenant
@@ -474,6 +483,7 @@ def calculer_changements(
                         asset_id=aid,
                         avant=sv.nom_reference,
                         apres=m.nom_hote,
+                        fiche_etat=asset.identifiant_interne,
                     )
             # Serie apparue ou changee
             asset_serie_norm = edr_moteur.normaliser_numero_serie(asset.numero_serie)
@@ -487,13 +497,15 @@ def calculer_changements(
                     asset_id=aid,
                     avant=asset.numero_serie,
                     apres=m.numero_serie,
+                    fiche_etat=asset.identifiant_interne,
                 )
             _verifier_plus_vue(m, cat, aid)
             continue
 
         # Conflit : deux machines EDR actives portent la meme serie
         if serie_norm and len(edr_par_serie.get(serie_norm, ())) > 1:
-            cands = [int(a.id) for a in assets_par_serie.get(serie_norm, ()) if a.id is not None]
+            cands_assets = [a for a in assets_par_serie.get(serie_norm, ()) if a.id is not None]
+            cands = [int(a.id) for a in cands_assets]
             _ajouter_proposition(
                 m,
                 cat,
@@ -502,6 +514,7 @@ def calculer_changements(
                 preselectionnable=False,
                 candidats_asset_ids=cands,
                 apres=m.numero_serie,
+                fiche_etat=[(int(a.id), a.identifiant_interne, a.numero_serie) for a in sorted(cands_assets, key=lambda x: int(x.id))],
             )
             continue
 
@@ -523,14 +536,16 @@ def calculer_changements(
                 if asset.statut != AssetStatus.reforme:
                     _verifier_plus_vue(m, cat, aid)
                 continue
+            cands_assets = [a for a in cands if a.id is not None]
             _ajouter_proposition(
                 m,
                 cat,
                 "serie_double",
                 groupable=False,
                 preselectionnable=False,
-                candidats_asset_ids=[int(a.id) for a in cands if a.id is not None],
+                candidats_asset_ids=[int(a.id) for a in cands_assets],
                 apres=m.numero_serie,
+                fiche_etat=[(int(a.id), a.identifiant_interne, a.numero_serie) for a in sorted(cands_assets, key=lambda x: int(x.id))],
             )
             continue
 
@@ -545,7 +560,8 @@ def calculer_changements(
                 if domaine_m is None or dom_a is None or dom_a == domaine_m
             ]
         if compatibles:
-            cands_ids = [int(a.id) for a in compatibles if a.id is not None]
+            cands_assets = [a for a in compatibles if a.id is not None]
+            cands_ids = [int(a.id) for a in cands_assets]
             _ajouter_proposition(
                 m,
                 cat,
@@ -555,6 +571,7 @@ def calculer_changements(
                 asset_id=cands_ids[0] if len(cands_ids) == 1 else None,
                 candidats_asset_ids=cands_ids,
                 apres=m.nom_hote,
+                fiche_etat=[(int(a.id), a.identifiant_interne, a.numero_serie) for a in sorted(cands_assets, key=lambda x: int(x.id))],
             )
             continue
 
@@ -646,9 +663,19 @@ def calculer_changements(
         propositions_scope = [
             p
             for p in propositions_brutes
-            if p.asset_id is not None
-            and p.asset_id in assets_par_id
-            and scope.allows(assets_par_id[p.asset_id].entite_id)
+            if (
+                p.asset_id is not None
+                and p.asset_id in assets_par_id
+                and scope.allows(assets_par_id[p.asset_id].entite_id)
+            )
+            or (
+                p.asset_id is None
+                and bool(p.candidats_asset_ids)
+                and all(
+                    cid in assets_par_id and scope.allows(assets_par_id[cid].entite_id)
+                    for cid in p.candidats_asset_ids
+                )
+            )
         ]
         rattachees_scope = [
             r
@@ -787,6 +814,7 @@ class LigneAcceptationEdrIn(BaseModel):
     empreinte: str = Field(min_length=64, max_length=64)
     type: Optional[str] = Field(default=None, max_length=100)
     entite_id: Optional[StrictInt] = Field(default=None, ge=1, le=2_147_483_647)
+    asset_id: Optional[StrictInt] = Field(default=None, ge=1, le=2_147_483_647)
 
 
 class AccepterChangementsEdrIn(BaseModel):
@@ -800,7 +828,7 @@ class ResultatAcceptationEdrOut(BaseModel):
     source_id: int
     id_edr: str
     genre: str
-    statut: Literal["cree", "conflit"]
+    statut: Literal["cree", "applique", "conflit"]
     asset_id: Optional[int] = None
     identifiant_interne: Optional[str] = None
     message: Optional[str] = None
@@ -809,6 +837,7 @@ class ResultatAcceptationEdrOut(BaseModel):
 
 class BilanAcceptationEdrOut(BaseModel):
     nb_crees: int
+    nb_appliques: int = 0
     nb_conflits: int
     resultats: list[ResultatAcceptationEdrOut]
 
@@ -930,6 +959,80 @@ def _message_conflit_unicite_asset(exc: IntegrityError) -> str | None:
     return None
 
 
+def _upsert_suivi_edr(
+    session: Session,
+    machine: EdrMachine,
+    *,
+    asset_id: int,
+    categorie: str,
+    ref_now: datetime,
+    forcer_nom_ref: bool = False,
+    forcer_serie_ref: bool = False,
+) -> None:
+    """Cree ou met a jour edr_suivi dans la meme transaction (jamais de nom_reference sur un mobile)."""
+    nom_ref = None if categorie == "mobile" else machine.nom_hote
+    suivi = session.exec(
+        select(EdrSuivi).where(
+            EdrSuivi.source_id == machine.source_id,
+            func.lower(EdrSuivi.id_edr) == machine.id_edr.casefold(),
+        )
+    ).first()
+    if suivi is None:
+        suivi = EdrSuivi(
+            source_id=int(machine.source_id),
+            id_edr=machine.id_edr,
+            asset_id=asset_id,
+            nom_reference=nom_ref,
+            serie_reference=machine.numero_serie,
+            rattache_le=ref_now,
+            derniere_vue_edr_le=machine.derniere_vue_le,
+            cree_le=ref_now,
+            maj_le=ref_now,
+        )
+    else:
+        nouveau_rattachement = suivi.asset_id is None or suivi.asset_id != asset_id
+        suivi.asset_id = asset_id
+        if nouveau_rattachement:
+            suivi.nom_reference = nom_ref
+            suivi.serie_reference = machine.numero_serie
+            suivi.rattache_le = ref_now
+        else:
+            if categorie == "mobile":
+                suivi.nom_reference = None
+            elif forcer_nom_ref or (not suivi.nom_reference and nom_ref):
+                suivi.nom_reference = nom_ref
+            if forcer_serie_ref or (not suivi.serie_reference and machine.numero_serie):
+                suivi.serie_reference = machine.numero_serie
+        suivi.derniere_vue_edr_le = machine.derniere_vue_le
+        suivi.maj_le = ref_now
+    session.add(suivi)
+
+
+def _supprimer_decision_genre(session: Session, machine: EdrMachine, genre: str) -> None:
+    session.exec(
+        delete(EdrDecision).where(
+            EdrDecision.source_id == machine.source_id,
+            func.lower(EdrDecision.id_edr) == machine.id_edr.casefold(),
+            EdrDecision.genre == genre,
+        )
+    )
+
+
+def _proposition_actuelle_pour_ligne(
+    source_id: int,
+    id_edr_fold: str,
+    genre: str,
+    props_par_cle: dict[tuple[int, str, str], PropositionChangementEdrOut],
+    props_par_machine: dict[tuple[int, str], list[PropositionChangementEdrOut]],
+) -> PropositionChangementEdrOut | None:
+    """Retourne la proposition actuelle du meme genre si elle existe, sinon l'unique proposition de la machine."""
+    exacte = props_par_cle.get((source_id, id_edr_fold, genre))
+    if exacte is not None:
+        return exacte
+    autres = props_par_machine.get((source_id, id_edr_fold), [])
+    return autres[0] if len(autres) == 1 else None
+
+
 def accepter_changements(
     session: Session,
     demande: AccepterChangementsEdrIn,
@@ -940,248 +1043,461 @@ def accepter_changements(
     ip: str | None = None,
     maintenant: datetime | None = None,
 ) -> tuple[int, BilanAcceptationEdrOut]:
-    """Accepte jusqu'a 200 nouvelles machines sous verrou, avec recalcul d'empreinte et bilan ligne par ligne.
+    """Accepte des changements EDR sous verrou, avec recalcul d'empreinte et bilan ligne par ligne.
 
-    Dans cette PR, seul le genre 'nouvelle_machine' est accepte ; tout autre genre ou conflit au recalcul
-    renvoie 422 sans rien ecrire. Une fiche ou valeur modifiee depuis l'affichage renvoie 409 (rien d'ecrit
-    pour la ligne, proposition actuelle renvoyee pour reaffichage).
+    Genres acceptables :
+    - 'nouvelle_machine' et 'nom_change' : a l'unite ou en lot (200 lignes au plus).
+    - 'serie_changee', 'rattachement', 'serie_double' : a l'unite seulement (lot > 1 -> 422).
+    Tout autre genre ou conflit au recalcul en lot renvoie 422 sans rien ecrire.
+    Une fiche ou valeur modifiee depuis l'affichage renvoie 409 (rien d'ecrit pour la ligne).
     """
-    if not scope.globale:
-        raise HTTPException(404, "Not Found")
     ref_now = maintenant or utcnow()
     if len(demande.lignes) > MAX_LIGNES_ACCEPTATION:
         raise HTTPException(422, f"{MAX_LIGNES_ACCEPTATION} lignes au plus par acceptation.")
     if not edr_socle.source_active(session):
         raise HTTPException(422, "Source EDR désactivée.")
 
+    en_lot = len(demande.lignes) > 1
     vues_cles: set[tuple[int, str, str]] = set()
-    parametres_lignes: list[tuple[LigneAcceptationEdrIn, str, int]] = []
-    types_actifs: dict[str, str] = {
-        replier(t.nom): t.nom
-        for t in session.exec(select(AssetType).where(AssetType.actif == True)).all()  # noqa: E712
-        if t.nom
-    }
+    parametres_lignes: list[tuple[LigneAcceptationEdrIn, str | None, int | None]] = []
+    types_actifs: dict[str, str] | None = None
     cache_entites: dict[int, bool] = {}
 
     for ligne in demande.lignes:
-        if ligne.genre != "nouvelle_machine":
-            raise HTTPException(422, "Seules les nouvelles machines peuvent être acceptées pour le moment.")
+        if ligne.genre not in _GENRES_ACCEPTABLES:
+            raise HTTPException(422, "Ce genre de proposition ne peut pas être accepté.")
+        if en_lot and ligne.genre in _GENRES_UNITAIRES:
+            raise HTTPException(422, "Une série, un rattachement ou un conflit doit être accepté un par un.")
         cle = (int(ligne.source_id), ligne.id_edr.casefold(), ligne.genre)
         if cle in vues_cles:
             raise HTTPException(422, "Ligne en double dans la demande d'acceptation.")
         vues_cles.add(cle)
 
-        type_brut = (ligne.type or demande.type_defaut or "").strip()
-        if not type_brut:
-            raise HTTPException(422, "Type de matériel requis.")
-        type_canon = types_actifs.get(replier(type_brut))
-        if type_canon is None:
-            raise HTTPException(422, "Type de matériel inconnu ou inactif.")
-
-        entite_id = ligne.entite_id if ligne.entite_id is not None else demande.entite_id_defaut
-        if entite_id is None:
-            raise HTTPException(422, "Entité requise.")
-        eid = int(entite_id)
-        if eid not in cache_entites:
-            ent = session.get(Entite, eid)
-            if ent is None:
-                raise HTTPException(422, "Entité inconnue.")
-            if not scope.allows(eid):
+        type_canon: str | None = None
+        eid: int | None = None
+        if ligne.genre == "nouvelle_machine":
+            if not scope.globale:
                 raise HTTPException(404, "Not Found")
-            cache_entites[eid] = True
+            if types_actifs is None:
+                types_actifs = {
+                    replier(t.nom): t.nom
+                    for t in session.exec(select(AssetType).where(AssetType.actif == True)).all()  # noqa: E712
+                    if t.nom
+                }
+            type_brut = (ligne.type or demande.type_defaut or "").strip()
+            if not type_brut:
+                raise HTTPException(422, "Type de matériel requis.")
+            type_canon = types_actifs.get(replier(type_brut))
+            if type_canon is None:
+                raise HTTPException(422, "Type de matériel inconnu ou inactif.")
+
+            entite_id = ligne.entite_id if ligne.entite_id is not None else demande.entite_id_defaut
+            if entite_id is None:
+                raise HTTPException(422, "Entité requise.")
+            eid = int(entite_id)
+            if eid not in cache_entites:
+                ent = session.get(Entite, eid)
+                if ent is None:
+                    raise HTTPException(422, "Entité inconnue.")
+                if not scope.allows(eid):
+                    raise HTTPException(404, "Not Found")
+                cache_entites[eid] = True
+        elif ligne.genre == "serie_double" and ligne.asset_id is None:
+            raise HTTPException(422, "Choisissez la fiche à rattacher pour résoudre le conflit.")
+
+        if ligne.asset_id is not None and not scope.globale:
+            fiche_demandee = session.get(Asset, int(ligne.asset_id))
+            if fiche_demandee is None or not scope.allows(fiche_demandee.entite_id):
+                raise HTTPException(404, "Not Found")
 
         parametres_lignes.append((ligne, type_canon, eid))
 
-    # Verrous dans l'ordre de ordre_verrous.py : rang 1 (4_100_881) -> rang 7 (verrouiller_edr_machines)
+    # Verrous dans l'ordre de ordre_verrous.py : rang 1 (4_100_881) -> rang 7 (edr_machines, puis assets)
     source_ids = sorted({int(ligne.source_id) for ligne, _, _ in parametres_lignes})
-    edr_import._verrouiller_brique(session)
+    edr_socle.verrouiller_brique(session)
     verrouiller_edr_machines(session, col(EdrMachine.source_id).in_(source_ids))
 
     actuel = calculer_changements(session, Scope(globale=True), maintenant=ref_now, inclure_masquees=True)
-    props_par_machine: dict[tuple[int, str], PropositionChangementEdrOut] = {
-        (p.source_id, p.id_edr.casefold()): p for p in actuel.propositions
-    }
+    props_par_cle: dict[tuple[int, str, str], PropositionChangementEdrOut] = {}
+    props_par_machine: dict[tuple[int, str], list[PropositionChangementEdrOut]] = {}
+    for p in actuel.propositions:
+        cle_p = (p.source_id, p.id_edr.casefold(), p.genre)
+        props_par_cle[cle_p] = p
+        props_par_machine.setdefault((p.source_id, p.id_edr.casefold()), []).append(p)
 
-    # Passe de controle C15 : si une ligne correspond au recalcul a un conflit (serie_double, rattachement),
+    # Controle de portee pour un compte non global : aucune fuite hors entite (404 neutre)
+    if not scope.globale:
+        actuel_scope = calculer_changements(session, scope, maintenant=ref_now, inclure_masquees=True)
+        cles_scope = {(p.source_id, p.id_edr.casefold(), p.genre) for p in actuel_scope.propositions}
+        machines_scope = {(p.source_id, p.id_edr.casefold()) for p in actuel_scope.propositions}
+        for ligne, _, _ in parametres_lignes:
+            src_id = int(ligne.source_id)
+            id_fold = ligne.id_edr.casefold()
+            if (src_id, id_fold, ligne.genre) not in cles_scope and (src_id, id_fold) not in machines_scope:
+                session.rollback()
+                raise HTTPException(404, "Not Found")
+        # Pour le reste du traitement, seules les propositions dans la portee sont visibles
+        props_par_cle = {(p.source_id, p.id_edr.casefold(), p.genre): p for p in actuel_scope.propositions}
+        props_par_machine = {}
+        for p in actuel_scope.propositions:
+            props_par_machine.setdefault((p.source_id, p.id_edr.casefold()), []).append(p)
+
+    # Passe de controle C15 : en lot (> 1), si une ligne correspond au recalcul a un conflit (serie_double, rattachement),
     # refus global 422 sans rien ecrire.
+    if en_lot:
+        for ligne, _, _ in parametres_lignes:
+            cle_m = (int(ligne.source_id), ligne.id_edr.casefold())
+            if any(p.genre in _GENRES_CONFLIT for p in props_par_machine.get(cle_m, [])):
+                session.rollback()
+                raise HTTPException(422, "Un conflit ne peut pas être accepté en lot.")
+
+    # Verrouiller les fiches existantes visees par identifiant croissant (rang 7, ordre_verrous.py)
+    asset_ids_vises: set[int] = set()
     for ligne, _, _ in parametres_lignes:
-        prop = props_par_machine.get((int(ligne.source_id), ligne.id_edr.casefold()))
-        if prop is not None and prop.genre in _GENRES_CONFLIT:
-            session.rollback()
-            raise HTTPException(422, "Un conflit ne peut pas être accepté en lot.")
+        if ligne.asset_id is not None:
+            asset_ids_vises.add(int(ligne.asset_id))
+        prop_cible = props_par_cle.get((int(ligne.source_id), ligne.id_edr.casefold(), ligne.genre))
+        if prop_cible is not None:
+            if prop_cible.asset_id is not None:
+                asset_ids_vises.add(int(prop_cible.asset_id))
+            for cid in prop_cible.candidats_asset_ids:
+                asset_ids_vises.add(int(cid))
+    if asset_ids_vises:
+        verrouiller_materiels_vises(session, col(Asset.id).in_(sorted(asset_ids_vises)))
 
     resultats: list[ResultatAcceptationEdrOut] = []
     traces_a_sceller: list[dict] = []
     nb_crees = 0
+    nb_appliques = 0
     nb_conflits = 0
+
+    def _ajouter_conflit(
+        ligne: LigneAcceptationEdrIn,
+        message: str,
+        prop_actuelle: PropositionChangementEdrOut | None,
+    ) -> None:
+        nonlocal nb_conflits
+        nb_conflits += 1
+        resultats.append(
+            ResultatAcceptationEdrOut(
+                source_id=int(ligne.source_id),
+                id_edr=ligne.id_edr,
+                genre=ligne.genre,
+                statut="conflit",
+                message=message,
+                proposition_actuelle=prop_actuelle,
+            )
+        )
 
     try:
         for ligne, type_canon, eid in parametres_lignes:
-            prop = props_par_machine.get((int(ligne.source_id), ligne.id_edr.casefold()))
-            if prop is None or prop.genre != "nouvelle_machine" or prop.empreinte != ligne.empreinte:
-                nb_conflits += 1
-                resultats.append(
-                    ResultatAcceptationEdrOut(
-                        source_id=int(ligne.source_id),
-                        id_edr=ligne.id_edr,
-                        genre=ligne.genre,
-                        statut="conflit",
-                        message="La proposition ou la fiche a changé depuis l'affichage.",
-                        proposition_actuelle=prop,
-                    )
+            src_id = int(ligne.source_id)
+            id_fold = ligne.id_edr.casefold()
+            prop = props_par_cle.get((src_id, id_fold, ligne.genre))
+            if prop is None or prop.empreinte != ligne.empreinte:
+                prop_act = _proposition_actuelle_pour_ligne(
+                    src_id, id_fold, ligne.genre, props_par_cle, props_par_machine
                 )
+                _ajouter_conflit(ligne, "La proposition ou la fiche a changé depuis l'affichage.", prop_act)
                 continue
 
             machine = session.get(EdrMachine, prop.machine_edr_id)
             if machine is None or machine.disparue_le is not None:
-                nb_conflits += 1
-                resultats.append(
-                    ResultatAcceptationEdrOut(
-                        source_id=int(ligne.source_id),
-                        id_edr=ligne.id_edr,
-                        genre=ligne.genre,
-                        statut="conflit",
-                        message="Machine EDR introuvable ou disparue.",
-                    )
-                )
+                _ajouter_conflit(ligne, "Machine EDR introuvable ou disparue.", None)
                 continue
 
-            serie_norm = edr_moteur.normaliser_numero_serie(machine.numero_serie)
-            if serie_norm and len(serie_norm) > 100:
-                nb_conflits += 1
-                resultats.append(
-                    ResultatAcceptationEdrOut(
-                        source_id=int(ligne.source_id),
-                        id_edr=ligne.id_edr,
-                        genre=ligne.genre,
-                        statut="conflit",
-                        message="Numéro de série trop long (100 caractères maximum).",
-                        proposition_actuelle=prop,
-                    )
-                )
-                continue
-            serie_val = serie_norm or None
-            if serie_val:
-                deja_prise = session.exec(
-                    select(Asset.id).where(func.lower(Asset.numero_serie) == serie_val.lower())
-                ).first()
-                if deja_prise is not None:
-                    nb_conflits += 1
-                    resultats.append(
-                        ResultatAcceptationEdrOut(
-                            source_id=int(ligne.source_id),
-                            id_edr=ligne.id_edr,
-                            genre=ligne.genre,
-                            statut="conflit",
-                            message="Numéro de série déjà utilisé par une fiche existante.",
-                            proposition_actuelle=prop,
-                        )
-                    )
+            if ligne.genre == "nouvelle_machine":
+                serie_norm = edr_moteur.normaliser_numero_serie(machine.numero_serie)
+                if serie_norm and len(serie_norm) > 100:
+                    _ajouter_conflit(ligne, "Numéro de série trop long (100 caractères maximum).", prop)
                     continue
-
-            # Regle 7 : le nom d'hote d'un mobile n'est jamais recopie dans identifiant_interne ni nom_reference.
-            if prop.categorie == "mobile":
-                identifiant_interne = None
-                nom_ref = None
-            else:
-                nom_court = (machine.nom_hote or "").strip()[:100] or None
-                identifiant_interne = glpi.interne_libre(session, nom_court)
-                nom_ref = machine.nom_hote
-
-            try:
-                with session.begin_nested():
-                    asset = Asset(
-                        type=type_canon,
-                        marque=None,
-                        modele=None,
-                        numero_serie=serie_val,
-                        identifiant_interne=identifiant_interne,
-                        statut=AssetStatus.stock,
-                        entite_id=eid,
-                        cree_le=ref_now,
-                        maj_le=ref_now,
-                    )
-                    session.add(asset)
-                    session.flush()
-
-                    suivi = session.exec(
-                        select(EdrSuivi).where(
-                            EdrSuivi.source_id == machine.source_id,
-                            func.lower(EdrSuivi.id_edr) == machine.id_edr.casefold(),
-                        )
+                serie_val = serie_norm or None
+                if serie_val:
+                    deja_prise = session.exec(
+                        select(Asset.id).where(func.lower(Asset.numero_serie) == serie_val.lower())
                     ).first()
-                    if suivi is None:
-                        suivi = EdrSuivi(
-                            source_id=int(machine.source_id),
-                            id_edr=machine.id_edr,
-                            asset_id=int(asset.id),
-                            nom_reference=nom_ref,
-                            serie_reference=machine.numero_serie,
-                            rattache_le=ref_now,
-                            derniere_vue_edr_le=machine.derniere_vue_le,
+                    if deja_prise is not None:
+                        _ajouter_conflit(ligne, "Numéro de série déjà utilisé par une fiche existante.", prop)
+                        continue
+
+                # Regle 7 : le nom d'hote d'un mobile n'est jamais recopie dans identifiant_interne ni nom_reference.
+                if prop.categorie == "mobile":
+                    identifiant_interne = None
+                else:
+                    nom_court = (machine.nom_hote or "").strip()[:100] or None
+                    identifiant_interne = glpi.interne_libre(session, nom_court)
+
+                try:
+                    with session.begin_nested():
+                        asset = Asset(
+                            type=type_canon,
+                            marque=None,
+                            modele=None,
+                            numero_serie=serie_val,
+                            identifiant_interne=identifiant_interne,
+                            statut=AssetStatus.stock,
+                            entite_id=eid,
                             cree_le=ref_now,
                             maj_le=ref_now,
                         )
-                    else:
-                        nouveau_rattachement = suivi.asset_id is None
-                        suivi.asset_id = int(asset.id)
-                        if nouveau_rattachement:
-                            suivi.nom_reference = nom_ref
-                            suivi.serie_reference = machine.numero_serie
-                        else:
-                            if prop.categorie != "mobile" and not suivi.nom_reference and nom_ref:
-                                suivi.nom_reference = nom_ref
-                            if not suivi.serie_reference and machine.numero_serie:
-                                suivi.serie_reference = machine.numero_serie
-                        suivi.rattache_le = ref_now
-                        suivi.derniere_vue_edr_le = machine.derniere_vue_le
-                        suivi.maj_le = ref_now
-                    session.add(suivi)
-
-                    session.exec(
-                        delete(EdrDecision).where(
-                            EdrDecision.source_id == machine.source_id,
-                            func.lower(EdrDecision.id_edr) == machine.id_edr.casefold(),
-                            EdrDecision.genre == "nouvelle_machine",
+                        session.add(asset)
+                        session.flush()
+                        _upsert_suivi_edr(
+                            session,
+                            machine,
+                            asset_id=int(asset.id),
+                            categorie=prop.categorie,
+                            ref_now=ref_now,
                         )
+                        _supprimer_decision_genre(session, machine, "nouvelle_machine")
+                except IntegrityError as exc:
+                    msg_conflit = _message_conflit_unicite_asset(exc)
+                    if msg_conflit is None:
+                        raise
+                    _ajouter_conflit(ligne, msg_conflit, prop)
+                    continue
+
+                nb_crees += 1
+                traces_a_sceller.append(
+                    trace(
+                        acteur,
+                        "edr_changement_accepte",
+                        target=f"assets/{asset.id}",
+                        ip=ip,
+                        detail=_detail_audit_creation_materiel(asset),
                     )
-            except IntegrityError as exc:
-                msg_conflit = _message_conflit_unicite_asset(exc)
-                if msg_conflit is None:
-                    raise
-                nb_conflits += 1
+                )
                 resultats.append(
                     ResultatAcceptationEdrOut(
-                        source_id=int(ligne.source_id),
+                        source_id=src_id,
                         id_edr=ligne.id_edr,
                         genre=ligne.genre,
-                        statut="conflit",
-                        message=msg_conflit,
-                        proposition_actuelle=prop,
+                        statut="cree",
+                        asset_id=int(asset.id),
+                        identifiant_interne=asset.identifiant_interne,
                     )
                 )
                 continue
 
-            nb_crees += 1
-            traces_a_sceller.append(
-                trace(
-                    acteur,
-                    "edr_changement_accepte",
-                    target=f"assets/{asset.id}",
-                    ip=ip,
-                    detail=_detail_audit_creation_materiel(asset),
+            if ligne.genre == "nom_change":
+                if prop.categorie == "mobile" or determiner_categorie(machine.os_type, machine.os_nom) == "mobile":
+                    _ajouter_conflit(ligne, "Le nom d'hôte d'un mobile ne peut pas être appliqué.", None)
+                    continue
+                if prop.asset_id is None:
+                    _ajouter_conflit(ligne, "Fiche de matériel introuvable.", prop)
+                    continue
+                asset = session.get(Asset, int(prop.asset_id))
+                if asset is None or not scope.allows(asset.entite_id):
+                    session.rollback()
+                    raise HTTPException(404, "Not Found")
+                if asset.statut == AssetStatus.reforme:
+                    _ajouter_conflit(ligne, "La fiche a été réformée depuis l'affichage.", None)
+                    continue
+
+                nom_court = (machine.nom_hote or "").strip()[:100] or None
+                if not nom_court:
+                    _ajouter_conflit(ligne, "Nom d'hôte absent.", prop)
+                    continue
+                if (asset.identifiant_interne or "").casefold() == nom_court.casefold():
+                    nouveau_nom = nom_court
+                else:
+                    nouveau_nom = glpi.interne_libre(session, nom_court)
+                if not nouveau_nom:
+                    _ajouter_conflit(ligne, "Aucun identifiant interne libre disponible.", prop)
+                    continue
+
+                ancien_nom = asset.identifiant_interne
+                try:
+                    with session.begin_nested():
+                        asset.identifiant_interne = nouveau_nom
+                        asset.maj_le = ref_now
+                        session.add(asset)
+                        session.flush()
+                        _upsert_suivi_edr(
+                            session,
+                            machine,
+                            asset_id=int(asset.id),
+                            categorie=prop.categorie,
+                            ref_now=ref_now,
+                            forcer_nom_ref=True,
+                        )
+                        _supprimer_decision_genre(session, machine, "nom_change")
+                except IntegrityError as exc:
+                    msg_conflit = _message_conflit_unicite_asset(exc)
+                    if msg_conflit is None:
+                        raise
+                    _ajouter_conflit(ligne, msg_conflit, prop)
+                    continue
+
+                nb_appliques += 1
+                traces_a_sceller.append(
+                    trace(
+                        acteur,
+                        "edr_changement_accepte",
+                        target=f"assets/{asset.id}",
+                        ip=ip,
+                        detail=f"genre=nom_change ; identifiant_interne: {ancien_nom} -> {nouveau_nom}",
+                    )
                 )
-            )
-            resultats.append(
-                ResultatAcceptationEdrOut(
-                    source_id=int(ligne.source_id),
-                    id_edr=ligne.id_edr,
-                    genre=ligne.genre,
-                    statut="cree",
-                    asset_id=int(asset.id),
-                    identifiant_interne=asset.identifiant_interne,
+                resultats.append(
+                    ResultatAcceptationEdrOut(
+                        source_id=src_id,
+                        id_edr=ligne.id_edr,
+                        genre=ligne.genre,
+                        statut="applique",
+                        asset_id=int(asset.id),
+                        identifiant_interne=nouveau_nom,
+                    )
                 )
-            )
+                continue
+
+            if ligne.genre == "serie_changee":
+                if prop.asset_id is None:
+                    _ajouter_conflit(ligne, "Fiche de matériel introuvable.", prop)
+                    continue
+                asset = session.get(Asset, int(prop.asset_id))
+                if asset is None or not scope.allows(asset.entite_id):
+                    session.rollback()
+                    raise HTTPException(404, "Not Found")
+                if asset.statut == AssetStatus.reforme:
+                    _ajouter_conflit(ligne, "La fiche a été réformée depuis l'affichage.", None)
+                    continue
+
+                serie_norm = edr_moteur.normaliser_numero_serie(machine.numero_serie)
+                if not serie_norm:
+                    _ajouter_conflit(ligne, "Numéro de série absent.", prop)
+                    continue
+                if len(serie_norm) > 100:
+                    _ajouter_conflit(ligne, "Numéro de série trop long (100 caractères maximum).", prop)
+                    continue
+                deja_prise = session.exec(
+                    select(Asset.id).where(
+                        col(Asset.id) != asset.id,
+                        func.lower(Asset.numero_serie) == serie_norm.lower(),
+                    )
+                ).first()
+                if deja_prise is not None:
+                    _ajouter_conflit(ligne, "Numéro de série déjà utilisé par une fiche existante.", prop)
+                    continue
+
+                ancienne_serie = asset.numero_serie
+                try:
+                    with session.begin_nested():
+                        asset.numero_serie = serie_norm
+                        asset.maj_le = ref_now
+                        session.add(asset)
+                        session.flush()
+                        _upsert_suivi_edr(
+                            session,
+                            machine,
+                            asset_id=int(asset.id),
+                            categorie=prop.categorie,
+                            ref_now=ref_now,
+                            forcer_serie_ref=True,
+                        )
+                        _supprimer_decision_genre(session, machine, "serie_changee")
+                except IntegrityError as exc:
+                    msg_conflit = _message_conflit_unicite_asset(exc)
+                    if msg_conflit is None:
+                        raise
+                    _ajouter_conflit(ligne, msg_conflit, prop)
+                    continue
+
+                nb_appliques += 1
+                traces_a_sceller.append(
+                    trace(
+                        acteur,
+                        "edr_changement_accepte",
+                        target=f"assets/{asset.id}",
+                        ip=ip,
+                        detail=f"genre=serie_changee ; numero_serie: {ancienne_serie} -> {serie_norm}",
+                    )
+                )
+                resultats.append(
+                    ResultatAcceptationEdrOut(
+                        source_id=src_id,
+                        id_edr=ligne.id_edr,
+                        genre=ligne.genre,
+                        statut="applique",
+                        asset_id=int(asset.id),
+                        identifiant_interne=asset.identifiant_interne,
+                    )
+                )
+                continue
+
+            if ligne.genre in ("rattachement", "serie_double"):
+                cands = list(prop.candidats_asset_ids)
+                if ligne.genre == "serie_double":
+                    if not cands:
+                        session.rollback()
+                        raise HTTPException(422, "Aucune fiche candidate pour résoudre ce conflit.")
+                    if ligne.asset_id is None:
+                        session.rollback()
+                        raise HTTPException(422, "Choisissez la fiche à rattacher pour résoudre le conflit.")
+                    if int(ligne.asset_id) not in cands:
+                        session.rollback()
+                        raise HTTPException(422, "La fiche choisie ne fait pas partie des candidats.")
+                    cible_id = int(ligne.asset_id)
+                else:
+                    if len(cands) == 1:
+                        if ligne.asset_id is not None and int(ligne.asset_id) != cands[0]:
+                            session.rollback()
+                            raise HTTPException(422, "La fiche choisie ne fait pas partie des candidats.")
+                        cible_id = cands[0]
+                    elif len(cands) > 1:
+                        if ligne.asset_id is None:
+                            session.rollback()
+                            raise HTTPException(422, "Choisissez la fiche à rattacher.")
+                        if int(ligne.asset_id) not in cands:
+                            session.rollback()
+                            raise HTTPException(422, "La fiche choisie ne fait pas partie des candidats.")
+                        cible_id = int(ligne.asset_id)
+                    else:
+                        _ajouter_conflit(ligne, "Aucune fiche candidate pour ce rattachement.", prop)
+                        continue
+
+                asset = session.get(Asset, cible_id)
+                if asset is None or not scope.allows(asset.entite_id):
+                    session.rollback()
+                    raise HTTPException(404, "Not Found")
+                if ligne.genre == "rattachement" and asset.statut == AssetStatus.reforme:
+                    _ajouter_conflit(ligne, "La fiche a été réformée depuis l'affichage.", None)
+                    continue
+
+                # Aucun champ de la fiche Asset n'est modifie : seul le lien edr_suivi est enregistre.
+                with session.begin_nested():
+                    _upsert_suivi_edr(
+                        session,
+                        machine,
+                        asset_id=int(asset.id),
+                        categorie=prop.categorie,
+                        ref_now=ref_now,
+                        forcer_nom_ref=True,
+                        forcer_serie_ref=True,
+                    )
+                    _supprimer_decision_genre(session, machine, ligne.genre)
+
+                nb_appliques += 1
+                traces_a_sceller.append(
+                    trace(
+                        acteur,
+                        "edr_changement_accepte",
+                        target=f"assets/{asset.id}",
+                        ip=ip,
+                        detail=f"genre={ligne.genre} ; edr_suivi.asset_id: None -> {asset.id}",
+                    )
+                )
+                resultats.append(
+                    ResultatAcceptationEdrOut(
+                        source_id=src_id,
+                        id_edr=ligne.id_edr,
+                        genre=ligne.genre,
+                        statut="applique",
+                        asset_id=int(asset.id),
+                        identifiant_interne=asset.identifiant_interne,
+                    )
+                )
+                continue
 
         if traces_a_sceller:
             sceller(session, traces_a_sceller)
@@ -1195,6 +1511,7 @@ def accepter_changements(
     code = 409 if nb_conflits > 0 else 200
     return code, BilanAcceptationEdrOut(
         nb_crees=nb_crees,
+        nb_appliques=nb_appliques,
         nb_conflits=nb_conflits,
         resultats=resultats,
     )

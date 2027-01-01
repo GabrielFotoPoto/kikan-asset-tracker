@@ -1,0 +1,3 @@
+### Ajouté
+
+- Changements EDR : acceptation des évolutions sur les fiches existantes depuis l'écran *Changements EDR* et `POST /edr/changements/accepter` (nom changé à l'unité ou en lot via un identifiant interne libre, jamais pour un mobile ; série apparue ou changée à l'unité avec contrôle d'unicité ; rattachement à confirmer à l'unité sans modifier la fiche ; résolution de série en double par choix explicite parmi les candidats recalculés sous verrou, sans valeur par défaut). Refus 422 si un lot inclut une série, un rattachement ou un conflit ; refus neutre 404 hors portée d'entité ; gestion multi-propositions par machine ; journalisation scellée avant/après sans nom de personne.

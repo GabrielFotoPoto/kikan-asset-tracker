@@ -30,6 +30,8 @@ import {
   droitsChangementsEdr,
   estConflitChangement,
   estGenreAcceptable,
+  estGenreChoixFiche,
+  estGenreGroupable,
   estPreselectionnable,
   extraireBilanConflit409,
   fichesKikanPourProposition,
@@ -38,6 +40,8 @@ import {
   libelleMachineDecision,
   retirerLignesTraiteesSelection,
   validerAcceptation,
+  validerAcceptationEvolution,
+  validerAcceptationNoms,
 } from "./edrChangements.js";
 import { routeVisible } from "./nav.js";
 import fr from "./i18n/fr.js";
@@ -87,11 +91,52 @@ test("droits : changements EDR et route /changements-edr reserves au role inform
   assert.equal(routeVisible("/changements-edr", "demandeur"), false);
 });
 
-test("genres acceptables PR 3 : seule nouvelle_machine a un bouton Accepter", () => {
-  assert.equal(estGenreAcceptable("nouvelle_machine"), true);
-  for (const g of ["nom_change", "serie_changee", "rattachement", "serie_double", "plus_vue"]) {
-    assert.equal(estGenreAcceptable(g), false, `${g} ne doit pas etre acceptable en PR 3`);
+test("genres acceptables et groupables PR 4 : nouvelles, noms, series, rattachements, conflits", () => {
+  for (const g of ["nouvelle_machine", "nom_change", "serie_changee", "rattachement", "serie_double"]) {
+    assert.equal(estGenreAcceptable(g), true, `${g} doit etre acceptable en PR 4`);
   }
+  assert.equal(estGenreAcceptable("plus_vue"), false, "plus_vue ne doit jamais etre acceptable");
+  assert.equal(estGenreGroupable("nouvelle_machine"), true);
+  assert.equal(estGenreGroupable("nom_change"), true);
+  for (const g of ["serie_changee", "rattachement", "serie_double", "plus_vue"]) {
+    assert.equal(estGenreGroupable(g), false, `${g} ne doit jamais etre groupable`);
+  }
+});
+
+test("PR 4 : validerAcceptationEvolution (unitaire, choix obligatoire sans defaut sur conflit) et validerAcceptationNoms", () => {
+  const pNom = prop({ id_edr: "e-nom", genre: "nom_change", asset_id: 1, avant: "ZZ-A", apres: "ZZ-B" });
+  const pSer = prop({ id_edr: "e-ser", genre: "serie_changee", asset_id: 1, avant: "SN-1", apres: "SN-2" });
+  const pRat1 = prop({ id_edr: "e-r1", genre: "rattachement", asset_id: 1, candidats_asset_ids: [1] });
+  const pRat2 = prop({ id_edr: "e-r2", genre: "rattachement", asset_id: null, candidats_asset_ids: [1, 2] });
+  const pDbl = prop({ id_edr: "e-dbl", genre: "serie_double", asset_id: null, candidats_asset_ids: [3, 4] });
+  const pVue = prop({ id_edr: "e-vue", genre: "plus_vue", asset_id: 1 });
+
+  assert.equal(estGenreChoixFiche(pDbl), true);
+  assert.equal(estGenreChoixFiche(pRat2), true);
+  assert.equal(estGenreChoixFiche(pRat1), false);
+  assert.equal(estGenreChoixFiche(pNom), false);
+
+  assert.equal(validerAcceptationEvolution(pVue).ok, false);
+  assert.equal(validerAcceptationEvolution(pDbl, { assetIdChoisi: "" }).code, "fiche");
+  assert.equal(validerAcceptationEvolution(pDbl, { assetIdChoisi: 999 }).code, "fiche");
+  const okDbl = validerAcceptationEvolution(pDbl, { assetIdChoisi: "3" });
+  assert.equal(okDbl.ok, true);
+  assert.deepEqual(okDbl.payload, {
+    lignes: [{ source_id: 1, id_edr: "e-dbl", genre: "serie_double", empreinte: EMPREINTE_A, asset_id: 3 }],
+  });
+
+  const okSer = validerAcceptationEvolution(pSer);
+  assert.equal(okSer.ok, true);
+  assert.deepEqual(okSer.payload, {
+    lignes: [{ source_id: 1, id_edr: "e-ser", genre: "serie_changee", empreinte: EMPREINTE_A }],
+  });
+
+  assert.equal(validerAcceptationNoms([pNom, pSer]).code, "genre");
+  const okNoms = validerAcceptationNoms([pNom]);
+  assert.equal(okNoms.ok, true);
+  assert.deepEqual(okNoms.payload, {
+    lignes: [{ source_id: 1, id_edr: "e-nom", genre: "nom_change", empreinte: EMPREINTE_A }],
+  });
 });
 
 test("preselection : jamais pour serveur, VM, mobile sans serie ou a_classer", () => {
