@@ -35,6 +35,7 @@ import {
   avecVerrouSynchrone,
   champsImportEdr,
   conservationEdrReduite,
+  correspondanceOuModifiee,
   corpsSynchroApiEdr,
   derniereLectureSources,
   doitDemarrerSondageApi,
@@ -46,6 +47,7 @@ import {
   messageAlerteReductionApi,
   messageErreurActionApiEdr,
   messageFinSynchroApi,
+  normaliserCleOuEdr,
   normaliserIdsTypesEdr,
   peutLancerApercuEdr,
   peutTesterOuSynchroniserApi,
@@ -56,6 +58,7 @@ import {
   sourcesDuModeEdr,
   totauxSources,
   typesMaterielAffichablesEdr,
+  validerCorrespondanceOuEdr,
   validerReglagesEdr,
   variablesEnvManquantesEdr,
 } from "./edrSource.js";
@@ -998,4 +1001,56 @@ test("enregistrerReglagesEdr : deux baisses confirmees ensemble et envoyees avec
     conservation_sans_lecture_jours: 45,
     conservation_sans_lecture_jours_actuelle: 90,
   });
+});
+
+test("Etape 6 (C28) : normalisation cle OU (DN, virgule echappee, chemin) et validation correspondance_ou", () => {
+  assert.equal(
+    normaliserCleOuEdr("OU=Portables, OU=Postes, DC=exemple, DC=test"),
+    "dn:ou=portables,ou=postes,dc=exemple,dc=test",
+  );
+  assert.equal(
+    normaliserCleOuEdr("OU=Postes\\, atelier,DC=exemple,DC=test"),
+    "dn:ou=postes\\, atelier,dc=exemple,dc=test",
+  );
+  assert.equal(normaliserCleOuEdr("Postes\\Portables"), "path:postes/portables");
+
+  const ok = validerCorrespondanceOuEdr([
+    { ou: "OU=Postes\\, atelier,DC=exemple,DC=test", type_id: 2 },
+    { ou: "OU=Portables,OU=Postes,DC=exemple,DC=test", type_id: 1 },
+  ]);
+  assert.equal(ok.valide, true);
+  assert.equal(ok.valeurs.length, 2);
+
+  // Doublon a casse differente
+  const doublon = validerCorrespondanceOuEdr([
+    { ou: "OU=Postes,DC=exemple,DC=test", type_id: 1 },
+    { ou: "ou = postes , dc = exemple , dc = test", type_id: 2 },
+  ]);
+  assert.equal(doublon.valide, false);
+  assert.ok(doublon.erreurs[1]);
+
+  // Vide, invisible, type manquant
+  const inv = validerCorrespondanceOuEdr([
+    { ou: "   ", type_id: 1 },
+    { ou: "OU=Test\u200b,DC=exemple,DC=test", type_id: null },
+  ]);
+  assert.equal(inv.valide, false);
+  assert.ok(inv.erreurs[0]);
+  assert.ok(inv.erreurs[1]);
+  assert.ok(inv.erreurs.type_1);
+
+  assert.equal(
+    correspondanceOuModifiee(
+      [{ ou: "OU=Postes,DC=exemple,DC=test", type_id: 1 }],
+      [{ ou: "OU=Postes,DC=exemple,DC=test", type_id: 1 }],
+    ),
+    false,
+  );
+  assert.equal(
+    correspondanceOuModifiee(
+      [{ ou: "OU=Postes,DC=exemple,DC=test", type_id: 1 }],
+      [{ ou: "OU=Postes,DC=exemple,DC=test", type_id: 2 }],
+    ),
+    true,
+  );
 });

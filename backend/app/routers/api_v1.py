@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.98.0"
+API_V1_VERSION = "1.99.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -7134,6 +7134,8 @@ def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_ru
     auth.need("edr_ecriture")
     _exiger_portee_globale(auth)
     valeurs = data.model_dump(exclude_unset=True)
+    if "correspondance_ou" in valeurs:
+        edr_socle.verrouiller_brique(session)
     appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
     avant = edr_socle.lire_reglages(session)
     reglages = edr_socle.enregistrer_reglages(session, valeurs)

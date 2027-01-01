@@ -40,7 +40,7 @@ TABLES = (
     ("edr_machine_logiciels", EdrMachineLogiciel),
 )
 COLONNES_INTERDITES = {"ip", "adresse_ip", "mac", "adresse_mac", "utilisateur", "last_user", "compte_utilisateur"}
-COLONNES_POST_0058 = {"edr_machines": {"os_type", "os_version"}}
+COLONNES_POST_0058 = {"edr_machines": {"os_type", "os_version", "type_propose_id"}}
 
 
 def _colonnes(c, table) -> set[str]:

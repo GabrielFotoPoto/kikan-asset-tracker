@@ -28,7 +28,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, delete, exists, func, or_, text, update
 from sqlmodel import Session, col, select
 
-from . import appsettings, netguard
+from . import appsettings, edr_moteur, netguard
 from .audit import audit_scelle
 from .models import AssetType, EdrDecision, EdrMachine, EdrMachineCve, EdrMachineLogiciel, EdrSuivi, utcnow
 from .ordre_verrous import verrouiller_edr_machines
@@ -51,6 +51,7 @@ CLE_MAX_CVES_PAR_MACHINE = "edr_max_cves_par_machine"
 CLE_MAX_CVES_TOTAL = "edr_max_cves_total"
 CLE_MAX_LOGICIELS_PAR_MACHINE = "edr_max_logiciels_par_machine"
 CLE_TYPES_SUIVIS = "edr_types_materiel_suivis"
+CLE_CORRESPONDANCE_OU = "edr_correspondance_ou"
 # Date (UTC) de la derniere coupure de l'EDR ou d'un mode ; ecrite par le serveur, hors CHAMPS_AUTORISES.
 CLE_COUPURE_LE = "edr_coupure_le"
 
@@ -132,7 +133,16 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
     ),
 }
 CHAMPS_AUTORISES = frozenset(
-    {"actif", "mode", "url_api", "lire_cves", "lire_logiciels", "types_materiel_suivis_ids", *REGLAGES_ENTIERS.keys()}
+    {
+        "actif",
+        "mode",
+        "url_api",
+        "lire_cves",
+        "lire_logiciels",
+        "types_materiel_suivis_ids",
+        "correspondance_ou",
+        *REGLAGES_ENTIERS.keys(),
+    }
 )
 CLES_REGLAGES: tuple[str, ...] = tuple(
     sorted(
@@ -143,6 +153,7 @@ CLES_REGLAGES: tuple[str, ...] = tuple(
             CLE_LIRE_CVES,
             CLE_LIRE_LOGICIELS,
             CLE_TYPES_SUIVIS,
+            CLE_CORRESPONDANCE_OU,
             CLE_COUPURE_LE,
             *(spec[0] for spec in REGLAGES_ENTIERS.values()),
         )
@@ -339,6 +350,44 @@ def types_materiel_suivis_noms(session: Session) -> set[str]:
     return {n.strip().lower() for n in noms if n and n.strip()}
 
 
+def correspondance_ou(session: Session) -> list[dict]:
+    """Liste des regles {ou, type_id} dont le type existe encore (y compris desactive)."""
+    brut = appsettings.get(session, CLE_CORRESPONDANCE_OU)
+    if not brut:
+        return []
+    try:
+        donnees = json.loads(brut)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(donnees, list):
+        return []
+    propres: list[dict] = []
+    ids: set[int] = set()
+    for item in donnees[: edr_moteur.MAX_REGLES_CORRESPONDANCE_OU]:
+        if not isinstance(item, dict):
+            continue
+        ou = item.get("ou")
+        tid = item.get("type_id")
+        if (
+            not isinstance(ou, str)
+            or not ou.strip()
+            or isinstance(tid, bool)
+            or not isinstance(tid, int)
+            or not (1 <= tid <= 2_147_483_647)
+        ):
+            continue
+        propres.append({"ou": ou.strip(), "type_id": tid})
+        ids.add(tid)
+    if not ids:
+        return []
+    existants = {
+        int(i)
+        for i in session.exec(select(AssetType.id).where(col(AssetType.id).in_(ids))).all()
+        if i is not None
+    }
+    return [r for r in propres if r["type_id"] in existants]
+
+
 def lire_reglages(session: Session) -> dict:
     """Renvoie l'ensemble des reglages globaux de la source EDR."""
     resultat: dict = {
@@ -348,6 +397,7 @@ def lire_reglages(session: Session) -> dict:
         "lire_cves": lire_cves_actif(session),
         "lire_logiciels": lire_logiciels_actif(session),
         "types_materiel_suivis_ids": types_materiel_suivis_ids(session),
+        "correspondance_ou": correspondance_ou(session),
     }
     for champ in REGLAGES_ENTIERS:
         resultat[champ] = _lire_entier_reglage(session, champ)
@@ -461,6 +511,50 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
                 raise HTTPException(422, "Un ou plusieurs types de matériel choisis sont introuvables")
         ecritures.append((CLE_TYPES_SUIVIS, json.dumps(ids_tries, separators=(",", ":"))))
 
+    effacer_types_proposes = False
+    if "correspondance_ou" in valeurs:
+        brut_corr = valeurs["correspondance_ou"]
+        if not isinstance(brut_corr, list) or len(brut_corr) > edr_moteur.MAX_REGLES_CORRESPONDANCE_OU:
+            raise HTTPException(
+                422,
+                "correspondance_ou doit contenir au plus 100 règles",
+            )
+        regles_propres: list[dict] = []
+        cles_vues: set[str] = set()
+        ids_corr: set[int] = set()
+        for item in brut_corr:
+            if not isinstance(item, dict):
+                raise HTTPException(422, "Règle de correspondance OU invalide")
+            ou_brut = item.get("ou")
+            tid = item.get("type_id")
+            if not isinstance(ou_brut, str) or edr_moteur.contient_caracteres_interdits_ou(ou_brut):
+                raise HTTPException(422, "Motif d'unité d'organisation invalide")
+            ou_propre = ou_brut.strip()
+            if not ou_propre or len(ou_propre) > edr_moteur.MAX_LONGUEUR_MOTIF_OU:
+                raise HTTPException(422, "Motif d'unité d'organisation vide ou trop long (255 caractères maximum)")
+            cle_norm = edr_moteur.cle_normalisee_ou(ou_propre)
+            if not cle_norm:
+                raise HTTPException(422, "Motif d'unité d'organisation invalide")
+            if cle_norm in cles_vues:
+                raise HTTPException(422, "Doublon d'unité d'organisation dans la correspondance")
+            cles_vues.add(cle_norm)
+            if isinstance(tid, bool) or not isinstance(tid, int) or not (1 <= tid <= 2_147_483_647):
+                raise HTTPException(422, "Un ou plusieurs types de matériel choisis sont introuvables")
+            ids_corr.add(tid)
+            regles_propres.append({"ou": ou_propre, "type_id": tid})
+        if ids_corr:
+            existants_corr = {
+                int(i)
+                for i in session.exec(select(AssetType.id).where(col(AssetType.id).in_(ids_corr))).all()
+                if i is not None
+            }
+            if len(existants_corr) != len(ids_corr):
+                raise HTTPException(422, "Un ou plusieurs types de matériel choisis sont introuvables")
+        avant_corr = correspondance_ou(session)
+        if regles_propres != avant_corr:
+            effacer_types_proposes = True
+        ecritures.append((CLE_CORRESPONDANCE_OU, json.dumps(regles_propres, separators=(",", ":"))))
+
     coupe_l_edr = valeurs.get("actif") is False and source_active(session)
     change_de_mode = "mode" in valeurs and valeurs["mode"] != mode_source(session)
     if coupe_l_edr or change_de_mode:
@@ -468,6 +562,13 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
 
     for cle, texte in ecritures:
         appsettings.put(session, cle, texte)
+
+    if effacer_types_proposes:
+        ids_a_raz = verrouiller_edr_machines(session, col(EdrMachine.type_propose_id).is_not(None))
+        if ids_a_raz:
+            session.execute(
+                update(EdrMachine).where(col(EdrMachine.id).in_(ids_a_raz)).values(type_propose_id=None)
+            )
     return lire_reglages(session)
 
 
