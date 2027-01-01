@@ -49,7 +49,7 @@ from .catalogs import nom_actif
 from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
 from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
-                     Confirmation, CoutRemplacement, Entite, ExternalLink, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service,
+                     Confirmation, CoutRemplacement, Entite, ExternalLink, ImportLot, Policy, Poste, PosteDemande, PreparationMouvement, RevokedToken, Service,
                      Ticket, TicketCorrectif, TicketNature, User, UserApplication, utcnow)
 from .scope import Scope, compute_scope
 
@@ -71,7 +71,8 @@ MESSAGES = {
 }
 OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user",
          "materiel_correction": "asset", "besoins": "besoin", "besoins_correction": "besoin", "statuts": "besoin",
-         "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise", "acces": "acces_applicatif",
+         "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise",
+         "echanges_preparations": "preparation_mouvement", "restitutions_preparations": "preparation_mouvement", "acces": "acces_applicatif",
          "retraits_acces": "acces_applicatif", "echeances": "asset",
          "application_creation": "application", "application_modification": "application", "application_suppression": "application",
          "nature_creation": "nature_ticket", "nature_modification": "nature_ticket", "parametres_tickets": "parametre_ticket",
@@ -98,7 +99,8 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}, **regles.comptes_entites.OBJET_DU_GENRE}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "materiel_correction": Asset, "besoins": Besoin, "besoins_correction": Besoin, "statuts": Besoin,
-          "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
+          "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment,
+          "echanges_preparations": PreparationMouvement, "restitutions_preparations": PreparationMouvement, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
           "application_creation": Application, "application_modification": Application, "application_suppression": Application,
           "nature_creation": TicketNature, "nature_modification": TicketNature, "parametres_tickets": None,
@@ -1380,6 +1382,16 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     if genre == "remises":
         item = RemiseIn.model_validate({c: contenu.get(c) for c in RemiseIn.model_fields}).model_dump()
         return remise_api.creer_remise(session, systeme, portee, item, profil=_role(account), acteur=acteur)
+    if genre == "echanges_preparations":
+        from . import preparations_api
+        from .routers.api_v1 import PreparationEchangeIn
+        item = PreparationEchangeIn.model_validate({c: contenu.get(c) for c in PreparationEchangeIn.model_fields}).model_dump()
+        return preparations_api.creer_preparation_echange(session, systeme, portee, item, profil=_role(account), acteur=acteur)
+    if genre == "restitutions_preparations":
+        from . import preparations_api
+        from .routers.api_v1 import PreparationRestitutionIn
+        item = PreparationRestitutionIn.model_validate({c: contenu.get(c) for c in PreparationRestitutionIn.model_fields}).model_dump()
+        return preparations_api.creer_preparation_restitution(session, systeme, portee, item, profil=_role(account), acteur=acteur)
     if genre == "non_restitutions":
         item = NonRestitutionIn.model_validate({c: contenu.get(c) for c in NonRestitutionIn.model_fields}).model_dump()
         return remise_api.constater(session, portee, int(contenu["remise_id"]), item, profil=_role(account))
@@ -1579,7 +1591,7 @@ def _salaries_vises(session: Session, genre: str, conf: Confirmation) -> list[in
     if genre == "non_restitutions":
         remise = session.get(Assignment, conf.objet_id) if conf.objet_id else None
         return [remise.user_id] if remise is not None else []
-    if genre == "remises":
+    if genre in ("remises", "echanges_preparations", "restitutions_preparations"):
         token = session.get(ApiToken, conf.token_id)
         ext = contenu.get("salarie_id_externe")
         lien = integration.get_link(session, _systeme(token, conf), "user", ext) if token is not None and ext else None
@@ -1867,6 +1879,8 @@ def purger(session: Session, maintenant: datetime | None = None) -> dict:
         session.delete(conf)
         supprimees += 1
     session.flush()
+    from . import preparations_service
+    preparations_service.expirer_et_purger(session, maintenant=maintenant)
     delegations_restantes = set(session.exec(select(Confirmation.delegation_id).distinct()).all())
     for d in session.exec(
         select(ApiDelegation).where(

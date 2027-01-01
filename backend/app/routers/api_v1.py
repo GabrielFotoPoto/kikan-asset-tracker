@@ -39,7 +39,7 @@ from .. import (acces_api, acces_regles, acces_service, anti_flood, apparence_ch
                 besoins_api, confirmation_regles as regles, confirmations, depart_api, depart_regles, depart_service,
                 accueil_service, campagnes, correctifs, durees_reglages, edr_propositions, echeance_api, echeance_regles, expediteur_inconnu,
                integration, parametrage_api, parametrage_regles, parametrage_service,
-               pdf_template, postes, postes_api, postes_demandes, recherche, referentiels, remise_api, remise_regles,
+               pdf_template, postes, postes_api, postes_demandes, preparations_api, recherche, referentiels, remise_api, remise_regles,
                plafond_tickets, remise_service, resultats, tickets as tickets_svc, tickets_securite_api, tickets_suivi_api)
 from ..accents import echapper_like, replier, sql_replier
 from ..asset_catalog import AssetCatalog
@@ -65,8 +65,8 @@ from .. import correctifs_import
 from .correctifs import ActualisationIn, ApercuCorrectifIn, CorrectifImportIn
 from ..lecture_minimisee import voit_service_et_dates
 from ..models import (MOTIFS_NON_RESTITUTION, ApiTokenScope, Application, Asset, AssetStatus, Assignment, AssignmentAsset, Besoin,
-                      CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, Ticket, TicketComment,
-                      TicketCorrectif, TicketNature, User, utcnow)
+                      CoutRemplacement, EmployeeStatus, Entite, ExternalLink, HorodatageUTC, PosteDemande, PreparationMouvement,
+                      Ticket, TicketComment, TicketCorrectif, TicketNature, User, utcnow)
 from ..scope import restreindre_entite
 from .arrivee import parcours_arrivee
 from . import assets as assets_ui, previsions, renouvellements, reports, stats, tickets as tickets_ui
@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.97.0"
+API_V1_VERSION = "1.99.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -758,6 +758,59 @@ class RemiseCreeeOut(BaseModel):
     charte_jointe: bool = Field(description="Charte qui s'applique a l'entite du salarie, jointe d'office si elle existe")
     confirmation: ConfirmationProposeeOut | None = Field(default=None, description=(
         "Jeton assistant seulement, simulation d'une creation : confirmation a faire valider par la personne"))
+
+
+class AncienPreparationIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    asset_id: Id
+    destination: Literal["rendu", "stock", "reforme"] = "rendu"
+
+
+class PreparationEchangeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id_externe: str = Field(min_length=1, max_length=100)
+    salarie_id_externe: str = Field(min_length=1, max_length=100)
+    nouveaux_ids: list[Id] = Field(min_length=1, max_length=50)
+    anciens: list[AncienPreparationIn] = Field(min_length=1, max_length=50)
+    besoin_ids: list[Id] = Field(default_factory=list, max_length=50)
+    joindre_charte: bool = False
+    policy_id: Id | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+class PreparationRestitutionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id_externe: str = Field(min_length=1, max_length=100)
+    salarie_id_externe: str = Field(min_length=1, max_length=100)
+    asset_ids: list[Id] | None = Field(default=None, min_length=1, max_length=50)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class AncienPreparationOut(BaseModel):
+    asset_id: int
+    destination: Literal["rendu", "stock", "reforme"]
+
+
+class PreparationOut(BaseModel):
+    id: int | None
+    id_externe: str | None
+    salarie_id_externe: str | None
+    entite_code: str | None
+    type: Literal["echange", "restitution"]
+    statut: Literal["a_signer", "signee", "annulee", "expiree"]
+    nouveaux_ids: list[int]
+    anciens: list[AncienPreparationOut]
+    besoin_ids: list[int]
+    charte_jointe: bool
+    cree_le: HorodatageUTC
+    expire_le: HorodatageUTC
+    assignment_id: int | None = None
+
+
+class PreparationCreeeOut(PreparationOut):
+    simulation: bool
+    resultat: Literal["cree", "inchange"]
+    confirmation: ConfirmationProposeeOut | None = None
 
 
 class MaterielRemiseOut(BaseModel):
@@ -1720,6 +1773,157 @@ def constater_non_restitution_v1(data: NonRestitutionIn, remise_id: int = Path(g
                    "cloture_du_depart": resultat["cloture_du_depart"]}
         reponse["confirmation"] = _proposer(session, auth, "non_restitutions", contenu, resultats.MODIFIE, resultat["id"],
                                             resultat["etat"], entite_id=resultat["entite_id"])
+    return reponse
+
+
+@router.post("/echanges/preparations", response_model=PreparationCreeeOut, response_model_exclude_unset=True,
+             summary="Preparer un echange de materiel a signer sur tablette dans Kikan",
+             description=("Ne modifie ni le stock ni les besoins avant la signature humaine. Reserve a l'informatique : "
+                          "jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403."),
+             responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
+                                 404: INTROUVABLE + " (salarie ou materiel)",
+                                 409: "Salarie sorti, materiel indisponible ou deja dans une preparation active",
+                                 422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("remises_ecriture"))
+def preparer_echange_v1(data: PreparationEchangeIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                        session: Session = Depends(get_session)):
+    auth.need("remises_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _id_externe_propre(data.id_externe)
+    _id_externe_propre(data.salarie_id_externe)
+    item = _normaliser_assistant(session, auth, "echanges_preparations", data.model_dump())
+    profil = _profil(auth, remise_regles.PROFIL_OUTIL)
+    resultat = _appliquer(
+        session,
+        lambda: preparations_api.creer_preparation_echange(
+            session, auth.systeme, auth.scope, item, profil=profil, acteur=auth.actor
+        ),
+        dry_run,
+    )
+    cree = resultat["resultat"] == "cree"
+    audit(auth.actor, "api_preparation_echange_simulation" if dry_run else "api_preparation_echange",
+          target=None if dry_run and cree else f"preparations/{resultat['id']}",
+          detail=f"{resultat['resultat']}, {len(resultat['nouveaux_ids'])} nouveau(x), {len(resultat['anciens'])} ancien(s)")
+    reponse = {
+        "simulation": dry_run, "resultat": resultat["resultat"],
+        "id": None if dry_run and cree else resultat["id"],
+        "id_externe": data.id_externe, "salarie_id_externe": data.salarie_id_externe,
+        "entite_code": resultat["entite_code"], "type": resultat["type"], "statut": resultat["statut"],
+        "nouveaux_ids": resultat["nouveaux_ids"], "anciens": resultat["anciens"],
+        "besoin_ids": resultat["besoin_ids"], "charte_jointe": resultat["charte_jointe"],
+        "cree_le": resultat["cree_le"], "expire_le": resultat["expire_le"],
+        "assignment_id": resultat["assignment_id"],
+    }
+    if auth.assistant and cree:
+        contenu = PreparationEchangeIn.model_validate(item).model_dump(mode="json")
+        reponse["confirmation"] = _proposer(session, auth, "echanges_preparations", contenu, resultats.CREE, None,
+                                            resultat["etat"], entite_id=resultat["entite_id"])
+    return reponse
+
+
+@router.post("/restitutions/preparations", response_model=PreparationCreeeOut, response_model_exclude_unset=True,
+             summary="Preparer une restitution de materiel a signer sur tablette dans Kikan",
+             description=("Ne modifie pas le stock avant la signature humaine. Reserve a l'informatique : "
+                          "jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403."),
+             responses=_erreurs({403: ECRITURE_REFUSEE + " ; jeton outil, ou personne qui n'est pas de l'informatique",
+                                 404: INTROUVABLE + " (salarie ou materiel)",
+                                 409: "Aucun materiel a restituer ou deja dans une preparation active",
+                                 422: "Donnees invalides", 429: TROP_EN_ATTENTE}),
+             openapi_extra=_droit("remises_ecriture"))
+def preparer_restitution_v1(data: PreparationRestitutionIn, dry_run: bool = False, auth: ApiAuth = Depends(api_auth),
+                            session: Session = Depends(get_session)):
+    auth.need("remises_ecriture")
+    _refuser_assistant_hors_simulation(auth, dry_run)
+    _id_externe_propre(data.id_externe)
+    _id_externe_propre(data.salarie_id_externe)
+    item = _normaliser_assistant(session, auth, "restitutions_preparations", data.model_dump())
+    profil = _profil(auth, remise_regles.PROFIL_OUTIL)
+    resultat = _appliquer(
+        session,
+        lambda: preparations_api.creer_preparation_restitution(
+            session, auth.systeme, auth.scope, item, profil=profil, acteur=auth.actor
+        ),
+        dry_run,
+    )
+    cree = resultat["resultat"] == "cree"
+    audit(auth.actor, "api_preparation_restitution_simulation" if dry_run else "api_preparation_restitution",
+          target=None if dry_run and cree else f"preparations/{resultat['id']}",
+          detail=f"{resultat['resultat']}, {len(resultat['anciens'])} materiel(s)")
+    reponse = {
+        "simulation": dry_run, "resultat": resultat["resultat"],
+        "id": None if dry_run and cree else resultat["id"],
+        "id_externe": data.id_externe, "salarie_id_externe": data.salarie_id_externe,
+        "entite_code": resultat["entite_code"], "type": resultat["type"], "statut": resultat["statut"],
+        "nouveaux_ids": resultat["nouveaux_ids"], "anciens": resultat["anciens"],
+        "besoin_ids": resultat["besoin_ids"], "charte_jointe": resultat["charte_jointe"],
+        "cree_le": resultat["cree_le"], "expire_le": resultat["expire_le"],
+        "assignment_id": resultat["assignment_id"],
+    }
+    if auth.assistant and cree:
+        contenu = PreparationRestitutionIn.model_validate(item).model_dump(mode="json")
+        reponse["confirmation"] = _proposer(session, auth, "restitutions_preparations", contenu, resultats.CREE, None,
+                                            resultat["etat"], entite_id=resultat["entite_id"])
+    return reponse
+
+
+@router.get("/preparations-signature", response_model=list[PreparationOut],
+            summary="Lister les preparations d'echange et de restitution (sans nom du salarie)",
+            responses=_erreurs({403: DROIT_INSUFFISANT}),
+            openapi_extra=_droit("remises_lecture"))
+def lister_preparations_v1(
+    request: Request,
+    salarie_id_externe: str | None = None,
+    statut: Literal["a_signer", "signee", "annulee", "expiree"] | None = None,
+    type: Literal["echange", "restitution"] | None = None,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    auth: ApiAuth = Depends(api_auth),
+    session: Session = Depends(get_session),
+):
+    auth.need("remises_lecture")
+    q = select(PreparationMouvement).join(User, User.id == PreparationMouvement.user_id)
+    if not auth.scope.globale:
+        if not auth.scope.ids:
+            return []
+        q = q.where(User.entite_id.in_(auth.scope.ids))
+    if salarie_id_externe:
+        _id_externe_propre(salarie_id_externe)
+        lien = integration.get_link(session, auth.systeme, "user", salarie_id_externe)
+        if lien is None:
+            return []
+        q = q.where(PreparationMouvement.user_id == lien.kikan_id)
+    if type:
+        q = q.where(PreparationMouvement.type == type)
+    if statut == "a_signer":
+        q = q.where(PreparationMouvement.statut == "a_signer", PreparationMouvement.expire_le > utcnow())
+    elif statut == "expiree":
+        q = q.where(
+            (PreparationMouvement.statut == "expiree")
+            | ((PreparationMouvement.statut == "a_signer") & (PreparationMouvement.expire_le <= utcnow()))
+        )
+    elif statut:
+        q = q.where(PreparationMouvement.statut == statut)
+    rows = session.exec(q.order_by(PreparationMouvement.id.desc()).offset(offset).limit(limit)).all()
+    reponse = preparations_api.vues(session, auth.systeme, rows)
+    _tracer_salaries(auth, request, "api_preparations_lecture", [p.user_id for p in rows], lignes=len(reponse),
+                     filtre=salarie_id_externe is not None or statut is not None or type is not None)
+    return reponse
+
+
+@router.get("/preparations-signature/{preparation_id}", response_model=PreparationOut,
+            summary="Lire une preparation d'echange ou de restitution",
+            responses=_erreurs({403: DROIT_INSUFFISANT, 404: "Préparation introuvable"}),
+            openapi_extra=_droit("remises_lecture"))
+def lire_preparation_v1(request: Request, preparation_id: int = Path(ge=1, le=2_147_483_647),
+                        auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
+    auth.need("remises_lecture")
+    try:
+        prep, _ = preparations_api.preparation_visible(session, auth.scope, preparation_id)
+    except arrivees.Refus as exc:
+        raise HTTPException(exc.code, exc.message) from exc
+    reponse = preparations_api.vues(session, auth.systeme, [prep])[0]
+    _tracer_salaries(auth, request, "api_preparation_lecture", [prep.user_id], lignes=1,
+                     cible=prep.id, objet="preparations-signature")
     return reponse
 
 

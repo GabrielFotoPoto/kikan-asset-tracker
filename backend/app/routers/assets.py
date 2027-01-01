@@ -25,14 +25,14 @@ from ..auth import get_current_account, writer_guard
 from ..asset_catalog import AssetCatalog
 from ..plafond_recherche import plafond_recherche
 from ..audit import audit_en_file, audit_scelle, sceller, trace
-from .. import correctifs_appareils, integration
+from .. import correctifs_appareils, integration, preparations_service
 from ..catalogs import canonical_type
 from ..db import get_session
 from ..models import Account, Asset, AssetBase, AssetStatus, AssetType, AssignmentAsset, EcheanceReport, Entite
 from ..scope import Scope, require_in_scope, scope_dep
 from ..rules import audit_change, changed_fields, count, refuse_delete, taken
 from .. import regles_materiel
-from ..notes_materiel import AssetLu, actif_lu, actifs_listes, colonnes_liste_actif
+from ..notes_materiel import AssetLu, actif_lu, actifs_listes, colonnes_liste_actif, voit_notes
 
 router = APIRouter(
     prefix="/assets", tags=["assets"],
@@ -48,12 +48,35 @@ def list_assets(
     scope: Scope = Depends(scope_dep),
     account: Account = Depends(get_current_account),
 ):
+    voir_it = voit_notes(account)
+    if not voir_it:
+        stmt = scope.where(
+            select(*[getattr(Asset, c) for c in colonnes_liste_actif(account.role)],
+                   preparations_service.sous_requete_badge(Asset.id).label("_prep_type")),
+            Asset.entite_id,
+        )
+        if entite_id is not None:
+            stmt = stmt.where(Asset.entite_id == entite_id)
+        if statut is not None:
+            stmt = stmt.where(Asset.statut == statut)
+        rows = session.exec(stmt).all()
+        items = actifs_listes(rows, account)
+        for item, row in zip(items, rows):
+            if getattr(row, "_prep_type", None):
+                item.preparation_active = {"type": row._prep_type}
+        return items
+
     stmt = scope.where(select(*[getattr(Asset, c) for c in colonnes_liste_actif(account.role)]), Asset.entite_id)
     if entite_id is not None:
         stmt = stmt.where(Asset.entite_id == entite_id)
     if statut is not None:
         stmt = stmt.where(Asset.statut == statut)
-    return actifs_listes(session.exec(stmt).all(), account)
+    items = actifs_listes(session.exec(stmt).all(), account)
+    badges = preparations_service.badges_actifs(session, [a.id for a in items], voir_salarie=True)
+    for item in items:
+        if item.id in badges:
+            item.preparation_active = badges[item.id]
+    return items
 
 
 @router.get("/retours-stock")
@@ -155,7 +178,11 @@ def visible_asset(session: Session, scope: Scope, asset_id: int) -> Asset:
 @router.get("/{asset_id}", response_model=AssetLu, response_model_exclude_unset=True)
 def get_asset(asset_id: int, session: Session = Depends(get_session), scope: Scope = Depends(scope_dep),
               account: Account = Depends(get_current_account)):
-    return actif_lu(visible_asset(session, scope, asset_id), account)
+    item = actif_lu(visible_asset(session, scope, asset_id), account)
+    badges = preparations_service.badges_actifs(session, [item.id], voir_salarie=voit_notes(account))
+    if item.id in badges:
+        item.preparation_active = badges[item.id]
+    return item
 
 
 @router.put("/{asset_id}", response_model=Asset)

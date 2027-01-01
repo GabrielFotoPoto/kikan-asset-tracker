@@ -89,6 +89,7 @@ def test_valeurs_par_defaut_sans_reglage():
         "conservation_technique_heures": 24,
         "jeton_duree_max_jours": 365,
         "jeton_duree_defaut_jours": 90,
+        "preparation_signature_validite_heures": 72,
     }
     assert durees_jetons_assistant.confirmation_validite_min(session) == 5
     assert durees_jetons_assistant.delegation_duree_max_min(session) == 30
@@ -114,6 +115,7 @@ def test_repli_sur_valeurs_illisibles_ou_hors_bornes(valeur_corrompue):
         "conservation_technique_heures": 24,
         "jeton_duree_max_jours": 365,
         "jeton_duree_defaut_jours": 90,
+        "preparation_signature_validite_heures": 72,
     }
 
 
@@ -125,6 +127,7 @@ def test_repli_hors_bornes_hautes_revient_au_defaut():
         durees_jetons_assistant.CLES["conservation_technique_heures"]: "169",
         durees_jetons_assistant.CLES["jeton_duree_max_jours"]: "366",
         durees_jetons_assistant.CLES["jeton_duree_defaut_jours"]: "366",
+        durees_jetons_assistant.CLES["preparation_signature_validite_heures"]: "721",
     })
     assert durees_jetons_assistant.lire(session) == {
         "confirmation_validite_min": 5,
@@ -133,6 +136,7 @@ def test_repli_hors_bornes_hautes_revient_au_defaut():
         "conservation_technique_heures": 24,
         "jeton_duree_max_jours": 365,
         "jeton_duree_defaut_jours": 90,
+        "preparation_signature_validite_heures": 72,
     }
 
 
