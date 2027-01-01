@@ -212,27 +212,28 @@ try:
 
     # Suppression salarie avec preparation active (409) puis annulee (204) sur PostgreSQL (FK actives)
     s_u, u_tmp = call("POST", "/users", {
-        "matricule": "ZZ-TEST-PG-SUPP", "nom": "Test", "prenom": "PgSupp",
-        "entite_id": entite_id, "statut": "actif",
+        "matricule": f"ZZ-TEST-PG-SUPP-{suf}", "nom": "Test", "prenom": "PgSupp",
+        "email": f"zz.pg.supp.{suf.lower()}@exemple.test", "entite_id": eid,
     }, token=adm)
     assert s_u in (200, 201), u_tmp
     u_tmp_id = u_tmp["id"]
     try:
         s_a_tmp, a_tmp = call("POST", "/assets", {
-            "type": "PC", "marque": "Test", "modele": "PG",
-            "numero_serie": "ZZ-TEST-PG-SN", "identifiant_interne": "ZZ-TEST-PG-AST",
-            "entite_id": entite_id, "statut": "en_stock",
+            "type": "PC portable", "marque": "Test", "modele": "PG",
+            "numero_serie": f"ZZ-TEST-PG-SN-{suf}", "identifiant_interne": f"ZZ-TEST-PG-AST-{suf}",
+            "entite_id": eid,
         }, token=adm)
         assert s_a_tmp in (200, 201), a_tmp
         a_tmp_id = a_tmp["id"]
         # Remise simple pour pouvoir preparer une restitution
         s_rem, _ = call("POST", "/assignments", {
-            "user_id": u_tmp_id, "asset_ids": [a_tmp_id], "besoin_ids": [], "joindre_charte": False,
+            "user_id": u_tmp_id, "asset_ids": [a_tmp_id], "sans_charte": True,
         }, token=adm)
         assert s_rem in (200, 201), s_rem
 
         with Session(engine) as sdb:
             from app import preparations_service
+            from app.models import User
             from app.scope import Scope
             u_obj = sdb.get(User, u_tmp_id)
             p_pg = preparations_service.creer_preparation_restitution(
@@ -250,14 +251,14 @@ try:
 
         # Cloture l'affectation pour ne garder que la preparation close comme blocage potentiel
         with Session(engine) as sdb:
-            from app.models import Assignment, AssignmentAsset, Asset
+            from app.models import Assignment, AssignmentAsset, Asset, AssetStatus
             for aa in sdb.exec(select(AssignmentAsset).where(AssignmentAsset.asset_id == a_tmp_id)).all():
                 sdb.delete(aa)
             for asg in sdb.exec(select(Assignment).where(Assignment.user_id == u_tmp_id)).all():
                 sdb.delete(asg)
             ast_obj = sdb.get(Asset, a_tmp_id)
             if ast_obj:
-                ast_obj.statut = "en_stock"
+                ast_obj.statut = AssetStatus.stock
                 sdb.add(ast_obj)
             sdb.commit()
 

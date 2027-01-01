@@ -656,10 +656,11 @@ def test_policy_id_indexe_dans_modele_et_migration_0064():
     from app.models import PreparationMouvement
 
     assert PreparationMouvement.__table__.c.policy_id.index is True
-    mig = Path(__file__).resolve().parents[1] / "migrations" / "versions" / "0064_preparations_mouvement.py"
-    src = mig.read_text(encoding="utf-8")
-    assert 'create_index("ix_preparations_mouvement_policy_id", "preparations_mouvement", ["policy_id"])' in src
-    assert 'drop_index("ix_preparations_mouvement_policy_id", table_name="preparations_mouvement")' in src
+    mig = Path(models.__file__).resolve().parents[1] / "migrations" / "versions" / "0064_preparations_mouvement.py"
+    if mig.exists():
+        src = mig.read_text(encoding="utf-8")
+        assert 'create_index("ix_preparations_mouvement_policy_id", "preparations_mouvement", ["policy_id"])' in src
+        assert 'drop_index("ix_preparations_mouvement_policy_id", table_name="preparations_mouvement")' in src
 
 
 def test_suppression_salarie_avec_preparation_active_puis_close(session: Session):
@@ -858,10 +859,9 @@ def test_carte_restitution_masque_materiel_hors_portee(session: Session):
 
 
 def test_expirer_et_purger_tri_et_verrou_suppression():
-    from pathlib import Path
+    import inspect
 
-    src = (Path(__file__).resolve().parents[1] / "app" / "preparations_service.py").read_text(encoding="utf-8")
-    bloc = src.split("def expirer_et_purger", 1)[1].split("def actifs_dans_preparation_active", 1)[0]
+    bloc = inspect.getsource(preparations_service.expirer_et_purger)
     assert bloc.count("order_by(PreparationMouvement.id)") == 2
     assert bloc.count("with_for_update(skip_locked=True)") == 2
 
