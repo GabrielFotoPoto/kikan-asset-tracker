@@ -137,6 +137,12 @@ const CAS_PLAFOND_PAR_MACHINE_EDR = [
     "500",
   ],
   [
+    "Plafond total de CVE atteint (200000) : augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
+    "edr_import_plafond_cves_total",
+    "Total CVE limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages). (limit: 200000)",
+    "200000",
+  ],
+  [
     "Plafond de logiciels par machine atteint (1500) : augmentez-le dans Paramétrage > Intégrations > Source EDR (ou via PUT /v1/edr/reglages).",
     "edr_import_plafond_logiciels_par_machine",
     "Per-machine software limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages). (limit: 1500)",
@@ -159,6 +165,10 @@ test("E2a : en anglais, un detail inattendu sur un code de plafond par machine n
   assert.equal(
     errorText(ex("Message inattendu (999)", "edr_import_plafond_cves_par_machine")),
     "Per-machine CVE limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages).",
+  );
+  assert.equal(
+    errorText(ex("Message inattendu (999)", "edr_import_plafond_cves_total")),
+    "Total CVE limit reached: increase it in Settings > Integrations > EDR source (or via PUT /v1/edr/reglages).",
   );
   assert.equal(
     errorText(ex("Message inattendu (999)", "edr_import_plafond_logiciels_par_machine")),

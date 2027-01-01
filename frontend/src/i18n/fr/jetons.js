@@ -681,6 +681,8 @@ export default {
   "jetons.edr.aide_duree_max_minutes": "Défaut : {defaut} min. De {min} à {max} min.",
   "jetons.edr.champ_max_cves_par_machine": "Plafond de CVE par machine",
   "jetons.edr.aide_max_cves_par_machine": "Nombre maximal de CVE distinctes retenues pour une même machine (défaut : {defaut}, de {min} à {max}).",
+  "jetons.edr.champ_max_cves_total": "Plafond total de CVE",
+  "jetons.edr.aide_max_cves_total": "Nombre maximal de CVE retenues sur l'ensemble d'une lecture API ou d'un import CSV (défaut : {defaut}, de {min} à {max}).",
   "jetons.edr.champ_max_logiciels_par_machine": "Plafond de logiciels par machine",
   "jetons.edr.aide_max_logiciels_par_machine": "Nombre maximal de logiciels distincts retenus pour une même machine (défaut : {defaut}, de {min} à {max}).",
   "jetons.edr.champ_parties_lues": "Données lues par l'API",

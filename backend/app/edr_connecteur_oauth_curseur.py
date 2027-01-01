@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
+import math
 import re
 import urllib.parse
 
@@ -288,6 +289,8 @@ class ConnecteurOAuthCurseur:
         partie: str,
         max_elements: int,
         filtres: dict | None = None,
+        message_plafond: str | None = None,
+        max_pages: int | None = None,
     ) -> Iterator[dict]:
         """Itere les elements page par page sans accumuler les reponses JSON brutes en memoire."""
         from . import edr_sync
@@ -296,8 +299,9 @@ class ConnecteurOAuthCurseur:
         curseurs_vus: set[str] = set()
         curseur: str | None = None
         total_attendu: int | None = None
+        limite_pages = MAX_PAGES_PAR_CHEMIN if max_pages is None else max_pages
 
-        for num_page in range(1, MAX_PAGES_PAR_CHEMIN + 1):
+        for num_page in range(1, limite_pages + 1):
             corps_dict: dict = {"page_size": page_size}
             if filtres:
                 corps_dict.update(filtres)
@@ -326,7 +330,9 @@ class ConnecteurOAuthCurseur:
                     raise edr_sync.StructureInattendueEdrError(f"Element invalide pour la partie {partie}")
                 nb_elements += 1
                 if nb_elements > max_elements:
-                    raise edr_sync.PlafondAtteintEdrError(f"Plafond atteint pour la partie {partie}")
+                    raise edr_sync.PlafondAtteintEdrError(
+                        message_plafond or f"Plafond atteint pour la partie {partie}"
+                    )
                 yield item
             del items
 
@@ -339,7 +345,7 @@ class ConnecteurOAuthCurseur:
             if suivant in curseurs_vus or suivant == curseur:
                 raise edr_sync.CurseurDejaVuEdrError(f"Curseur deja vu pour la partie {partie}")
             curseurs_vus.add(suivant)
-            if num_page >= MAX_PAGES_PAR_CHEMIN:
+            if num_page >= limite_pages:
                 raise edr_sync.PlafondAtteintEdrError(f"Plafond de pages atteint pour la partie {partie}")
             curseur = suivant
 
@@ -487,6 +493,7 @@ class ConnecteurOAuthCurseur:
         lire_cves: bool,
         lire_logiciels: bool,
         max_cves_par_machine: int = edr_import.MAX_CVES_PAR_MACHINE,
+        max_cves_total: int = edr_import.MAX_CVES_TOTAL,
         max_logiciels_par_machine: int = edr_import.MAX_LOGICIELS_PAR_MACHINE,
     ) -> CollecteEdrApi:
         """Collecte machines, puis CVE et/ou logiciels selon les parties actives."""
@@ -583,6 +590,7 @@ class ConnecteurOAuthCurseur:
         cves_machine_inconnue = 0
         if lire_cves:
             nb_cves_recues = 0
+            max_pages_cves = max(MAX_PAGES_PAR_CHEMIN, 2 * math.ceil(max_cves_total / PAGE_CVES))
             for item in self._iterer_elements(
                 client,
                 CHEMIN_CVES,
@@ -590,7 +598,9 @@ class ConnecteurOAuthCurseur:
                 page_size=PAGE_CVES,
                 cle_liste="results",
                 partie="CVE",
-                max_elements=edr_import.MAX_CVES_TOTAL,
+                max_elements=max_cves_total,
+                message_plafond=edr_import.message_plafond_total_cves(max_cves_total),
+                max_pages=max_pages_cves,
             ):
                 nb_cves_recues += 1
                 ep_id = _id_machine_strict(item.get("machine_id"))

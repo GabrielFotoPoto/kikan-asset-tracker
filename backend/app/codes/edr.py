@@ -138,6 +138,13 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
+            r"^Plafond total de CVE atteint \([0-9]+\) : "
+            r"augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT /v1/edr/reglages\)\.$"
+        ),
+        "edr_import_plafond_cves_total",
+    ),
+    (
+        re.compile(
             r"^Plafond de logiciels par machine atteint \([0-9]+\) : "
             r"augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT /v1/edr/reglages\)\.$"
         ),
