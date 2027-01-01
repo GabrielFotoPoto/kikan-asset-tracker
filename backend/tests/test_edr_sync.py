@@ -71,7 +71,7 @@ from app.models import (  # noqa: E402
     TicketCorrectif,
 )
 from app.scope import GLOBAL  # noqa: E402
-from test_edr_import import env_test  # noqa: F401, E402
+from test_edr_import import _creer_jeton, env_test  # noqa: F401, E402
 
 
 SECRET_CLIENT_ID = "zz-test-client-id-secret-999"
@@ -3447,5 +3447,61 @@ def test_plafond_cves_total_put_edr_reglages_droits_et_bornes(env_test):
         assert rep_invalide.status_code == 422
         with Session(engine) as s:
             assert edr_socle.max_cves_total(s) == 350_000
+
+
+def test_plafond_cves_total_put_v1_edr_reglages_droits_et_bornes(env_test):
+    """GIVEN la vraie route PUT /v1/edr/reglages WHEN valeur valide -> persistee ; hors bornes -> 422 ; sans portee/droit -> refusee."""
+    client = env_test["client"]
+    engine = env_test["engine"]
+    tok_complet = _creer_jeton(engine, ["edr_lecture", "edr_ecriture"], globale=True)
+    tok_lecture = _creer_jeton(engine, ["edr_lecture"], globale=True)
+    tok_restreint = _creer_jeton(engine, ["edr_lecture", "edr_ecriture"], globale=False)
+
+    # Valeur valide acceptee et persistee
+    rep_ok = client.put(
+        "/v1/edr/reglages",
+        headers={"Authorization": f"Bearer {tok_complet}"},
+        json={"max_cves_total": 450_000},
+    )
+    assert rep_ok.status_code == 200
+    assert rep_ok.json()["simulation"] is False
+    assert rep_ok.json()["max_cves_total"] == 450_000
+    with Session(engine) as s:
+        assert edr_socle.max_cves_total(s) == 450_000
+    rep_get = client.get(
+        "/v1/edr/reglages",
+        headers={"Authorization": f"Bearer {tok_lecture}"},
+    )
+    assert rep_get.status_code == 200
+    assert rep_get.json()["max_cves_total"] == 450_000
+
+    # Valeurs hors bornes refusees en 422, valeur precedente conservee
+    for hors_bornes in (9_999, 1_000_001):
+        rep_invalide = client.put(
+            "/v1/edr/reglages",
+            headers={"Authorization": f"Bearer {tok_complet}"},
+            json={"max_cves_total": hors_bornes},
+        )
+        assert rep_invalide.status_code == 422
+        with Session(engine) as s:
+            assert edr_socle.max_cves_total(s) == 450_000
+
+    # Jeton sans droit edr_ecriture ou sans portee globale : 403, valeur precedente conservee
+    for tok_refuse in (tok_lecture, tok_restreint):
+        rep_refus = client.put(
+            "/v1/edr/reglages",
+            headers={"Authorization": f"Bearer {tok_refuse}"},
+            json={"max_cves_total": 500_000},
+        )
+        assert rep_refus.status_code == 403
+        with Session(engine) as s:
+            assert edr_socle.max_cves_total(s) == 450_000
+
+    # Appel sans jeton : 401, valeur precedente conservee
+    rep_anon = client.put("/v1/edr/reglages", json={"max_cves_total": 500_000})
+    assert rep_anon.status_code == 401
+    with Session(engine) as s:
+        assert edr_socle.max_cves_total(s) == 450_000
+
 
 
