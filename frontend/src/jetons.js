@@ -159,6 +159,16 @@ export const CATALOGUE_DROITS = [
     "Lire la fiche des tickets de correctif de sécurité (droit sensible : lien, analyse, contournement ; lecture tracée) et les avis publics du CERT-FR proposés par la veille",
     "Lire les fiches et avis de correctif"),
   {
+    cle: "edr_propositions_lecture",
+    domaine: "tickets",
+    genre: "lecture",
+    modeAssistant: "direct",
+    outilPermis: false,
+    rolesAssistant: INFO,
+    libelle: "Lire les propositions EDR des tickets de correctif (noms de machines et vulnérabilités : droit sensible, informatique uniquement, lecture tracée ; Kikan contrôle le jeton, pas l'utilisateur de l'assistant : réservé à l'assistant du service informatique, jamais dans l'assistant général)",
+    court: "Lire les propositions EDR",
+  },
+  {
     cle: "tickets_ecriture",
     domaine: "tickets",
     genre: "action",
