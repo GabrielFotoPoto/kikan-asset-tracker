@@ -18,8 +18,9 @@
 
 Migration additive (numero 0064 provisoire) :
 - ajoute type_propose_id (INTEGER NULL REFERENCES asset_types(id) ON DELETE SET NULL) sur edr_machines
+  et son index ix_edr_machines_type_propose_id
   pour proposer un type de materiel d'apres l'unite d'organisation sans jamais stocker d'OU en base.
-Retour arriere : suppression de la contrainte et de la colonne.
+Retour arriere : suppression de l'index, de la contrainte et de la colonne.
 """
 from typing import Sequence, Union
 
@@ -43,9 +44,11 @@ def upgrade() -> None:
             ["id"],
             ondelete="SET NULL",
         )
+    op.create_index("ix_edr_machines_type_propose_id", "edr_machines", ["type_propose_id"])
 
 
 def downgrade() -> None:
+    op.drop_index("ix_edr_machines_type_propose_id", table_name="edr_machines")
     with op.batch_alter_table("edr_machines") as batch_op:
         batch_op.drop_constraint("fk_edr_machines_type_propose_id", type_="foreignkey")
         batch_op.drop_column("type_propose_id")

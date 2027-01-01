@@ -51,6 +51,10 @@ def _colonnes(c, table: str) -> set[str]:
     return {col["name"] for col in sa.inspect(c).get_columns(table)}
 
 
+def _index(c, table: str) -> set[str]:
+    return {idx["name"] for idx in sa.inspect(c).get_indexes(table)}
+
+
 def test_montee_descente_remontee_0064():
     m0058 = _charger("migration_0058_ref64", CHEMIN_0058)
     m0062 = _charger("migration_0062_ref64", CHEMIN_0062)
@@ -74,6 +78,7 @@ def test_montee_descente_remontee_0064():
             cols_machines = _colonnes(c, "edr_machines")
             assert "type_propose_id" in cols_machines
             assert cols_machines == {col.name for col in EdrMachine.__table__.columns}
+            assert "ix_edr_machines_type_propose_id" in _index(c, "edr_machines")
 
             # Verification FK ON DELETE SET NULL
             c.execute(sa.text("INSERT INTO asset_types (id, nom) VALUES (10, 'Ordinateur portable')"))
@@ -89,7 +94,9 @@ def test_montee_descente_remontee_0064():
             # Retour arriere
             m0064.downgrade()
             assert "type_propose_id" not in _colonnes(c, "edr_machines")
+            assert "ix_edr_machines_type_propose_id" not in _index(c, "edr_machines")
 
             # Remontee propre
             m0064.upgrade()
             assert "type_propose_id" in _colonnes(c, "edr_machines")
+            assert "ix_edr_machines_type_propose_id" in _index(c, "edr_machines")

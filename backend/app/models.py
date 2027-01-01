@@ -1222,7 +1222,7 @@ class EdrMachine(SQLModel, table=True):
     os_version: Optional[str] = Field(default=None, max_length=120)
     type_propose_id: Optional[int] = Field(
         default=None,
-        sa_column=Column(Integer, ForeignKey("asset_types.id", ondelete="SET NULL"), nullable=True),
+        sa_column=Column(Integer, ForeignKey("asset_types.id", ondelete="SET NULL"), nullable=True, index=True),
     )
     derniere_vue_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
     disparue_le: Optional[NaiveDatetime] = Field(default=None, index=True)
