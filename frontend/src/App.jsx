@@ -116,6 +116,7 @@ const ROUTES_GESTION = [
   // Pages jumelles fusionnees en vues (lot B2) : les anciennes adresses ouvrent la bonne vue de la page Matériel.
   { path: "/renouvellements", element: <Navigate to="/materiel?vue=renouvellements" replace /> },
   { path: "/previsions", element: <Navigate to="/materiel?vue=previsions" replace /> },
+  { path: "/changements-edr", element: <Navigate to="/materiel?vue=changements-edr" replace /> },
   { path: "/renouveler", element: <Renouveler /> },
   // Page jumelle fusionnee en vue (lot B4) : l'ancienne adresse ouvre la vue Revue des acces de la page Acces et revues.
   { path: "/revues", element: <Navigate to="/acces?vue=revues" replace /> },

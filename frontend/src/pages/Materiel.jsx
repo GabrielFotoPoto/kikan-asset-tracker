@@ -25,12 +25,15 @@
 // les autres roles, et l'ancienne adresse /renouvellements repond « Page introuvable » (routeVisible, nav.js) ;
 // la fiche /renouveler en herite.
 
+import { useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth.jsx";
+import { useCompteurs } from "../compteurs.jsx";
 import { t } from "../i18n.js";
 import { ROLES_VUES } from "../nav.js";
 import Segmente from "../components/charte/Segmente.jsx";
 import Assets from "./Assets.jsx";
+import ChangementsEdr from "./ChangementsEdr.jsx";
 import Previsions from "./Previsions.jsx";
 import Renouvellements from "./Renouvellements.jsx";
 
@@ -39,15 +42,25 @@ const VUES = [
   ["inventaire", "materiel.vues.inventaire"],
   ["renouvellements", "materiel.vues.renouvellements", ROLES_VUES["/renouvellements"]],
   ["previsions", "materiel.vues.previsions"],
+  ["changements-edr", "materiel.vues.changements_edr", ROLES_VUES["/changements-edr"]],
 ];
 
 export default function Materiel() {
   const { user } = useAuth();
+  const { valeurs: compteurs, chargerChangementsEdr } = useCompteurs();
   const [searchParams, setSearchParams] = useSearchParams();
   // Une vue non permise n'existe pas dans la page : elle n'est pas offerte, et ?vue= non permise retombe sur la vue par defaut.
   const vues = VUES.filter(([, , roles]) => !roles || roles.includes(user?.role));
   const demandee = searchParams.get("vue");
   const vue = vues.some(([v]) => v === demandee) ? demandee : "inventaire";
+
+  // Le compteur Changements EDR n'est lu qu'a l'ouverture de la page Materiel (jamais sur les autres pages ni au focus).
+  // Si l'utilisateur arrive directement sur la vue changements-edr, l'ecran met lui-meme le compteur a jour.
+  useEffect(() => {
+    if (user?.role === "informatique" && vue !== "changements-edr") {
+      chargerChangementsEdr();
+    }
+  }, [user?.role, chargerChangementsEdr]);
 
   const changerVue = (v) => {
     const p = new URLSearchParams(searchParams);
@@ -57,12 +70,21 @@ export default function Materiel() {
     setSearchParams(p, { replace: true });
   };
 
+  const nbChangementsEdr = Number(compteurs?.changements_edr) || 0;
+  const options = vues.map(([v, cle]) => [
+    v,
+    v === "changements-edr" && nbChangementsEdr > 0
+      ? t("materiel.vues.changements_edr_nb", { n: nbChangementsEdr })
+      : t(cle),
+  ]);
+
   return (
     <div>
-      <Segmente libelle={t("materiel.vues.libelle")} options={vues.map(([v, cle]) => [v, t(cle)])} valeur={vue} onChange={changerVue} className="k-vues" />
+      <Segmente libelle={t("materiel.vues.libelle")} options={options} valeur={vue} onChange={changerVue} className="k-vues" />
       {vue === "inventaire" && <Assets />}
       {vue === "renouvellements" && <Renouvellements />}
       {vue === "previsions" && <Previsions />}
+      {vue === "changements-edr" && <ChangementsEdr />}
     </div>
   );
 }
