@@ -109,9 +109,9 @@ def test_c1_roles_non_informatique_et_jeton_assistant_404(env):
             assert exc.value.status_code == 404
         assert garde(comptes[Role.informatique]).role == Role.informatique
 
-    # Aucune route /v1 pour les changements EDR dans cette PR (jeton assistant -> 404)
-    chemins_v1 = {getattr(r, "path", "") for r in app.routes if getattr(r, "path", "").startswith("/v1/edr/")}
-    assert "/v1/edr/changements" not in chemins_v1
+    # /v1 : seule la liste est ouverte (test_edr_changements_v1.py), aucune ecriture
+    chemins_v1 = {c: set(ops) for c, ops in app.openapi()["paths"].items() if c.startswith("/v1/edr/")}
+    assert {c: v for c, v in chemins_v1.items() if "changements" in c} == {"/v1/edr/changements": {"get"}}
     assert "/v1/edr/materiel/{asset_id}/vu-par-edr" not in chemins_v1
 
 

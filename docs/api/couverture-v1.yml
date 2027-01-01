@@ -997,9 +997,8 @@ routes:
   "DELETE /edr/sources/{source_id}":
     exclusion: {categorie: suppression-ecran, motif: "Suppression d'une source EDR avec toutes ses machines, CVE et logiciels : ecran seulement (cadrage)."}
   "GET /edr/changements":
-    exclusion:
-      categorie: signature-humaine
-      motif: "Calcul en lecture seule des propositions de changements EDR (PR 1/10) pour validation humaine par l'informatique ; ouverture /v1 en lecture seule prevue en PR 8, acceptation exclue de /v1."
+    v1: "GET /v1/edr/changements"
+    note: "Droit edr_lecture, jeton outil a portee globale ; lecture seule paginee, lecture tracee ; accepter, ignorer et reporter restent a l'ecran."
   "GET /edr/materiel/{asset_id}/vu-par-edr":
     exclusion:
       categorie: signature-humaine

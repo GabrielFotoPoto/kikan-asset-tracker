@@ -3647,6 +3647,228 @@
         "title": "ChampRecapitulatif",
         "type": "object"
       },
+      "ChangementEdrV1Out": {
+        "description": "Sans identifiant de la source EDR ni empreinte : ils ne servent qu'a accepter, ce que /v1 ne permet pas.",
+        "properties": {
+          "apres": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Apres"
+          },
+          "asset_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fiche materiel Kikan concernee",
+            "title": "Asset Id"
+          },
+          "avant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avant"
+          },
+          "candidats_asset_ids": {
+            "description": "Fiches possibles quand le rattachement est a confirmer",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Candidats Asset Ids",
+            "type": "array"
+          },
+          "categorie": {
+            "enum": [
+              "poste",
+              "serveur",
+              "mobile",
+              "a_classer"
+            ],
+            "title": "Categorie",
+            "type": "string"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ignore",
+                  "plus_tard"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "derniere_vue_le": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derniere Vue Le"
+          },
+          "etat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "absente",
+                  "sans_serie",
+                  "serveur",
+                  "vm",
+                  "a_classer"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nouvelle machine seulement",
+            "title": "Etat"
+          },
+          "genre": {
+            "enum": [
+              "nouvelle_machine",
+              "nom_change",
+              "serie_changee",
+              "rattachement",
+              "serie_double",
+              "plus_vue"
+            ],
+            "title": "Genre",
+            "type": "string"
+          },
+          "identifiant_interne_actuel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifiant Interne Actuel"
+          },
+          "jours_absence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jours Absence"
+          },
+          "jusqu_au": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jusqu Au"
+          },
+          "masquee": {
+            "title": "Masquee",
+            "type": "boolean"
+          },
+          "nom_hote": {
+            "description": "Texte venu de l'EDR, non fiable",
+            "title": "Nom Hote",
+            "type": "string"
+          },
+          "numero_serie": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Serie"
+          },
+          "os_nom": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os Nom"
+          },
+          "os_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os Type"
+          },
+          "os_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Os Version"
+          }
+        },
+        "required": [
+          "genre",
+          "categorie",
+          "etat",
+          "nom_hote",
+          "numero_serie",
+          "os_nom",
+          "os_type",
+          "os_version",
+          "asset_id",
+          "identifiant_interne_actuel",
+          "candidats_asset_ids",
+          "avant",
+          "apres",
+          "derniere_vue_le",
+          "jours_absence",
+          "masquee",
+          "decision",
+          "jusqu_au"
+        ],
+        "title": "ChangementEdrV1Out",
+        "type": "object"
+      },
       "ChangementOut": {
         "properties": {
           "apres": {
@@ -3688,6 +3910,93 @@
           "apres"
         ],
         "title": "ChangementOut",
+        "type": "object"
+      },
+      "ChangementsEdrV1Out": {
+        "properties": {
+          "avertissement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avertissement"
+          },
+          "compteurs_par_categorie": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Compteurs Par Categorie",
+            "type": "object"
+          },
+          "compteurs_par_genre": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Compteurs Par Genre",
+            "type": "object"
+          },
+          "derniere_lecture_le": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Derniere Lecture Le"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "nb_masquees": {
+            "title": "Nb Masquees",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "propositions": {
+            "items": {
+              "$ref": "#/components/schemas/ChangementEdrV1Out"
+            },
+            "title": "Propositions",
+            "type": "array"
+          },
+          "source_active": {
+            "title": "Source Active",
+            "type": "boolean"
+          },
+          "source_injoignable": {
+            "title": "Source Injoignable",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "Nombre de changements apres filtres, toutes pages confondues",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source_active",
+          "source_injoignable",
+          "avertissement",
+          "derniere_lecture_le",
+          "total",
+          "nb_masquees",
+          "compteurs_par_genre",
+          "compteurs_par_categorie",
+          "limit",
+          "offset",
+          "propositions"
+        ],
+        "title": "ChangementsEdrV1Out",
         "type": "object"
       },
       "CharteDepotIn": {
@@ -20567,7 +20876,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.97.0"
+    "version": "1.100.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -25333,6 +25642,195 @@
           "edr_ecriture",
           "edr_lecture"
         ]
+      }
+    },
+    "/v1/edr/changements": {
+      "get": {
+        "description": "Jeton outil a portee globale, droit edr_lecture. Lecture seule : accepter, ignorer ou reporter reste a l'ecran.",
+        "operationId": "get_changements_edr_v1_v1_edr_changements_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "genre",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "nouvelle_machine",
+                    "nom_change",
+                    "serie_changee",
+                    "rattachement",
+                    "serie_double",
+                    "plus_vue"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Genre"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categorie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "poste",
+                    "serveur",
+                    "mobile",
+                    "a_classer"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Categorie"
+            }
+          },
+          {
+            "in": "query",
+            "name": "inclure_masquees",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Inclure Masquees",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+            "in": "header",
+            "name": "X-Kikan-Delegation",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Jeton assistant seulement : delegation emise par Kikan pour la conversation (kdg_...)",
+              "title": "X-Kikan-Delegation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangementsEdrV1Out"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Jeton d'API absent, invalide, revoque ou expire ; jeton assistant : delegation X-Kikan-Delegation absente, invalide ou terminee"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Droit insuffisant pour ce jeton"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Parametre invalide"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Trop de requetes pour ce jeton : reessayez apres le delai Retry-After (une minute)",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erreur"
+                }
+              }
+            },
+            "description": "Service momentanement surcharge, ou lecture impossible a tracer au journal d'audit (aucune donnee rendue) : reessayez apres le delai Retry-After",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes a attendre avant de reessayer",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lister les changements proposes par l'EDR (lecture tracee)",
+        "tags": [
+          "api-v1"
+        ],
+        "x-kikan-droit": "edr_lecture"
       }
     },
     "/v1/edr/import": {

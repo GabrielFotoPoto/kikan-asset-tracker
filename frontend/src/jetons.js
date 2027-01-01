@@ -113,8 +113,8 @@ export const CATALOGUE_DROITS = [
     modeAssistant: "interdit",
     outilPermis: true,
     rolesAssistant: [],
-    libelle: "Lire les réglages et sources EDR (jeton outil, portée globale)",
-    court: "Lire les sources EDR",
+    libelle: "Lire les réglages, sources et changements EDR (jeton outil, portée globale)",
+    court: "Lire les données EDR",
   },
   {
     cle: "edr_ecriture",
