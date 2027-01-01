@@ -524,3 +524,16 @@ test("Etape 6 (C28) : preRemplirTypesProposes preremplit sans ecraser un choix m
   assert.equal(maj[cleProposition(p1)], "Ordinateur fixe");
   assert.equal(maj[cleProposition(p2)], "Ordinateur fixe");
 });
+
+test("etape 7 point 5 : ChangementsEdr affiche le vrai statut materiel via statut('materiel', ...) et jamais En stock par defaut", () => {
+  const src = readFileSync(new URL("./pages/ChangementsEdr.jsx", import.meta.url), "utf8");
+  assert.equal(
+    src.includes('p.asset_statut === "affecte"') && src.includes("materiel.edr.statut_stock"),
+    false,
+    "ChangementsEdr ne doit plus rabattre tout statut non affecte sur En stock",
+  );
+  assert.ok(
+    src.includes('statut("materiel", p.asset_statut)'),
+    "ChangementsEdr doit resoudre le libelle via statut('materiel', p.asset_statut)",
+  );
+});

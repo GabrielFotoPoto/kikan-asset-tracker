@@ -60,6 +60,7 @@ import {
 import { avecVerrouSynchrone } from "../edrSource.js";
 import { formaterDateHeure } from "../format.js";
 import { t, tn } from "../i18n.js";
+import { statut } from "../statuts.js";
 
 const LIEN_SOURCE_EDR = "/parametres?theme=jetons&onglet=integrations#source-edr";
 
@@ -795,10 +796,8 @@ export default function ChangementsEdr() {
           );
         }
         if (fiches.length === 0) return "-";
-        const statutLibelle = p.genre === "utilisateur_different"
-          ? (p.asset_statut === "affecte"
-            ? t("materiel.edr.statut_affecte")
-            : t("materiel.edr.statut_stock"))
+        const statutLibelle = p.genre === "utilisateur_different" && p.asset_statut
+          ? (statut("materiel", p.asset_statut)?.libelle || null)
           : null;
         return (
           <div>

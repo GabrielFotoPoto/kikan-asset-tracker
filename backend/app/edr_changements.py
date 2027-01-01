@@ -561,6 +561,8 @@ def calculer_changements(
             return
         aid = int(asset.id)
         attr_id = attributaire_par_asset.get(aid)
+        if not edr_import._statut_materiel_admissible_dernier_utilisateur(asset.statut, attr_id):
+            return
         if attr_id == int(reconnu.id):
             return
         attr_obj = salaries_par_id.get(attr_id) if attr_id is not None else None

@@ -485,7 +485,10 @@ def test_c25_et_c35_sync_sans_texte_brut_et_effacement_compte_nouvellement_ignor
                             }
                         },
                     },
-                    "machine": {"id": "11111111-1111-1111-1111-111111111111", "last_day_seen": "2026-12-01T10:00:00Z"},
+                    "machine": {
+                        "id": "11111111-1111-1111-1111-111111111111",
+                        "last_day_seen": (datetime.utcnow() - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    },
                 }
             ]
 
@@ -809,3 +812,631 @@ def test_utilisateur_different_refuse_accepter_et_accepte_decisions_et_abandon_c
         assert st_dec == 200
     finally:
         app.dependency_overrides.clear()
+
+
+# --- Corrections relecture Codync (points 1 a 5) ---
+
+def test_p1_date_observation_derniere_vue_figee_machine_eteinte_40_jours():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        alex = _creer_salarie(session, prenom="Alex", nom="Demo", matricule="ZZ-TEST-001")
+        camille = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-040")
+        asset = _creer_materiel(
+            session, identifiant="ZZ-TEST-PC-040", serie="SN-ZZ-040", attributaire=alex
+        )
+        edr_socle.enregistrer_reglages(
+            session,
+            {
+                "actif": True,
+                "mode": "api",
+                "suivre_dernier_utilisateur": True,
+                "seuil_dernier_utilisateur_jours": 7,
+                "conservation_dernier_utilisateur_jours": 30,
+            },
+        )
+        session.commit()
+
+        t0 = datetime(2026, 12, 1, 10, 0, 0)
+        machine_figee = edr_import.MachineLue(
+            id_edr="ep-eteinte",
+            nom_hote="ZZ-TEST-PC-040",
+            numero_serie="SN-ZZ-040",
+            uuid_materiel=None,
+            os_nom="Windows 11",
+            derniere_vue_le=t0,
+            cves=(),
+            logiciels=(),
+            dernier_utilisateur_id=camille.id,
+        )
+
+        # 10 lectures sur 40 jours (t0, t0+4j, ..., t0+36j, t0+40j), derniere_vue_le figee a t0
+        for i in range(11):
+            t_lec = t0 + timedelta(days=i * 4)
+            edr_import.enregistrer_cliche_api(
+                session,
+                [machine_figee],
+                nom_source="API EDR",
+                cves_total=0,
+                cves_ignorees=0,
+                logiciels_total=0,
+                sans_date=0,
+                confirmer_disparitions=True,
+                acteur="systeme",
+                lire_cves=False,
+                lire_logiciels=False,
+                suivre_dernier_utilisateur=True,
+                maintenant=t_lec,
+            )
+            session.commit()
+            sv = session.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "ep-eteinte")).one()
+            ch = edr_changements.calculer_changements(session, Scope(globale=True), maintenant=t_lec)
+            assert not any(p.genre == "utilisateur_different" for p in ch.propositions)
+            if i * 4 <= 30:
+                assert sv.dernier_utilisateur_id == camille.id
+                assert sv.dernier_utilisateur_premiere_vue_le == t0
+                assert sv.dernier_utilisateur_derniere_vue_le == t0
+                if i == 0:
+                    # Decision utilisateur_different posee pendant la fenetre : devra etre effacee a l'echeance
+                    session.add(
+                        EdrDecision(
+                            source_id=sv.source_id,
+                            id_edr="ep-eteinte",
+                            genre="utilisateur_different",
+                            empreinte="emp-figee",
+                            decision="ignore",
+                        )
+                    )
+                    session.commit()
+            else:
+                assert sv.dernier_utilisateur_id is None
+                assert sv.dernier_utilisateur_premiere_vue_le is None
+                assert sv.dernier_utilisateur_derniere_vue_le is None
+                assert (
+                    session.exec(
+                        select(EdrDecision).where(
+                            EdrDecision.id_edr == "ep-eteinte",
+                            EdrDecision.genre == "utilisateur_different",
+                        )
+                    ).first()
+                    is None
+                )
+
+        # Si derniere_vue_le est absente (None), rien n'est garde et une observation existante + decision sont effacees
+        t1 = t0 + timedelta(days=50)
+        machine_ok = edr_import.MachineLue(
+            id_edr="ep-eteinte",
+            nom_hote="ZZ-TEST-PC-040",
+            numero_serie="SN-ZZ-040",
+            uuid_materiel=None,
+            os_nom="Windows 11",
+            derniere_vue_le=t1,
+            cves=(),
+            logiciels=(),
+            dernier_utilisateur_id=camille.id,
+        )
+        edr_import.enregistrer_cliche_api(
+            session,
+            [machine_ok],
+            nom_source="API EDR",
+            cves_total=0,
+            cves_ignorees=0,
+            logiciels_total=0,
+            sans_date=0,
+            confirmer_disparitions=True,
+            acteur="systeme",
+            suivre_dernier_utilisateur=True,
+            maintenant=t1,
+        )
+        session.commit()
+        sv = session.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "ep-eteinte")).one()
+        assert sv.dernier_utilisateur_id == camille.id
+        session.add(
+            EdrDecision(
+                source_id=sv.source_id,
+                id_edr="ep-eteinte",
+                genre="utilisateur_different",
+                empreinte="emp-sans-date",
+                decision="ignore",
+            )
+        )
+        session.commit()
+
+        machine_sans_date = edr_import.MachineLue(
+            id_edr="ep-eteinte",
+            nom_hote="ZZ-TEST-PC-040",
+            numero_serie="SN-ZZ-040",
+            uuid_materiel=None,
+            os_nom="Windows 11",
+            derniere_vue_le=None,
+            cves=(),
+            logiciels=(),
+            dernier_utilisateur_id=camille.id,
+        )
+        edr_import.enregistrer_cliche_api(
+            session,
+            [machine_sans_date],
+            nom_source="API EDR",
+            cves_total=0,
+            cves_ignorees=0,
+            logiciels_total=0,
+            sans_date=1,
+            confirmer_disparitions=True,
+            acteur="systeme",
+            suivre_dernier_utilisateur=True,
+            maintenant=t1 + timedelta(days=1),
+        )
+        session.commit()
+        session.refresh(sv)
+        assert sv.dernier_utilisateur_id is None
+        assert sv.dernier_utilisateur_premiere_vue_le is None
+        assert sv.dernier_utilisateur_derniere_vue_le is None
+        assert (
+            session.exec(
+                select(EdrDecision).where(
+                    EdrDecision.id_edr == "ep-eteinte",
+                    EdrDecision.genre == "utilisateur_different",
+                )
+            ).first()
+            is None
+        )
+
+
+def test_p2_homonyme_sorti_refuse_moteur_et_sync(monkeypatch):
+    eng = _engine_memoire()
+    monkeypatch.setattr(db, "engine", eng)
+    monkeypatch.setattr(edr_sync, "engine", eng)
+    monkeypatch.setattr(audit, "engine_annexe", eng)
+    monkeypatch.setenv("KIKAN_EDR_HOTE_AUTORISE", "edr.exemple.test")
+    monkeypatch.setenv("KIKAN_EDR_CLIENT_ID", "cid-demo")
+    monkeypatch.setenv("KIKAN_EDR_CLIENT_SECRET", "csec-demo")
+    monkeypatch.setenv("KIKAN_EDR_ACCOUNT_ID", "acc-demo")
+    with Session(eng) as session:
+        actif = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-ACTIF", statut="actif")
+        sorti = _creer_salarie(
+            session,
+            prenom="Camille",
+            nom="Exemple",
+            matricule="ZZ-TEST-SORTI",
+            statut="sorti",
+            date_sortie=date(2026, 6, 1),
+        )
+        _creer_materiel(session, identifiant="ZZ-TEST-PC-042", serie="SN-ZZ-042")
+        edr_socle.enregistrer_reglages(
+            session,
+            {
+                "actif": True,
+                "mode": "api",
+                "url_api": "https://edr.exemple.test",
+                "suivre_dernier_utilisateur": True,
+            },
+        )
+        session.commit()
+
+        # Moteur : actif + sorti homonymes -> refuse par nom affiche
+        idx = edr_moteur.construire_index_salaries_actifs([actif, sorti])
+        assert (
+            edr_moteur.resoudre_salarie_edr(
+                sam_account_name=None,
+                last_user=None,
+                display_name="Camille Exemple",
+                index=idx,
+                comptes_ignores=(),
+            )
+            is None
+        )
+        # Matricule de l'actif reste reconnu
+        assert (
+            edr_moteur.resoudre_salarie_edr(
+                sam_account_name="ZZ-TEST-ACTIF",
+                last_user=None,
+                display_name="Camille Exemple",
+                index=idx,
+                comptes_ignores=(),
+            )
+            == actif.id
+        )
+
+    # Cycle edr_sync : ne doit pas filtrer sur statut == actif avant construire_index_salaries_actifs
+    t_now = datetime.utcnow().replace(microsecond=0)
+
+    class _ConnecteurHomonyme:
+        liste_blanche = adapt.LISTE_BLANCHE
+
+        def collecter(self, client, **kwargs):
+            idx_recu = kwargs.get("index_salaries")
+            uid = edr_moteur.resoudre_salarie_edr(
+                sam_account_name=None,
+                last_user=None,
+                display_name="Camille Exemple",
+                index=idx_recu,
+                comptes_ignores=kwargs.get("comptes_ignores") or (),
+            )
+            return adapt.CollecteEdrApi(
+                machines=[
+                    edr_import.MachineLue(
+                        id_edr="ep-homo",
+                        nom_hote="ZZ-TEST-PC-042",
+                        numero_serie="SN-ZZ-042",
+                        uuid_materiel=None,
+                        os_nom="Windows 11",
+                        derniere_vue_le=t_now,
+                        cves=(),
+                        logiciels=(),
+                        dernier_utilisateur_id=uid,
+                    )
+                ],
+                cves_total=0,
+                cves_ignorees=0,
+                logiciels_total=0,
+                sans_date=0,
+                etat_cves="non_lue",
+                etat_logiciels="non_lue",
+            )
+
+    res = edr_sync._executer_cycle_sans_session_ouverte(
+        acteur="systeme",
+        confirmer_disparitions=True,
+        action_audit="edr_api_sync",
+        ip=None,
+        connecteur=_ConnecteurHomonyme(),
+    )
+    assert res["statut"] == "ok"
+    with Session(eng) as session:
+        sv = session.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "ep-homo")).one()
+        assert sv.dernier_utilisateur_id is None
+
+
+def test_p3_verrouillage_users_for_key_share_avant_edr_machines_et_salarie_supprime():
+    from sqlalchemy import event
+    from sqlalchemy.dialects import postgresql
+
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        u1 = _creer_salarie(session, prenom="Alex", nom="Demo", matricule="ZZ-TEST-001")
+        u2 = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-002")
+        _creer_materiel(session, identifiant="ZZ-TEST-PC-043", serie="SN-ZZ-043")
+        _creer_materiel(session, identifiant="ZZ-TEST-PC-044", serie="SN-ZZ-044")
+        edr_socle.enregistrer_reglages(
+            session,
+            {"actif": True, "mode": "api", "suivre_dernier_utilisateur": True},
+        )
+        session.commit()
+
+        t_now = datetime(2026, 12, 10, 10, 0, 0)
+        machines = [
+            edr_import.MachineLue(
+                id_edr="ep-p3-1",
+                nom_hote="ZZ-TEST-PC-043",
+                numero_serie="SN-ZZ-043",
+                uuid_materiel=None,
+                os_nom="Windows 11",
+                derniere_vue_le=t_now,
+                cves=(),
+                logiciels=(),
+                dernier_utilisateur_id=u2.id,
+            ),
+            edr_import.MachineLue(
+                id_edr="ep-p3-2",
+                nom_hote="ZZ-TEST-PC-044",
+                numero_serie="SN-ZZ-044",
+                uuid_materiel=None,
+                os_nom="Windows 11",
+                derniere_vue_le=t_now,
+                cves=(),
+                logiciels=(),
+                dernier_utilisateur_id=999999,  # salarie supprime entre-temps
+            ),
+        ]
+
+        requetes: list[str] = []
+
+        def _cap(conn, cursor, statement, parameters, context, executemany):
+            requetes.append(" ".join(statement.split()))
+
+        event.listen(eng, "before_cursor_execute", _cap)
+        try:
+            statut, _compte, _alerte = edr_import.enregistrer_cliche_api(
+                session,
+                machines,
+                nom_source="API EDR",
+                cves_total=0,
+                cves_ignorees=0,
+                logiciels_total=0,
+                sans_date=0,
+                confirmer_disparitions=True,
+                acteur="systeme",
+                suivre_dernier_utilisateur=True,
+                maintenant=t_now,
+            )
+            session.commit()
+        finally:
+            event.remove(eng, "before_cursor_execute", _cap)
+
+        assert statut == "ok"
+        idx_users = next(
+            (i for i, q in enumerate(requetes) if "FROM users" in q and "ORDER BY users.id" in q),
+            None,
+        )
+        idx_machines = next(
+            (i for i, q in enumerate(requetes) if "FROM edr_machines" in q and "ORDER BY edr_machines.id" in q),
+            None,
+        )
+        assert idx_users is not None, f"Requete users ORDER BY id absente : {requetes}"
+        assert idx_machines is not None
+        assert idx_users < idx_machines, "users doit etre verrouille AVANT edr_machines"
+
+        # Salarie supprime (999999) ignore sans erreur, salarie actif (u2) garde
+        sv1 = session.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "ep-p3-1")).one()
+        sv2 = session.exec(select(EdrSuivi).where(EdrSuivi.id_edr == "ep-p3-2")).one()
+        assert sv1.dernier_utilisateur_id == u2.id
+        assert sv2.dernier_utilisateur_id is None
+
+        # Verification SQL PostgreSQL FOR KEY SHARE sur le helper
+        stmt_pg = edr_import._requete_verrou_salaries_edr([u2.id, u1.id])
+        sql_pg = str(stmt_pg.compile(dialect=postgresql.dialect()))
+        assert "FOR KEY SHARE" in sql_pg
+        assert "ORDER BY users.id" in sql_pg
+
+
+def test_p4_donnees_restantes_asset_id_vide_et_suppression_decision_rgpd_expiration():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        camille = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-040")
+        sacha = _creer_salarie(session, prenom="Sacha", nom="Fictif", matricule="ZZ-TEST-041")
+        lou = _creer_salarie(session, prenom="Lou", nom="Test", matricule="ZZ-TEST-042")
+        a1 = _creer_materiel(session, identifiant="ZZ-TEST-PC-040", serie="SN-ZZ-040")
+        a2 = _creer_materiel(session, identifiant="ZZ-TEST-PC-041", serie="SN-ZZ-041")
+        edr_socle.enregistrer_reglages(
+            session,
+            {
+                "actif": True,
+                "mode": "api",
+                "suivre_dernier_utilisateur": True,
+                "conservation_dernier_utilisateur_jours": 10,
+            },
+        )
+        t0 = datetime(2026, 12, 1, 10, 0, 0)
+        src = EdrSource(nom="API EDR", mode="api", derniere_lecture_le=t0, dernier_statut="ok")
+        session.add(src)
+        session.flush()
+
+        # 4a : suivi non rattache (asset_id=None) avec observation + decision utilisateur_different
+        sv_detache = EdrSuivi(
+            source_id=src.id,
+            id_edr="ep-detache",
+            asset_id=None,
+            dernier_utilisateur_id=camille.id,
+            dernier_utilisateur_premiere_vue_le=t0,
+            dernier_utilisateur_derniere_vue_le=t0 + timedelta(days=2),
+        )
+        dec_detache = EdrDecision(
+            source_id=src.id,
+            id_edr="ep-detache",
+            genre="utilisateur_different",
+            empreinte="emp-det",
+            decision="ignore",
+        )
+        dec_autre_genre = EdrDecision(
+            source_id=src.id,
+            id_edr="ep-detache",
+            genre="nom_change",
+            empreinte="emp-nom",
+            decision="ignore",
+        )
+
+        # 4b : effacement RGPD d'un salarie (sacha)
+        sv_rgpd = EdrSuivi(
+            source_id=src.id,
+            id_edr="ep-rgpd",
+            asset_id=a1.id,
+            dernier_utilisateur_id=sacha.id,
+            dernier_utilisateur_premiere_vue_le=t0,
+            dernier_utilisateur_derniere_vue_le=t0 + timedelta(days=2),
+        )
+        dec_rgpd = EdrDecision(
+            source_id=src.id,
+            id_edr="ep-rgpd",
+            genre="utilisateur_different",
+            empreinte="emp-rgpd",
+            decision="ignore",
+        )
+        dec_rgpd_autre = EdrDecision(
+            source_id=src.id,
+            id_edr="ep-rgpd",
+            genre="nom_change",
+            empreinte="emp-rgpd-nom",
+            decision="ignore",
+        )
+
+        # 4c : expiration (lou)
+        sv_exp = EdrSuivi(
+            source_id=src.id,
+            id_edr="ep-exp",
+            asset_id=a2.id,
+            dernier_utilisateur_id=lou.id,
+            dernier_utilisateur_premiere_vue_le=t0,
+            dernier_utilisateur_derniere_vue_le=t0 + timedelta(days=1),
+        )
+        dec_exp = EdrDecision(
+            source_id=src.id,
+            id_edr="ep-exp",
+            genre="utilisateur_different",
+            empreinte="emp-exp",
+            decision="ignore",
+        )
+        session.add_all([sv_detache, dec_detache, dec_autre_genre, sv_rgpd, dec_rgpd, dec_rgpd_autre, sv_exp, dec_exp])
+        session.commit()
+
+        # 4a : lecture EDR -> asset_id vide efface observation + decision utilisateur_different (garde nom_change)
+        edr_import._mettre_a_jour_dernier_utilisateur_suivis(
+            session,
+            int(src.id),
+            [
+                edr_import.MachineLue(
+                    id_edr="ep-detache",
+                    nom_hote="ZZ-TEST-DET",
+                    numero_serie=None,
+                    uuid_materiel=None,
+                    os_nom="Windows 11",
+                    derniere_vue_le=t0 + timedelta(days=3),
+                    cves=(),
+                    logiciels=(),
+                    dernier_utilisateur_id=camille.id,
+                )
+            ],
+            t0 + timedelta(days=3),
+        )
+        session.commit()
+        session.refresh(sv_detache)
+        assert sv_detache.dernier_utilisateur_id is None
+        assert sv_detache.dernier_utilisateur_premiere_vue_le is None
+        assert sv_detache.dernier_utilisateur_derniere_vue_le is None
+        assert (
+            session.exec(
+                select(EdrDecision).where(
+                    EdrDecision.id_edr == "ep-detache",
+                    EdrDecision.genre == "utilisateur_different",
+                )
+            ).first()
+            is None
+        )
+        assert (
+            session.exec(
+                select(EdrDecision).where(
+                    EdrDecision.id_edr == "ep-detache",
+                    EdrDecision.genre == "nom_change",
+                )
+            ).first()
+            is not None
+        )
+
+        # 4b : effacement RGPD de sacha -> supprime observation + decision utilisateur_different (garde nom_change)
+        supprimer_salarie_dans_transaction(session, sacha)
+        session.commit()
+        session.refresh(sv_rgpd)
+        assert sv_rgpd.dernier_utilisateur_id is None
+        assert (
+            session.exec(
+                select(EdrDecision).where(
+                    EdrDecision.id_edr == "ep-rgpd",
+                    EdrDecision.genre == "utilisateur_different",
+                )
+            ).first()
+            is None
+        )
+        assert (
+            session.exec(
+                select(EdrDecision).where(
+                    EdrDecision.id_edr == "ep-rgpd",
+                    EdrDecision.genre == "nom_change",
+                )
+            ).first()
+            is not None
+        )
+
+        # 4c : expiration -> supprime observation + decision utilisateur_different
+        nb = edr_socle.purger_dernier_utilisateur_expire(session, t0 + timedelta(days=20))
+        assert nb == 1
+        session.refresh(sv_exp)
+        assert sv_exp.dernier_utilisateur_id is None
+        assert (
+            session.exec(
+                select(EdrDecision).where(
+                    EdrDecision.id_edr == "ep-exp",
+                    EdrDecision.genre == "utilisateur_different",
+                )
+            ).first()
+            is None
+        )
+
+
+def test_p5_statuts_materiel_admissibles_remise_echange_et_non_restitue_reforme():
+    eng = _engine_memoire()
+    with Session(eng) as session:
+        alex = _creer_salarie(session, prenom="Alex", nom="Demo", matricule="ZZ-TEST-001")
+        camille = _creer_salarie(session, prenom="Camille", nom="Exemple", matricule="ZZ-TEST-040")
+
+        a_stock = _creer_materiel(session, identifiant="ZZ-PC-STK", serie="SN-STK", statut=AssetStatus.stock)
+        a_rendu = _creer_materiel(session, identifiant="ZZ-PC-RND", serie="SN-RND", statut=AssetStatus.rendu)
+        a_affecte = _creer_materiel(
+            session, identifiant="ZZ-PC-AFF", serie="SN-AFF", statut=AssetStatus.affecte, attributaire=alex
+        )
+        a_non_rest = _creer_materiel(
+            session, identifiant="ZZ-PC-NR", serie="SN-NR", statut=AssetStatus.non_restitue
+        )
+        a_reforme = _creer_materiel(session, identifiant="ZZ-PC-REF", serie="SN-REF", statut=AssetStatus.reforme)
+
+        edr_socle.enregistrer_reglages(
+            session,
+            {
+                "actif": True,
+                "mode": "api",
+                "suivre_dernier_utilisateur": True,
+                "seuil_dernier_utilisateur_jours": 7,
+            },
+        )
+        session.commit()
+
+        t0 = datetime(2026, 12, 1, 10, 0, 0)
+        t1 = t0 + timedelta(days=8)
+
+        def _machines(dt):
+            return [
+                edr_import.MachineLue(
+                    id_edr=f"ep-{s}",
+                    nom_hote=f"ZZ-PC-{s}",
+                    numero_serie=f"SN-{s}",
+                    uuid_materiel=None,
+                    os_nom="Windows 11",
+                    derniere_vue_le=dt,
+                    cves=(),
+                    logiciels=(),
+                    dernier_utilisateur_id=camille.id,
+                )
+                for s in ("STK", "RND", "AFF", "NR", "REF")
+            ]
+
+        for dt in (t0, t1):
+            edr_import.enregistrer_cliche_api(
+                session,
+                _machines(dt),
+                nom_source="API EDR",
+                cves_total=0,
+                cves_ignorees=0,
+                logiciels_total=0,
+                sans_date=0,
+                confirmer_disparitions=True,
+                acteur="systeme",
+                suivre_dernier_utilisateur=True,
+                maintenant=dt,
+            )
+            session.commit()
+
+        suivis = {sv.id_edr: sv for sv in session.exec(select(EdrSuivi)).all()}
+        # Admissibles : stock, rendu (remise), affecte avec attributaire (echange)
+        assert suivis["ep-STK"].dernier_utilisateur_id == camille.id
+        assert suivis["ep-RND"].dernier_utilisateur_id == camille.id
+        assert suivis["ep-AFF"].dernier_utilisateur_id == camille.id
+        # Refuses : non_restitue, reforme -> rien garde en base
+        assert suivis["ep-NR"].dernier_utilisateur_id is None
+        assert suivis["ep-REF"].dernier_utilisateur_id is None
+
+        ch = edr_changements.calculer_changements(session, Scope(globale=True), maintenant=t1)
+        props = {p.id_edr: p for p in ch.propositions if p.genre == "utilisateur_different"}
+        assert set(props.keys()) == {"ep-STK", "ep-RND", "ep-AFF"}
+        assert props["ep-STK"].asset_statut == "stock"
+        assert props["ep-RND"].asset_statut == "rendu"
+        assert props["ep-AFF"].asset_statut == "affecte"
+        assert "ep-NR" not in props
+        assert "ep-REF" not in props
+
+        # Meme si une observation etait deja presente en base sur un materiel non_restitue, calculer_changements ne la propose pas
+        sv_nr = suivis["ep-NR"]
+        sv_nr.dernier_utilisateur_id = camille.id
+        sv_nr.dernier_utilisateur_premiere_vue_le = t0
+        sv_nr.dernier_utilisateur_derniere_vue_le = t1
+        session.add(sv_nr)
+        session.commit()
+        ch2 = edr_changements.calculer_changements(session, Scope(globale=True), maintenant=t1)
+        assert not any(p.genre == "utilisateur_different" and p.asset_id == a_non_rest.id for p in ch2.propositions)
+        assert a_stock.id and a_rendu.id and a_affecte.id and a_reforme.id

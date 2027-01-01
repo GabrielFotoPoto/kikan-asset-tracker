@@ -1032,7 +1032,7 @@ def _executer_cycle_sans_session_ouverte(
         ).first()
         index_salaries = (
             edr_moteur.construire_index_salaries_actifs(
-                session.exec(select(User).where(User.statut == "actif")).all()
+                session.exec(select(User)).all()
             )
             if reglages.get("suivre_dernier_utilisateur")
             else None

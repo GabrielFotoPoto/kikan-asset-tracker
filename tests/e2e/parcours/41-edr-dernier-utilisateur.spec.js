@@ -95,6 +95,7 @@ test("etape 7 : Changements EDR utilisateur_different ouvre Remise/Echange sans 
       body: JSON.stringify([
         { id: 901, identifiant_interne: "ZZ-TEST-PC-040", numero_serie: "SN-ZZ-040", type: "Portable", statut: "affecte" },
         { id: 902, identifiant_interne: "ZZ-TEST-PC-041", numero_serie: "SN-ZZ-041", type: "Portable", statut: "stock" },
+        { id: 903, identifiant_interne: "ZZ-TEST-PC-042", numero_serie: "SN-ZZ-042", type: "Portable", statut: "rendu" },
       ]),
     });
   });
@@ -111,9 +112,9 @@ test("etape 7 : Changements EDR utilisateur_different ouvre Remise/Echange sans 
         avertissement: null,
         derniere_lecture_le: "2026-12-31T08:00:00Z",
         seuil_obsolescence_jours: 7,
-        total_propositions: 2,
+        total_propositions: 3,
         nb_masquees: 0,
-        compteurs_par_genre: { utilisateur_different: 2 },
+        compteurs_par_genre: { utilisateur_different: 3 },
         rattachees: [],
         propositions: [
           {
@@ -160,6 +161,28 @@ test("etape 7 : Changements EDR utilisateur_different ouvre Remise/Echange sans 
             jours_observation: 9,
             masquee: false,
           },
+          {
+            source_id: 1,
+            machine_edr_id: 103,
+            id_edr: "11111111-1111-1111-1111-111111111142",
+            genre: "utilisateur_different",
+            empreinte: "emp-u-42",
+            empreinte_acceptation: "emp-acc-u-42",
+            nom_hote: "ZZ-TEST-PC-042",
+            numero_serie: "SN-ZZ-042",
+            categorie: "poste",
+            groupable: false,
+            preselectionnable: false,
+            asset_id: 903,
+            identifiant_interne_actuel: "ZZ-TEST-PC-042",
+            asset_statut: "rendu",
+            attributaire_actuel_id: null,
+            attributaire_actuel_nom: null,
+            utilisateur_reconnu_id: 504,
+            utilisateur_reconnu_nom: "Lou Test",
+            jours_observation: 10,
+            masquee: false,
+          },
         ],
       }),
     });
@@ -170,13 +193,16 @@ test("etape 7 : Changements EDR utilisateur_different ouvre Remise/Echange sans 
   await expect(page.getByText("Camille Exemple")).toBeVisible();
   await expect(page.getByText("Vu depuis 12 jours")).toBeVisible();
   await expect(page.getByText("Sacha Fictif")).toBeVisible();
-  await expect(page.getByText("Aucun attributaire")).toBeVisible();
+  await expect(page.getByText("Aucun attributaire").first()).toBeVisible();
+  await expect(page.getByText("Lou Test")).toBeVisible();
+  await expect(page.locator("tr", { hasText: "ZZ-TEST-PC-042" })).toContainText("Rendu");
+  await expect(page.locator("tr", { hasText: "ZZ-TEST-PC-042" })).not.toContainText("En stock");
 
   const zoneTableau = page.getByRole("heading", { name: "Évolutions des fiches" });
   await capturer(page, "changements-edr-user-diff", 1280, zoneTableau);
 
   // Clic "Preparer la remise" -> ouvre /remises sans aucune donnee personnelle dans l'URL (C23)
-  await page.getByRole("button", { name: "Préparer la remise" }).click();
+  await page.locator("tr", { hasText: "ZZ-TEST-PC-041" }).getByRole("button", { name: "Préparer la remise" }).click();
   await expect(page).toHaveURL(/\/remises$/);
   expect(page.url()).not.toContain("Sacha");
   expect(page.url()).not.toContain("503");

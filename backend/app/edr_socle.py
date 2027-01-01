@@ -18,6 +18,7 @@
 
 Desactive par defaut. Aucune donnee nominative ni CVE dans les traces d'audit.
 """
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 import json
 import os
@@ -698,11 +699,42 @@ def effacer_observations_dernier_utilisateur(session: Session) -> int:
     return nb
 
 
+def supprimer_decisions_utilisateur_different(
+    session: Session,
+    paires: Iterable[tuple[int, str]],
+) -> int:
+    """Supprime les decisions 'utilisateur_different' des machines (source_id, id_edr) donnees."""
+    normalisees = sorted({(int(sid), id_edr.casefold()) for sid, id_edr in paires if id_edr})
+    if not normalisees:
+        return 0
+    par_source: dict[int, list[str]] = {}
+    for sid, id_lower in normalisees:
+        par_source.setdefault(sid, []).append(id_lower)
+    total = 0
+    for sid, ids_lower in par_source.items():
+        res = session.exec(
+            delete(EdrDecision).where(
+                EdrDecision.source_id == sid,
+                EdrDecision.genre == "utilisateur_different",
+                func.lower(EdrDecision.id_edr).in_(ids_lower),
+            )
+        )
+        total += int(res.rowcount or 0)
+    return total
+
+
 def effacer_dernier_utilisateur_salaries(session: Session, salaries_ids: list[int]) -> int:
-    """Efface les observations de dernier utilisateur liees aux salaries supprimes/purges (dans la transaction courante)."""
+    """Efface les observations de dernier utilisateur et decisions associees liees aux salaries supprimes/purges."""
     if not salaries_ids:
         return 0
-    return int(
+    paires = list(
+        session.exec(
+            select(EdrSuivi.source_id, EdrSuivi.id_edr).where(
+                col(EdrSuivi.dernier_utilisateur_id).in_(salaries_ids)
+            )
+        ).all()
+    )
+    nb = int(
         session.execute(
             update(EdrSuivi)
             .where(col(EdrSuivi.dernier_utilisateur_id).in_(salaries_ids))
@@ -714,6 +746,9 @@ def effacer_dernier_utilisateur_salaries(session: Session, salaries_ids: list[in
         ).rowcount
         or 0
     )
+    if paires:
+        supprimer_decisions_utilisateur_different(session, paires)
+    return nb
 
 
 def purger_dernier_utilisateur_expire(session: Session, maintenant: datetime) -> int:
@@ -738,9 +773,9 @@ def purger_dernier_utilisateur_expire(session: Session, maintenant: datetime) ->
     salarie_actif = exists(
         select(1).where(User.id == EdrSuivi.dernier_utilisateur_id, User.statut == "actif")
     )
-    ids_a_effacer = list(
+    lignes_a_effacer = list(
         session.exec(
-            select(EdrSuivi.id)
+            select(EdrSuivi.id, EdrSuivi.source_id, EdrSuivi.id_edr)
             .where(
                 or_(
                     col(EdrSuivi.dernier_utilisateur_id).is_not(None),
@@ -759,9 +794,11 @@ def purger_dernier_utilisateur_expire(session: Session, maintenant: datetime) ->
             .with_for_update(skip_locked=True)
         ).all()
     )
-    if not ids_a_effacer:
+    if not lignes_a_effacer:
         session.rollback()
         return 0
+    ids_a_effacer = [int(rid) for rid, _sid, _iedr in lignes_a_effacer if rid is not None]
+    paires_a_effacer = [(int(sid), iedr) for _rid, sid, iedr in lignes_a_effacer]
     nb = int(
         session.execute(
             update(EdrSuivi)
@@ -774,6 +811,7 @@ def purger_dernier_utilisateur_expire(session: Session, maintenant: datetime) ->
         ).rowcount
         or 0
     )
+    supprimer_decisions_utilisateur_different(session, paires_a_effacer)
     audit_scelle(
         session,
         "systeme",

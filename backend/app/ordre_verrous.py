@@ -166,7 +166,9 @@ la synchronisation API EDR (`edr_sync.py`) prend le verrou consultatif de sessio
 par lecture de `pg_locks` sans prendre de verrou ; 409 si concurrence, 503 si panne/delai), puis sous verrous
 (`4_100_881`, `appsettings.verrouiller` `4_100_891` et lignes `Setting`) recontrole actif, mode, adresse et parties lues
 avant d'ecrire atomiquement via `edr_import.enregistrer_cliche_api`
-(rang 7 `verrouiller_edr_machines` -> rang 8 `audit_scelle` `4_100_841`) ;
+(rang 3 `users` `FOR KEY SHARE` par identifiant croissant pour les seuls salaries reconnus si le suivi du dernier
+utilisateur est actif -> rang 7 `verrouiller_edr_machines` -> `edr_suivi` -> rang 8 `audit_scelle` `4_100_841`, meme
+ordre que la suppression d'un salarie qui prend `users` rang 3 puis `edr_suivi` rang 7) ;
 lors de l'enregistrement d'une lecture, elle prend ses reglages via `appsettings.verrouiller` (`4_100_891`, rang 7),
 puis verrouille les lignes `FuiteFournisseurSuivi` concernees par identifiant croissant (`FOR KEY SHARE`, rang 7) AVANT
 les lignes `FuiteProposition` par identifiant croissant (`FOR UPDATE`, rang 7 ; meme ordre que `supprimer_fournisseur`

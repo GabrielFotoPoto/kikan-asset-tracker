@@ -22,6 +22,7 @@ Toute ecriture ou suppression sur edr_machines, edr_machine_cves, edr_machine_lo
 passe par ordre_verrous.verrouiller_edr_machines (rang 7) et scelle sa trace d'audit (rang 8) dans la
 meme transaction avec des nombres uniquement (aucun nom de machine, aucune CVE, aucun nom de fichier).
 """
+from collections.abc import Iterable
 import csv
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -1174,11 +1175,37 @@ def _synchroniser_suivis_par_serie(session: Session, source_id: int, maintenant:
             session.add(sv)
 
 
+def _requete_verrou_salaries_edr(salaries_ids: Iterable[int]):
+    """Rang 3 (ordre_verrous.py) : verrouille en FOR KEY SHARE, par identifiant croissant, les seuls
+    salaries reconnus dans une lecture API EDR avant verrouiller_edr_machines (rang 7)."""
+    ids = sorted({int(i) for i in salaries_ids if i is not None})
+    return (
+        select(User.id, User.statut)
+        .where(col(User.id).in_(ids))
+        .order_by(User.id)
+        .with_for_update(read=True, key_share=True)
+    )
+
+
+def _statut_materiel_admissible_dernier_utilisateur(
+    statut: AssetStatus | None,
+    attr_id: int | None,
+) -> bool:
+    """Vrai si le statut du materiel est accepte par la remise (stock, rendu) ou l'echange (affecte detenu)."""
+    if statut in (AssetStatus.stock, AssetStatus.rendu):
+        return attr_id is None
+    if statut == AssetStatus.affecte:
+        return attr_id is not None
+    return False
+
+
 def _mettre_a_jour_dernier_utilisateur_suivis(
     session: Session,
     source_id: int,
     machines: list[MachineLue],
     maintenant: datetime,
+    *,
+    actifs_ids: Optional[set[int]] = None,
 ) -> None:
     """Met a jour les 3 champs dernier utilisateur sur edr_suivi sans historique (C20, C22, C24, C35)."""
     suivis_par_cle: dict[str, EdrSuivi] = {
@@ -1188,8 +1215,14 @@ def _mettre_a_jour_dernier_utilisateur_suivis(
     if not suivis_par_cle:
         return
     asset_ids = sorted({int(sv.asset_id) for sv in suivis_par_cle.values() if sv.asset_id is not None})
+    statut_par_asset: dict[int, AssetStatus] = {}
     attributaire_par_asset: dict[int, int] = {}
     if asset_ids:
+        for aid, st in session.exec(
+            select(Asset.id, Asset.statut).where(col(Asset.id).in_(asset_ids))
+        ).all():
+            if aid is not None:
+                statut_par_asset[int(aid)] = st
         lignes_det = session.exec(
             select(AssignmentAsset.asset_id, Assignment.user_id)
             .join(Assignment, Assignment.id == AssignmentAsset.assignment_id)
@@ -1205,38 +1238,78 @@ def _mettre_a_jour_dernier_utilisateur_suivis(
             if aid is not None and uid is not None:
                 attributaire_par_asset[int(aid)] = int(uid)
 
-    actifs_ids = {
-        int(uid)
-        for uid in session.exec(select(User.id).where(User.statut == "actif")).all()
-        if uid is not None
-    }
+    if actifs_ids is None:
+        ids_reconnus = sorted(
+            {int(m.dernier_utilisateur_id) for m in machines if m.dernier_utilisateur_id is not None}
+        )
+        actifs_ids = (
+            {
+                int(uid)
+                for uid, st in session.exec(
+                    select(User.id, User.statut).where(col(User.id).in_(ids_reconnus))
+                ).all()
+                if uid is not None and st == "actif"
+            }
+            if ids_reconnus
+            else set()
+        )
+
+    limite_conservation = maintenant - timedelta(
+        days=edr_socle.conservation_dernier_utilisateur_jours(session)
+    )
+    decisions_a_supprimer: list[tuple[int, str]] = []
+
+    def _effacer_observation(sv: EdrSuivi) -> None:
+        if (
+            sv.dernier_utilisateur_id is not None
+            or sv.dernier_utilisateur_premiere_vue_le is not None
+            or sv.dernier_utilisateur_derniere_vue_le is not None
+        ):
+            sv.dernier_utilisateur_id = None
+            sv.dernier_utilisateur_premiere_vue_le = None
+            sv.dernier_utilisateur_derniere_vue_le = None
+            session.add(sv)
+        decisions_a_supprimer.append((source_id, sv.id_edr))
 
     for lue in machines:
         sv = suivis_par_cle.get(lue.id_edr.casefold())
-        if sv is None or sv.asset_id is None:
+        if sv is None:
+            continue
+        if sv.asset_id is None:
+            _effacer_observation(sv)
+            continue
+        aid = int(sv.asset_id)
+        attr_id = attributaire_par_asset.get(aid)
+        if not _statut_materiel_admissible_dernier_utilisateur(statut_par_asset.get(aid), attr_id):
+            _effacer_observation(sv)
+            continue
+        vue = lue.derniere_vue_le
+        if vue is not None and vue.tzinfo is not None:
+            vue = vue.astimezone(timezone.utc).replace(tzinfo=None)
+        if vue is None or vue < limite_conservation:
+            _effacer_observation(sv)
             continue
         uid = lue.dernier_utilisateur_id
         if uid is not None and uid not in actifs_ids:
             uid = None
-        attr_id = attributaire_par_asset.get(int(sv.asset_id))
         if uid is None or uid == attr_id:
-            if (
-                sv.dernier_utilisateur_id is not None
-                or sv.dernier_utilisateur_premiere_vue_le is not None
-                or sv.dernier_utilisateur_derniere_vue_le is not None
-            ):
-                sv.dernier_utilisateur_id = None
-                sv.dernier_utilisateur_premiere_vue_le = None
-                sv.dernier_utilisateur_derniere_vue_le = None
-                session.add(sv)
+            _effacer_observation(sv)
             continue
         if sv.dernier_utilisateur_id == uid and sv.dernier_utilisateur_premiere_vue_le is not None:
-            sv.dernier_utilisateur_derniere_vue_le = maintenant
+            if (
+                sv.dernier_utilisateur_derniere_vue_le is None
+                or vue > sv.dernier_utilisateur_derniere_vue_le
+            ):
+                sv.dernier_utilisateur_derniere_vue_le = vue
+                session.add(sv)
         else:
             sv.dernier_utilisateur_id = uid
-            sv.dernier_utilisateur_premiere_vue_le = maintenant
-            sv.dernier_utilisateur_derniere_vue_le = maintenant
-        session.add(sv)
+            sv.dernier_utilisateur_premiere_vue_le = vue
+            sv.dernier_utilisateur_derniere_vue_le = vue
+            session.add(sv)
+
+    if decisions_a_supprimer:
+        edr_socle.supprimer_decisions_utilisateur_different(session, decisions_a_supprimer)
 
 
 def importer(
@@ -1595,10 +1668,12 @@ def enregistrer_cliche_api(
     lire_logiciels: bool = False,
     alerte_confirmee: Optional[dict] = None,
     suivre_dernier_utilisateur: bool = False,
+    maintenant: Optional[datetime] = None,
 ) -> tuple[str, dict, Optional[dict]]:
     """Ecrit atomiquement un cliche EDR issu de l'API dans la source unique en mode 'api'.
 
-    Respecte ordre_verrous.py : rang 1 (4_100_881) -> rang 7 (verrouiller_edr_machines) ->
+    Respecte ordre_verrous.py : rang 1 (4_100_881) -> rang 3 (users FOR KEY SHARE par id croissant
+    si suivi du dernier utilisateur actif) -> rang 7 (verrouiller_edr_machines) ->
     ligne EdrSource -> tables filles -> rang 8 (audit_scelle) dans la meme transaction.
     Si une chute importante ou un cliche vide survient sans confirmation explicite, rien n'est
     ecrit dans edr_machines et la fonction renvoie ("a_confirmer", compte, alerte_reduction).
@@ -1612,6 +1687,17 @@ def enregistrer_cliche_api(
         sans_date=sans_date,
     )
     _verrouiller_brique(session)
+
+    actifs_ids_verrouilles: set[int] = set()
+    if suivre_dernier_utilisateur:
+        ids_reconnus = sorted(
+            {int(m.dernier_utilisateur_id) for m in lecture.machines if m.dernier_utilisateur_id is not None}
+        )
+        if ids_reconnus:
+            lignes_users = session.exec(_requete_verrou_salaries_edr(ids_reconnus)).all()
+            actifs_ids_verrouilles = {
+                int(uid) for uid, statut_u in lignes_users if uid is not None and statut_u == "actif"
+            }
 
     source = session.exec(
         select(EdrSource).where(EdrSource.mode == "api").order_by(EdrSource.id)
@@ -1669,7 +1755,7 @@ def enregistrer_cliche_api(
     ):
         return "a_confirmer", compte, plan.alerte_reduction
 
-    maintenant = utcnow()
+    maintenant = maintenant or utcnow()
     if source is None:
         source = EdrSource(nom=nom_source, mode="api")
     source.derniere_lecture_le = maintenant
@@ -1743,7 +1829,13 @@ def enregistrer_cliche_api(
     _ecrire_filles_par_lots(session, paires_filles)
     _synchroniser_suivis_par_serie(session, int(source.id), maintenant)
     if suivre_dernier_utilisateur:
-        _mettre_a_jour_dernier_utilisateur_suivis(session, int(source.id), lecture.machines, maintenant)
+        _mettre_a_jour_dernier_utilisateur_suivis(
+            session,
+            int(source.id),
+            lecture.machines,
+            maintenant,
+            actifs_ids=actifs_ids_verrouilles,
+        )
 
     session.flush()
     audit_scelle(

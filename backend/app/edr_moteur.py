@@ -220,23 +220,26 @@ def compte_est_ignore(valeur: object, motifs: Iterable[str]) -> bool:
 
 
 def construire_index_salaries_actifs(salaries: Iterable[object]) -> IndexSalariesEdr:
-    """Construit l'index en memoire des seuls salaries actifs (statut == 'actif') ; homonymes marques None."""
-    par_matricule: dict[str, int | None] = {}
-    par_nom: dict[str, int | None] = {}
+    """Construit l'index des salaries sur TOUS les salaries (actifs et sortis) : une cle n'est
+    acceptee que si elle est unique parmi tous les salaries ET que le salarie est actif (evite
+    d'attribuer a tort un homonyme sorti a un salarie actif)."""
+    vus_matricule: dict[str, tuple[int, bool] | None] = {}
+    vus_nom: dict[str, tuple[int, bool] | None] = {}
     for u in salaries:
-        if getattr(u, "statut", None) != "actif":
-            continue
         uid = getattr(u, "id", None)
         if uid is None:
             continue
         uid_int = int(uid)
+        est_actif = getattr(u, "statut", None) == "actif"
         mat = getattr(u, "matricule", None)
         if isinstance(mat, str) and mat.strip():
             cle_m = mat.strip().casefold()
-            if cle_m in par_matricule and par_matricule[cle_m] != uid_int:
-                par_matricule[cle_m] = None
+            if cle_m in vus_matricule:
+                precedent = vus_matricule[cle_m]
+                if precedent is None or precedent[0] != uid_int:
+                    vus_matricule[cle_m] = None
             else:
-                par_matricule[cle_m] = uid_int
+                vus_matricule[cle_m] = (uid_int, est_actif)
         prenom = getattr(u, "prenom", None)
         nom = getattr(u, "nom", None)
         if isinstance(prenom, str) and isinstance(nom, str) and prenom.strip() and nom.strip():
@@ -247,10 +250,20 @@ def construire_index_salaries_actifs(salaries: Iterable[object]) -> IndexSalarie
             for cle_n in cles:
                 if not cle_n:
                     continue
-                if cle_n in par_nom and par_nom[cle_n] != uid_int:
-                    par_nom[cle_n] = None
+                if cle_n in vus_nom:
+                    precedent = vus_nom[cle_n]
+                    if precedent is None or precedent[0] != uid_int:
+                        vus_nom[cle_n] = None
                 else:
-                    par_nom[cle_n] = uid_int
+                    vus_nom[cle_n] = (uid_int, est_actif)
+    par_matricule: dict[str, int | None] = {
+        cle: (val[0] if val is not None and val[1] else None)
+        for cle, val in vus_matricule.items()
+    }
+    par_nom: dict[str, int | None] = {
+        cle: (val[0] if val is not None and val[1] else None)
+        for cle, val in vus_nom.items()
+    }
     return IndexSalariesEdr(par_matricule=par_matricule, par_nom=par_nom)
 
 
