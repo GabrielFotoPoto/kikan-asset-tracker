@@ -1262,6 +1262,7 @@ class EdrSuivi(SQLModel, table=True):
     nom_reference: Optional[str] = Field(default=None, max_length=200)
     serie_reference: Optional[str] = Field(default=None, max_length=120)
     rattache_le: Optional[NaiveDatetime] = None
+    derniere_vue_edr_le: Optional[NaiveDatetime] = Field(default=None, index=True)
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     maj_le: NaiveDatetime = Field(default_factory=utcnow)
 
@@ -1288,6 +1289,7 @@ class EdrDecision(SQLModel, table=True):
         default=None,
         sa_column=Column(Integer, ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True, index=True),
     )
+    derniere_vue_edr_le: Optional[NaiveDatetime] = Field(default=None, index=True)
     decide_le: NaiveDatetime = Field(default_factory=utcnow)
 
 
