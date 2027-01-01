@@ -51,12 +51,15 @@ from .models import (
     Asset,
     AssetStatus,
     AssetType,
+    Assignment,
+    AssignmentAsset,
     EdrDecision,
     EdrMachine,
     EdrSource,
     EdrSuivi,
     Entite,
     MachineVirtuelle,
+    User,
     utcnow,
 )
 from .ordre_verrous import verrouiller_edr_machines, verrouiller_materiels_vises
@@ -69,6 +72,7 @@ GenreChangement = Literal[
     "rattachement",
     "serie_double",
     "plus_vue",
+    "utilisateur_different",
 ]
 CategorieMachine = Literal["poste", "serveur", "mobile", "a_classer"]
 EtatNouvelle = Literal["absente", "sans_serie", "serveur", "vm", "a_classer"]
@@ -113,7 +117,15 @@ _MSG_EDR_INJOIGNABLE_MARQUE = (
     "API EDR injoignable ou en erreur : aucune fiche créée dans ce paquet. "
     "Réessayez ou décochez « Compléter marque et modèle »."
 )
-_GENRES_DECISION = frozenset({"nouvelle_machine", "nom_change", "serie_changee", "rattachement", "serie_double", "plus_vue"})
+_GENRES_DECISION = frozenset({
+    "nouvelle_machine",
+    "nom_change",
+    "serie_changee",
+    "rattachement",
+    "serie_double",
+    "plus_vue",
+    "utilisateur_different",
+})
 _GENRES_CONFLIT = frozenset({"serie_double", "rattachement"})
 _GENRES_ACCEPTABLES = frozenset({"nouvelle_machine", "nom_change", "serie_changee", "rattachement", "serie_double"})
 _GENRES_UNITAIRES = frozenset({"serie_changee", "rattachement", "serie_double"})
@@ -131,6 +143,7 @@ class PropositionChangementEdrOut(BaseModel):
     os_nom: Optional[str] = None
     os_type: Optional[str] = None
     os_version: Optional[str] = None
+    type_propose: Optional[str] = None
     categorie: CategorieMachine
     etat: Optional[EtatNouvelle] = None
     a_part: bool = False
@@ -143,6 +156,12 @@ class PropositionChangementEdrOut(BaseModel):
     apres: Optional[str] = None
     derniere_vue_le: Optional[str] = None
     jours_absence: Optional[int] = None
+    asset_statut: Optional[str] = None
+    attributaire_actuel_id: Optional[int] = None
+    attributaire_actuel_nom: Optional[str] = None
+    utilisateur_reconnu_id: Optional[int] = None
+    utilisateur_reconnu_nom: Optional[str] = None
+    jours_observation: Optional[int] = None
     masquee: bool = False
     decision: Optional[Literal["ignore", "plus_tard"]] = None
     jusqu_au: Optional[str] = None
@@ -394,6 +413,14 @@ def calculer_changements(
         if sn:
             edr_par_serie.setdefault(sn, []).append(m)
 
+    types_actifs_par_id: dict[int, str] = {
+        int(tid): nom
+        for tid, nom in session.exec(
+            select(AssetType.id, AssetType.nom).where(AssetType.actif == True)  # noqa: E712
+        ).all()
+        if tid is not None and nom
+    }
+
     propositions_brutes: list[PropositionChangementEdrOut] = []
     rattachees_brutes: list[MachineRattacheeEdrOut] = []
     seuil_delta = timedelta(days=seuil_jours)
@@ -412,6 +439,12 @@ def calculer_changements(
         avant: str | None = None,
         apres: str | None = None,
         jours_absence: int | None = None,
+        asset_statut: str | None = None,
+        attributaire_actuel_id: int | None = None,
+        attributaire_actuel_nom: str | None = None,
+        utilisateur_reconnu_id: int | None = None,
+        utilisateur_reconnu_nom: str | None = None,
+        jours_observation: int | None = None,
         fiche_etat: object = None,
     ) -> None:
         cands = sorted(set(candidats_asset_ids or []))
@@ -440,6 +473,11 @@ def calculer_changements(
             if asset_id is not None and asset_id in assets_par_id
             else None
         )
+        type_propose = (
+            types_actifs_par_id.get(m.type_propose_id)
+            if genre == "nouvelle_machine" and m.type_propose_id is not None
+            else None
+        )
         propositions_brutes.append(
             PropositionChangementEdrOut(
                 source_id=int(m.source_id),
@@ -453,6 +491,7 @@ def calculer_changements(
                 os_nom=m.os_nom,
                 os_type=m.os_type,
                 os_version=m.os_version,
+                type_propose=type_propose,
                 categorie=cat,
                 etat=etat,
                 a_part=a_part,
@@ -465,10 +504,91 @@ def calculer_changements(
                 apres=apres,
                 derniere_vue_le=_iso_utc(m.derniere_vue_le),
                 jours_absence=jours_absence,
+                asset_statut=asset_statut,
+                attributaire_actuel_id=attributaire_actuel_id,
+                attributaire_actuel_nom=attributaire_actuel_nom,
+                utilisateur_reconnu_id=utilisateur_reconnu_id,
+                utilisateur_reconnu_nom=utilisateur_reconnu_nom,
+                jours_observation=jours_observation,
                 masquee=masquee,
                 decision=dec_val,
                 jusqu_au=jusqu_au,
             )
+        )
+
+    suivre_user = bool(reglages.get("suivre_dernier_utilisateur", False))
+    seuil_user_delta = timedelta(days=int(reglages.get("seuil_dernier_utilisateur_jours", 7)))
+    cons_user_delta = timedelta(days=int(reglages.get("conservation_dernier_utilisateur_jours", 30)))
+    attributaire_par_asset: dict[int, int] = {}
+    salaries_par_id: dict[int, User] = {}
+    if suivre_user:
+        for aid_det, uid_det in session.exec(
+            select(AssignmentAsset.asset_id, Assignment.user_id)
+            .join(Assignment, Assignment.id == AssignmentAsset.assignment_id)
+            .join(Asset, Asset.id == AssignmentAsset.asset_id)
+            .where(
+                Assignment.statut == "en_cours",
+                Asset.statut == AssetStatus.affecte,
+                col(AssignmentAsset.date_retour).is_(None),
+            )
+        ).all():
+            if aid_det is not None and uid_det is not None:
+                attributaire_par_asset[int(aid_det)] = int(uid_det)
+        user_ids_utiles: set[int] = set(attributaire_par_asset.values())
+        for sv_u in suivis.values():
+            if sv_u.dernier_utilisateur_id is not None:
+                user_ids_utiles.add(int(sv_u.dernier_utilisateur_id))
+        if user_ids_utiles:
+            for u_obj in session.exec(select(User).where(col(User.id).in_(sorted(user_ids_utiles)))).all():
+                if u_obj.id is not None:
+                    salaries_par_id[int(u_obj.id)] = u_obj
+
+    def _verifier_utilisateur_different(m: EdrMachine, cat: CategorieMachine, asset: Asset, sv: EdrSuivi | None) -> None:
+        if not suivre_user or sv is None or asset.id is None:
+            return
+        if sv.dernier_utilisateur_id is None:
+            return
+        prem = sv.dernier_utilisateur_premiere_vue_le
+        dern = sv.dernier_utilisateur_derniere_vue_le
+        if prem is None or dern is None or dern <= prem:
+            return
+        duree_obs = dern - prem
+        if duree_obs < seuil_user_delta:
+            return
+        if (ref_maintenant - dern) > cons_user_delta:
+            return
+        reconnu = salaries_par_id.get(int(sv.dernier_utilisateur_id))
+        if reconnu is None or reconnu.statut != "actif":
+            return
+        if not scope.allows(reconnu.entite_id):
+            return
+        aid = int(asset.id)
+        attr_id = attributaire_par_asset.get(aid)
+        if not edr_import._statut_materiel_admissible_dernier_utilisateur(asset.statut, attr_id):
+            return
+        if attr_id == int(reconnu.id):
+            return
+        attr_obj = salaries_par_id.get(attr_id) if attr_id is not None else None
+        if attr_id is not None and (attr_obj is None or not scope.allows(attr_obj.entite_id)):
+            return
+        attr_nom = f"{attr_obj.prenom} {attr_obj.nom}".strip() if attr_obj is not None else None
+        reconnu_nom = f"{reconnu.prenom} {reconnu.nom}".strip()
+        statut_str = asset.statut.value if isinstance(asset.statut, AssetStatus) else str(asset.statut)
+        _ajouter_proposition(
+            m,
+            cat,
+            "utilisateur_different",
+            groupable=False,
+            preselectionnable=False,
+            asset_id=aid,
+            avant=str(attr_id) if attr_id is not None else "",
+            apres=str(reconnu.id),
+            asset_statut=statut_str,
+            attributaire_actuel_id=attr_id,
+            attributaire_actuel_nom=attr_nom,
+            utilisateur_reconnu_id=int(reconnu.id),
+            utilisateur_reconnu_nom=reconnu_nom,
+            jours_observation=duree_obs.days,
         )
 
     def _verifier_plus_vue(m: EdrMachine, cat: CategorieMachine, asset_id: int) -> None:
@@ -543,6 +663,7 @@ def calculer_changements(
                     fiche_etat=[asset.identifiant_interne, asset.numero_serie],
                 )
             _verifier_plus_vue(m, cat, aid)
+            _verifier_utilisateur_different(m, cat, asset, sv)
             continue
 
         # Conflit : deux machines EDR actives portent la meme serie

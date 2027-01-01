@@ -174,6 +174,20 @@ routes:
   "POST /lifecycle/non-restitue":
     v1: "POST /v1/remises/{remise_id}/non-restitution"
     note: "Constat définitif (droit remises_ecriture), mêmes règles que l'écran (remise_service) : informatique seulement, jeton assistant sous confirmation prouvée ; un jeton outil reçoit 403."
+  "GET /assignments/preparations":
+    v1: "GET /v1/preparations-signature"
+    note: "Droit remises_lecture ; sans nom du salarié."
+  "GET /assignments/preparations/{prep_id}":
+    v1: "GET /v1/preparations-signature/{preparation_id}"
+    note: "Droit remises_lecture."
+  "POST /assignments/preparations/{prep_id}/annuler":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Annulation manuelle d'une préparation en attente de signature depuis l'écran Kikan (informatique uniquement)."
+  "POST /assignments/preparations/{prep_id}/signer":
+    exclusion:
+      categorie: signature-humaine
+      motif: "Signature manuscrite du salarié sur tablette à partir d'une préparation, témoin = compte connecté : geste humain non délégable."
   "POST /lifecycle/depart/{user_id}":
     v1: "POST /v1/users/{id_externe}/depart"
     note: "Droit depart_ecriture ; même règle que l'écran (depart_regles) : un salarié sorti ne repart pas (409)."
@@ -974,7 +988,7 @@ routes:
     note: "Droit edr_lecture, jeton outil a portee globale."
   "PUT /edr/reglages":
     v1: "PUT /v1/edr/reglages"
-    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; conservation_jours allongement seulement (baisse a l'ecran) ; exclusion documentee : url_api reste modifiable uniquement a l'ecran (refusee sur /v1) ; audit scelle."
+    note: "Droit edr_ecriture, jeton outil a portee globale ; ?dry_run=true supporte ; conservation_jours allongement seulement (baisse a l'ecran) ; exclusions documentees : url_api reste modifiable uniquement a l'ecran (refusee sur /v1), et suivre_dernier_utilisateur peut etre coupe (false) par /v1 mais jamais active (decision-ecran, 422, confirmation d'information prealable des salaries requise a l'ecran) ; aucune observation de dernier utilisateur renvoyee sur /v1 ; audit scelle."
   "GET /edr/sources":
     v1: "GET /v1/edr/sources"
     note: "Droit edr_lecture, jeton outil a portee globale ; compteurs uniquement."

@@ -590,6 +590,13 @@ def tick(now: datetime | None = None, *, force_rappels: bool = False, force_rapp
                     session.rollback()
                     journal_securise.erreur(log, "Echec de la purge du suivi et des decisions EDR (%s)", type(exc).__name__, exc=exc)
                 try:
+                    edr_socle.purger_dernier_utilisateur_expire(session, now)
+                except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
+                    session.rollback()
+                    journal_securise.erreur(
+                        log, "Echec de la purge des observations dernier utilisateur EDR (%s)", type(exc).__name__, exc=exc
+                    )
+                try:
                     confirmations.purger(session)   # confirmations echues (contenu efface) et lignes au-dela de la conservation reglee (24 h par defaut)
                 except Exception as exc:  # noqa: BLE001  (la purge suivante, 5 minutes plus tard, reprendra)
                     session.rollback()

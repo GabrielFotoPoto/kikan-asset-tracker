@@ -367,6 +367,38 @@ class Signature(SQLModel, table=True):
     ged_reference: Optional[str] = None
 
 
+class PreparationMouvement(SQLModel, table=True):
+    """Preparation d'un echange ou d'une restitution en attente de signature humaine sur tablette (#745).
+    Ne mute aucun materiel ni besoin avant la signature."""
+    __tablename__ = "preparations_mouvement"
+    id: Optional[int] = Field(default=None, primary_key=True)
+    type: str = Field(index=True)                       # echange | restitution
+    statut: str = Field(default="a_signer", index=True) # a_signer | signee | annulee | expiree
+    user_id: int = Field(foreign_key="users.id", index=True)
+    nouveaux_ids_json: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    anciens_json: list[dict] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    besoin_ids_json: list[int] = Field(default_factory=list, sa_column=Column(JSON, nullable=False))
+    joindre_charte: bool = False
+    policy_id: Optional[int] = Field(default=None, foreign_key="policies.id", index=True)
+    note: Optional[str] = None
+    empreinte_etat: str
+    cree_par: str
+    cree_le: NaiveDatetime = Field(default_factory=utcnow)
+    expire_le: NaiveDatetime = Field(index=True)
+    traite_le: Optional[NaiveDatetime] = None
+    traite_par: Optional[str] = None
+    assignment_id: Optional[int] = Field(default=None, foreign_key="assignments.id", index=True)
+
+
+class PreparationActif(SQLModel, table=True):
+    """Actifs impliques dans une preparation de mouvement (indexation des doublons et badge 'Prepare pour un echange')."""
+    __tablename__ = "preparation_actifs"
+    preparation_id: int = Field(foreign_key="preparations_mouvement.id", primary_key=True)
+    asset_id: int = Field(foreign_key="assets.id", primary_key=True, index=True)
+    role: str                                           # nouveau | ancien
+    destination: Optional[str] = None                   # rendu | stock | reforme (pour ancien)
+
+
 # --- Parametrage ---
 
 class Policy(SQLModel, table=True):
@@ -1220,6 +1252,10 @@ class EdrMachine(SQLModel, table=True):
     os_nom: Optional[str] = Field(default=None, max_length=200)
     os_type: Optional[str] = Field(default=None, max_length=64)
     os_version: Optional[str] = Field(default=None, max_length=120)
+    type_propose_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("asset_types.id", ondelete="SET NULL"), nullable=True, index=True),
+    )
     derniere_vue_le: NaiveDatetime = Field(default_factory=utcnow, index=True)
     disparue_le: Optional[NaiveDatetime] = Field(default=None, index=True)
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
@@ -1263,6 +1299,12 @@ class EdrSuivi(SQLModel, table=True):
     serie_reference: Optional[str] = Field(default=None, max_length=120)
     rattache_le: Optional[NaiveDatetime] = None
     derniere_vue_edr_le: Optional[NaiveDatetime] = Field(default=None, index=True)
+    dernier_utilisateur_id: Optional[int] = Field(
+        default=None,
+        sa_column=Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True),
+    )
+    dernier_utilisateur_premiere_vue_le: Optional[NaiveDatetime] = None
+    dernier_utilisateur_derniere_vue_le: Optional[NaiveDatetime] = Field(default=None, index=True)
     cree_le: NaiveDatetime = Field(default_factory=utcnow)
     maj_le: NaiveDatetime = Field(default_factory=utcnow)
 
@@ -1273,7 +1315,8 @@ class EdrDecision(SQLModel, table=True):
     __table_args__ = (
         UniqueConstraint("source_id", "id_edr", "genre", name="uq_edr_decisions_source_id_edr_genre"),
         CheckConstraint(
-            "genre IN ('nouvelle_machine', 'nom_change', 'serie_changee', 'rattachement', 'serie_double', 'plus_vue')",
+            "genre IN ('nouvelle_machine', 'nom_change', 'serie_changee', 'rattachement', "
+            "'serie_double', 'plus_vue', 'utilisateur_different')",
             name="ck_edr_decisions_genre",
         ),
         CheckConstraint("decision IN ('ignore', 'plus_tard')", name="ck_edr_decisions_decision"),

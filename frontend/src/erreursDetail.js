@@ -46,6 +46,10 @@ const FORMATS_DETAIL = {
     motif: /^Plafond de CVE par machine atteint \((\d+)\) : augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT \/v1\/edr\/reglages\)\.$/,
     params: ["limite"],
   },
+  edr_import_plafond_cves_total: {
+    motif: /^Plafond total de CVE atteint \((\d+)\) : augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT \/v1\/edr\/reglages\)\.$/,
+    params: ["limite"],
+  },
   edr_import_plafond_logiciels_par_machine: {
     motif: /^Plafond de logiciels par machine atteint \((\d+)\) : augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT \/v1\/edr\/reglages\)\.$/,
     params: ["limite"],

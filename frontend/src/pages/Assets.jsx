@@ -305,6 +305,11 @@ export default function Assets() {
         <span className="k-badges">
           <BadgeStatut domaine="materiel" code={a.statut} />
           {retours[a.id] && <BadgeStatut>{mentionRetour(retours[a.id])}</BadgeStatut>}
+          {a.preparation_active && (
+            <BadgeStatut ton="info" title={a.preparation_active.salarie ? `${a.preparation_active.salarie} (#${a.preparation_active.preparation_id})` : undefined}>
+              {a.preparation_active.type === "restitution" ? t("materiel.liste.prepare_restitution") : t("materiel.liste.prepare_echange")}
+            </BadgeStatut>
+          )}
         </span>
       ),
     },
@@ -448,6 +453,12 @@ function Inspecteur({ a, retour, entite, writable, estInformatique, onFermer, on
       <div className="k-badges">
         <BadgeStatut domaine="materiel" code={a.statut} />
         {retour && <BadgeStatut>{mentionRetour(retour)}</BadgeStatut>}
+        {a.preparation_active && (
+          <BadgeStatut ton="info">
+            {a.preparation_active.type === "restitution" ? t("materiel.liste.prepare_restitution") : t("materiel.liste.prepare_echange")}
+            {a.preparation_active.salarie ? ` (${a.preparation_active.salarie}, #${a.preparation_active.preparation_id})` : ""}
+          </BadgeStatut>
+        )}
       </div>
       <dl className="k-liste-def">
         <dt>{t("materiel.col.type")}</dt><dd>{a.type || "-"}</dd>

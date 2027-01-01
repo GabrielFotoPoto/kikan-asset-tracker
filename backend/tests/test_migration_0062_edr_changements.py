@@ -86,11 +86,16 @@ def test_montee_descente_remontee_et_minimisation_0062():
 
             cols_machines = _colonnes(c, "edr_machines")
             assert {"os_type", "os_version"} <= cols_machines
-            assert cols_machines == {col.name for col in EdrMachine.__table__.columns}
+            assert cols_machines == {col.name for col in EdrMachine.__table__.columns} - {"type_propose_id"}
             assert cols_machines.isdisjoint(COLONNES_INTERDITES)
 
             cols_suivi = _colonnes(c, "edr_suivi")
-            assert cols_suivi == {col.name for col in EdrSuivi.__table__.columns} - {"derniere_vue_edr_le"}
+            assert cols_suivi == {col.name for col in EdrSuivi.__table__.columns} - {
+                "derniere_vue_edr_le",
+                "dernier_utilisateur_id",
+                "dernier_utilisateur_premiere_vue_le",
+                "dernier_utilisateur_derniere_vue_le",
+            }
             assert cols_suivi.isdisjoint(COLONNES_INTERDITES)
 
             cols_decisions = _colonnes(c, "edr_decisions")

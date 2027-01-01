@@ -49,6 +49,7 @@ from . import (
     appsettings,
     edr_connecteur_oauth_curseur as adaptateur_defaut,
     edr_import,
+    edr_moteur,
     edr_socle,
     journal_securise,
     netguard,
@@ -57,7 +58,7 @@ from . import (
 from .audit import audit_scelle
 from .db import engine
 from .depot_verrou import _engine_verrou, verrou_unique
-from .models import EdrSource, utcnow
+from .models import EdrSource, User, utcnow
 
 log = logging.getLogger("kikan.edr_sync")
 
@@ -183,7 +184,12 @@ class ConnecteurEdrApi(Protocol):
         lire_cves: bool,
         lire_logiciels: bool,
         max_cves_par_machine: int = ...,
+        max_cves_total: int = ...,
         max_logiciels_par_machine: int = ...,
+        correspondance_ou: list[dict] | None = None,
+        suivre_dernier_utilisateur: bool = False,
+        comptes_ignores: list[str] | tuple[str, ...] | None = None,
+        index_salaries: edr_moteur.IndexSalariesEdr | None = None,
     ) -> adaptateur_defaut.CollecteEdrApi: ...
 
 
@@ -231,6 +237,9 @@ class EtatApiEdrOut(BaseModel):
     compte: Optional[edr_import.CompteImportEdrOut] = None
     cves_machine_inconnue: Optional[int] = None
     logiciels_machine_inconnue: Optional[int] = None
+    ou_avec_unite: Optional[int] = None
+    ou_reconnues: Optional[int] = None
+    ou_sans_unite: Optional[int] = None
 
 
 class LancementSynchroEdrOut(BaseModel):
@@ -604,6 +613,9 @@ def lire_etat_api(session: Session) -> dict:
         "compte": brut.get("compte"),
         "cves_machine_inconnue": brut.get("cves_machine_inconnue"),
         "logiciels_machine_inconnue": brut.get("logiciels_machine_inconnue"),
+        "ou_avec_unite": brut.get("ou_avec_unite"),
+        "ou_reconnues": brut.get("ou_reconnues"),
+        "ou_sans_unite": brut.get("ou_sans_unite"),
     }
 
 
@@ -688,6 +700,7 @@ def _collecter_hors_sql(
     *,
     ssl_context: ssl.SSLContext | None = None,
     connecteur: ConnecteurEdrApi | None = None,
+    index_salaries: edr_moteur.IndexSalariesEdr | None = None,
 ) -> adaptateur_defaut.CollecteEdrApi:
     url_api, cid, csec, acc = _verifier_prerequis_config(reglages)
     conn = connecteur or adaptateur_defaut.ConnecteurOAuthCurseur()
@@ -698,6 +711,7 @@ def _collecter_hors_sql(
         duree_max_sec=duree_max_sec,
         ssl_context=ssl_context,
     )
+    suivre_user = bool(reglages.get("suivre_dernier_utilisateur", False))
     return conn.collecter(
         client,
         client_id=cid,
@@ -706,9 +720,14 @@ def _collecter_hors_sql(
         lire_cves=bool(reglages["lire_cves"]),
         lire_logiciels=bool(reglages["lire_logiciels"]),
         max_cves_par_machine=int(reglages.get("max_cves_par_machine", edr_socle.MAX_CVES_PAR_MACHINE_DEFAUT)),
+        max_cves_total=int(reglages.get("max_cves_total", edr_socle.MAX_CVES_TOTAL_DEFAUT)),
         max_logiciels_par_machine=int(
             reglages.get("max_logiciels_par_machine", edr_socle.MAX_LOGICIELS_PAR_MACHINE_DEFAUT)
         ),
+        correspondance_ou=reglages.get("correspondance_ou"),
+        suivre_dernier_utilisateur=suivre_user,
+        comptes_ignores=reglages.get("comptes_ignores") if suivre_user else None,
+        index_salaries=index_salaries if suivre_user else None,
     )
 
 
@@ -716,12 +735,23 @@ _CLES_REGLAGES_ET_ETAT: tuple[str, ...] = tuple(sorted((*edr_socle.CLES_REGLAGES
 
 
 def _empreinte_reglages_sync(reglages: dict) -> tuple:
+    corr = tuple(
+        sorted(
+            (edr_moteur.cle_normalisee_ou(r["ou"]), int(r["type_id"]))
+            for r in (reglages.get("correspondance_ou") or [])
+            if isinstance(r, dict) and r.get("ou") and r.get("type_id") is not None
+        )
+    )
+    ignores = tuple(sorted(str(m).strip().casefold() for m in (reglages.get("comptes_ignores") or [])))
     return (
         bool(reglages["actif"]),
         reglages["mode"],
         reglages["url_api"],
         bool(reglages["lire_cves"]),
         bool(reglages["lire_logiciels"]),
+        corr,
+        bool(reglages.get("suivre_dernier_utilisateur", False)),
+        ignores,
     )
 
 
@@ -865,7 +895,9 @@ def _enregistrer_resultat_sync(
 
     try:
         # Ordre des verrous : rang 1 (4_100_881 puis 4_100_891 via appsettings.verrouiller) ->
-        # rang 7 (Setting puis edr_machines) -> rang 8 (audit_scelle).
+        # rang 7 (Setting) -> rang 3 (users FOR KEY SHARE par id croissant si suivi dernier utilisateur actif,
+        # sans risque car aucun chemin de suppression de salarie n'appelle appsettings.verrouiller) ->
+        # rang 7 (edr_machines puis edr_suivi) -> rang 8 (audit_scelle).
         edr_import._verrouiller_brique(session)
         appsettings.verrouiller(session, _CLES_REGLAGES_ET_ETAT)
         raison_abandon, actuels = _detecter_abandon(session, reglages, source_api_id_avant)
@@ -897,6 +929,7 @@ def _enregistrer_resultat_sync(
             lire_cves=bool(reglages["lire_cves"]),
             lire_logiciels=bool(reglages["lire_logiciels"]),
             alerte_confirmee=alerte_confirmee,
+            suivre_dernier_utilisateur=bool(actuels.get("suivre_dernier_utilisateur", False)),
         )
         if statut_ecrit == "a_confirmer":
             prochain = maintenant + timedelta(hours=freq_h)
@@ -958,6 +991,9 @@ def _enregistrer_resultat_sync(
             "compte": compte,
             "cves_machine_inconnue": collecte.cves_machine_inconnue,
             "logiciels_machine_inconnue": collecte.logiciels_machine_inconnue,
+            "ou_avec_unite": collecte.ou_avec_unite,
+            "ou_reconnues": collecte.ou_reconnues,
+            "ou_sans_unite": collecte.ou_sans_unite,
         }
         _ecrire_etat_brut(session, nouvel_etat)
         session.commit()
@@ -971,6 +1007,9 @@ def _enregistrer_resultat_sync(
             "compte": compte,
             "cves_machine_inconnue": collecte.cves_machine_inconnue,
             "logiciels_machine_inconnue": collecte.logiciels_machine_inconnue,
+            "ou_avec_unite": collecte.ou_avec_unite,
+            "ou_reconnues": collecte.ou_reconnues,
+            "ou_sans_unite": collecte.ou_sans_unite,
         }
     except Exception:
         session.rollback()
@@ -993,13 +1032,25 @@ def _executer_cycle_sans_session_ouverte(
         source_api_id_avant = session.exec(
             select(EdrSource.id).where(EdrSource.mode == "api").order_by(EdrSource.id)
         ).first()
+        index_salaries = (
+            edr_moteur.construire_index_salaries_actifs(
+                session.exec(select(User)).all()
+            )
+            if reglages.get("suivre_dernier_utilisateur")
+            else None
+        )
     if not reglages["actif"] or reglages["mode"] != "api":
         return {"statut": "ignore", "dernier_motif": None}
 
     collecte = None
     erreur: ErreurEdrApi | None = None
     try:
-        collecte = _collecter_hors_sql(reglages, ssl_context=ssl_context, connecteur=connecteur)
+        collecte = _collecter_hors_sql(
+            reglages,
+            ssl_context=ssl_context,
+            connecteur=connecteur,
+            index_salaries=index_salaries,
+        )
     except ErreurEdrApi as exc:
         erreur = exc
     except Exception as exc:  # noqa: BLE001

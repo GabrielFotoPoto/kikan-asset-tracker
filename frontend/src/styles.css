@@ -1350,6 +1350,18 @@ dialog.k-feuille:has(.k-assistant-jeton) { width: min(760px, calc(100vw - 24px))
 .k-edr-api-etat-entete h4 { margin: 0; font-size: var(--fs-2); }
 .k-edr-api-details { display: flex; flex-direction: column; gap: var(--sp-1); margin-top: var(--sp-3); }
 .k-edr-api-confirmer { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-3); }
+.k-edr-ou-vide { border: 1px dashed var(--line); border-radius: var(--r-1); padding: var(--sp-4); text-align: center; color: var(--muted); }
+.k-edr-ou-defile { overflow-x: auto; }
+.k-edr-ou-tableau { width: 100%; border-collapse: collapse; }
+.k-edr-ou-tableau th { text-align: left; font-size: var(--fs-1); font-weight: 600; color: var(--muted); padding: var(--sp-2); border-bottom: 1px solid var(--line); }
+.k-edr-ou-tableau td { padding: var(--sp-2); border-bottom: 1px solid var(--line); vertical-align: top; }
+.k-edr-ou-cell-ou { min-width: 260px; }
+.k-edr-ou-cell-type { min-width: 200px; }
+.k-edr-ou-cell-actions { width: 1%; white-space: nowrap; text-align: right; }
+.k-edr-ou-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-1); }
+.k-edr-ou-barre { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin-top: var(--sp-3); }
+.k-edr-bilan-ou { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); align-items: baseline; margin: var(--sp-2) 0 0; font-size: var(--fs-1); }
+.k-edr-bilan-ou-sep { color: var(--muted); }
 .k-edr-prop-carte { min-width: 0; max-width: 100%; }
 .k-edr-prop-sommaire { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); cursor: pointer; list-style-position: outside; }
 .k-edr-prop-sommaire h2 { display: inline; margin: 0; font-size: var(--fs-3); }

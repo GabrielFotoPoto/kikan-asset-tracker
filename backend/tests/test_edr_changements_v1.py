@@ -29,8 +29,8 @@ from sqlmodel import Session, select  # noqa: E402
 
 from app import apitoken, appsettings, confirmation_regles, edr_changements, edr_socle  # noqa: E402
 from app.apitoken import ApiAuth  # noqa: E402
-from app.models import (Account, ApiDelegation, ApiToken, Asset, AuditLog, EdrDecision, EdrMachine, EdrSource,
-                        EdrSuivi, Entite, Role, utcnow)
+from app.models import (Account, ApiDelegation, ApiToken, Asset, AssetStatus, Assignment, AssignmentAsset, AuditLog, EdrDecision, EdrMachine, EdrSource,
+                        EdrSuivi, Entite, Role, User, utcnow)
 from app.routers import api_v1, api_v1_edr_changements  # noqa: E402,F401  (api_v1 enregistre les routes)
 from app.routers.api_v1_edr_changements import get_changements_edr_v1  # noqa: E402
 from app.scope import GLOBAL  # noqa: E402
@@ -73,10 +73,37 @@ def _semer(engine) -> None:
         s.commit()
 
 
-def _ignorer_nom_change(engine) -> None:
+NOMS_SALARIES = ("DEMO-Camille", "DEMO-Attributaire", "DEMO-Sacha", "DEMO-Reconnu")
+
+
+def _semer_utilisateur_different(engine) -> None:
+    """La fiche rattachee est attribuee a une personne et l'EDR en observe une autre depuis neuf jours."""
     with Session(engine) as s:
-        masquee = next(p for p in edr_changements.calculer_changements(s, GLOBAL).propositions
-                       if p.genre == "nom_change")
+        appsettings.put(s, edr_socle.CLE_SUIVRE_DERNIER_UTILISATEUR, "1")
+        fiche = s.exec(select(Asset).where(Asset.identifiant_interne == "ZZ-TEST-ANCIEN")).one()
+        attributaire, reconnu = (
+            User(prenom=prenom, nom=nom, email=f"{prenom.lower()}@exemple.test", statut="actif",
+                 entite_id=fiche.entite_id)
+            for prenom, nom in (NOMS_SALARIES[:2], NOMS_SALARIES[2:])
+        )
+        s.add(attributaire)
+        s.add(reconnu)
+        s.flush()
+        fiche.statut = AssetStatus.affecte
+        remise = Assignment(user_id=attributaire.id, statut="en_cours")
+        s.add(remise)
+        s.flush()
+        s.add(AssignmentAsset(assignment_id=remise.id, asset_id=fiche.id))
+        suivi = s.exec(select(EdrSuivi).where(EdrSuivi.asset_id == fiche.id)).one()
+        suivi.dernier_utilisateur_id = reconnu.id
+        suivi.dernier_utilisateur_premiere_vue_le = utcnow() - timedelta(days=10)
+        suivi.dernier_utilisateur_derniere_vue_le = utcnow() - timedelta(days=1)
+        s.commit()
+
+
+def _ignorer(engine, genre: str) -> None:
+    with Session(engine) as s:
+        masquee = next(p for p in edr_changements.calculer_changements(s, GLOBAL).propositions if p.genre == genre)
         s.add(EdrDecision(source_id=masquee.source_id, id_edr=masquee.id_edr, genre=masquee.genre,
                           empreinte=masquee.empreinte, decision="ignore"))
         s.commit()
@@ -117,7 +144,7 @@ def test_c1_filtres_et_lignes_masquees(env_test):
     jeton = _creer_jeton(env_test["engine"], [DROIT])
     assert _lire(env_test, jeton, "?genre=nom_change").json()["total"] == 1
     assert _lire(env_test, jeton, "?categorie=serveur").json()["total"] == 1
-    _ignorer_nom_change(env_test["engine"])
+    _ignorer(env_test["engine"], "nom_change")
     corps = _lire(env_test, jeton).json()
     assert (corps["total"], corps["nb_masquees"]) == (4, 1)
     assert _lire(env_test, jeton, "?inclure_masquees=true").json()["total"] == 5
@@ -226,7 +253,7 @@ def test_genre_hors_liste_ni_ligne_ni_nombre(env_test, monkeypatch, masquer):
     """Un genre ajoute a l'ecran n'apparait pas sur /v1 tant qu'il n'est pas declare : nom_change joue ce role."""
     _semer(env_test["engine"])
     if masquer:
-        _ignorer_nom_change(env_test["engine"])
+        _ignorer(env_test["engine"], "nom_change")
     monkeypatch.setattr(api_v1_edr_changements, "GENRES_V1", api_v1_edr_changements.GENRES_V1 - {"nom_change"})
     jeton = _creer_jeton(env_test["engine"], [DROIT])
     for requete in ("", "?inclure_masquees=true"):
@@ -240,3 +267,25 @@ def test_genre_hors_liste_ni_ligne_ni_nombre(env_test, monkeypatch, masquer):
 
 def test_genre_hors_liste_demande_en_filtre_422(env_test):
     assert _lire(env_test, _creer_jeton(env_test["engine"], [DROIT]), "?genre=utilisateur_different").status_code == 422
+
+
+@pytest.mark.parametrize("masquer", [False, True])
+def test_utilisateur_different_reel_ni_ligne_ni_nombre_ni_nom(env_test, masquer):
+    _semer(env_test["engine"])
+    jeton = _creer_jeton(env_test["engine"], [DROIT])
+    requetes = ("", "?inclure_masquees=true", "?categorie=poste")
+    sans_observation = [_lire(env_test, jeton, r).json() for r in requetes]
+    _semer_utilisateur_different(env_test["engine"])
+    if masquer:
+        _ignorer(env_test["engine"], "utilisateur_different")
+    with Session(env_test["engine"]) as s:
+        ecran = edr_changements.calculer_changements(s, GLOBAL, inclure_masquees=True)
+    proposition = next(p for p in ecran.propositions if p.genre == "utilisateur_different")
+    assert (proposition.masquee, ecran.nb_masquees) == (masquer, int(masquer))
+    assert proposition.utilisateur_reconnu_nom == "DEMO-Sacha DEMO-Reconnu"
+    assert proposition.attributaire_actuel_nom == "DEMO-Camille DEMO-Attributaire"
+    for requete, attendu in zip(requetes, sans_observation):
+        reponse = _lire(env_test, jeton, requete)
+        assert reponse.json() == attendu
+        assert not any(nom in reponse.text for nom in NOMS_SALARIES)
+    assert _lire(env_test, jeton, "?genre=utilisateur_different").status_code == 422

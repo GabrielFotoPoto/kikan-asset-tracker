@@ -25,6 +25,11 @@ CODES: dict[str, str] = {
     "mode doit valoir 'csv' ou 'api'": "edr_reglage_mode_invalide",
     "types_materiel_suivis_ids doit être une liste d'identifiants entiers positifs": "edr_reglage_types_invalides",
     "Un ou plusieurs types de matériel choisis sont introuvables": "edr_reglage_type_inconnu",
+    "correspondance_ou doit contenir au plus 100 règles": "edr_reglage_correspondance_ou_trop_de_regles",
+    "Règle de correspondance OU invalide": "edr_reglage_correspondance_ou_invalide",
+    "Motif d'unité d'organisation invalide": "edr_reglage_correspondance_ou_invalide",
+    "Motif d'unité d'organisation vide ou trop long (255 caractères maximum)": "edr_reglage_correspondance_ou_longueur",
+    "Doublon d'unité d'organisation dans la correspondance": "edr_reglage_correspondance_ou_doublon",
     "Une baisse de la conservation des machines EDR disparues se fait à l'écran.": "edr_conservation_baisse_ecran",
     "Le fichier CSV EDR est vide.": "edr_import_fichier_vide",
     "Fichier CSV EDR trop volumineux.": "edr_import_fichier_trop_volumineux",
@@ -83,6 +88,11 @@ CODES: dict[str, str] = {
     "Le complément marque et modèle s'applique uniquement aux nouvelles machines.": "edr_changement_marque_nouvelles_seulement",
     "Limite de débit de l'API EDR atteinte (HTTP 429) : aucune fiche créée dans ce paquet. Réessayez plus tard ou décochez « Compléter marque et modèle ».": "edr_changement_marque_edr_429",
     "API EDR injoignable ou en erreur : aucune fiche créée dans ce paquet. Réessayez ou décochez « Compléter marque et modèle ».": "edr_changement_marque_edr_injoignable",
+    "suivre_dernier_utilisateur doit être un booléen": "edr_reglage_actif_booleen",
+    "Au plus 50 motifs de comptes ignorés sont autorisés": "edr_comptes_ignores_trop_nombreux",
+    "Motif de compte ignoré invalide (64 caractères max, exact ou préfixe terminé par *, sans expression régulière)": "edr_compte_ignore_invalide",
+    "Confirmez l'information préalable des salariés avant d'activer le suivi du dernier utilisateur.": "edr_dernier_utilisateur_confirmation_requise",
+    "L'activation du suivi du dernier utilisateur se fait uniquement à l'écran, après confirmation de l'information préalable des salariés.": "edr_dernier_utilisateur_ecran_seulement",
 }
 
 MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
@@ -135,6 +145,13 @@ MOTIFS: tuple[tuple[re.Pattern[str], str], ...] = (
             r"augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT /v1/edr/reglages\)\.$"
         ),
         "edr_import_plafond_cves_par_machine",
+    ),
+    (
+        re.compile(
+            r"^Plafond total de CVE atteint \([0-9]+\) : "
+            r"augmentez-le dans Paramétrage > Intégrations > Source EDR \(ou via PUT /v1/edr/reglages\)\.$"
+        ),
+        "edr_import_plafond_cves_total",
     ),
     (
         re.compile(

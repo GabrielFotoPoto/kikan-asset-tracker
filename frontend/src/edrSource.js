@@ -30,6 +30,7 @@ export const BORNES_REGLAGES_EDR = {
   conservation_jours: { defaut: 30, min: 7, max: 365 },
   conservation_sans_lecture_jours: { defaut: 30, min: 7, max: 365 },
   max_cves_par_machine: { defaut: 10000, min: 2000, max: 50000 },
+  max_cves_total: { defaut: 200000, min: 10000, max: 1000000 },
   max_logiciels_par_machine: { defaut: 10000, min: 2000, max: 50000 },
 };
 
@@ -45,8 +46,108 @@ export const CHAMPS_REGLAGES_API = Object.keys(BORNES_REGLAGES_API_EDR);
 export const MODES_EDR = ["csv", "api"];
 export const NOUVELLE_SOURCE = "__nouvelle__";
 export const MAX_LONGUEUR_URL_API_EDR = 255;
+export const MAX_REGLES_OU_EDR = 100;
+export const MAX_LONGUEUR_MOTIF_OU_EDR = 255;
 
 const ENTIER_STRICT = /^\d+$/;
+const OU_DN_PREFIX = /^(?:ou|cn|dc)\s*=/i;
+const OU_CONTROLE_OU_INVISIBLE = /[\x00-\x1f\x7f-\x9f\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/;
+
+function decouperDnOuEdr(brut) {
+  const segs = [];
+  let cur = "";
+  let echappe = false;
+  for (const ch of brut) {
+    if (echappe) {
+      cur += "\\" + ch;
+      echappe = false;
+    } else if (ch === "\\") {
+      echappe = true;
+    } else if (ch === ",") {
+      segs.push(cur);
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (echappe) cur += "\\";
+  segs.push(cur);
+  return segs
+    .map((s) => s.trim().replace(/\s*=\s*/, "=").replace(/\s+/g, " ").toLowerCase())
+    .filter(Boolean);
+}
+
+export function contientCaracteresInterditsOuEdr(ou) {
+  return OU_CONTROLE_OU_INVISIBLE.test(String(ou || ""));
+}
+
+export function normaliserCleOuEdr(ou) {
+  const brut = String(ou || "").trim();
+  if (!brut) return "";
+  if (OU_DN_PREFIX.test(brut)) {
+    const segs = decouperDnOuEdr(brut);
+    return segs.length ? `dn:${segs.join(",")}` : "";
+  }
+  const segs = brut
+    .replace(/\\/g, "/")
+    .split("/")
+    .map((s) => s.trim().replace(/\s+/g, " ").toLowerCase())
+    .filter(Boolean);
+  return segs.length ? `path:${segs.join("/")}` : "";
+}
+
+export function normaliserCorrespondanceOuEdr(liste) {
+  if (!Array.isArray(liste)) return [];
+  return liste.map((r) => ({
+    ou: String(r?.ou ?? ""),
+    type_id: r?.type_id !== null && r?.type_id !== undefined && r?.type_id !== "" ? Number(r.type_id) : null,
+  }));
+}
+
+export function correspondanceOuModifiee(reference, saisie) {
+  const a = normaliserCorrespondanceOuEdr(reference);
+  const b = normaliserCorrespondanceOuEdr(saisie);
+  if (a.length !== b.length) return true;
+  return a.some((r, i) => r.ou.trim() !== b[i].ou.trim() || r.type_id !== b[i].type_id);
+}
+
+export function validerCorrespondanceOuEdr(lignes) {
+  const errs = {};
+  const valeurs = [];
+  const vues = new Set();
+  const liste = Array.isArray(lignes) ? lignes : [];
+  if (liste.length > MAX_REGLES_OU_EDR) {
+    errs._global = t("jetons.edr.ou_erreur_max_regles", { max: MAX_REGLES_OU_EDR });
+  }
+  liste.forEach((l, i) => {
+    const brut = String(l?.ou ?? "");
+    const val = brut.trim();
+    if (!val) {
+      errs[i] = t("jetons.edr.ou_erreur_vide");
+    } else if (contientCaracteresInterditsOuEdr(brut)) {
+      errs[i] = t("jetons.edr.ou_erreur_invalide");
+    } else if (val.length > MAX_LONGUEUR_MOTIF_OU_EDR) {
+      errs[i] = t("jetons.edr.ou_erreur_longueur", { max: MAX_LONGUEUR_MOTIF_OU_EDR });
+    } else {
+      const cle = normaliserCleOuEdr(val);
+      if (!cle) {
+        errs[i] = t("jetons.edr.ou_erreur_invalide");
+      } else if (vues.has(cle)) {
+        errs[i] = t("jetons.edr.ou_erreur_doublon");
+      } else {
+        vues.add(cle);
+      }
+    }
+    const tid = Number(l?.type_id);
+    if (!Number.isSafeInteger(tid) || tid < 1) {
+      errs[`type_${i}`] = t("jetons.edr.ou_erreur_type");
+    }
+    if (!errs[i] && !errs[`type_${i}`]) {
+      valeurs.push({ ou: val, type_id: tid });
+    }
+  });
+  return { valide: Object.keys(errs).length === 0, erreurs: errs, valeurs };
+}
 
 export function normaliserIdsTypesEdr(ids) {
   if (!Array.isArray(ids)) return [];
@@ -461,4 +562,60 @@ export function totauxSources(sources) {
     res.nb_logiciels += Number(s?.nb_logiciels || 0);
   }
   return res;
+}
+
+// --- Suivi du dernier utilisateur EDR (etape 7/10, C19-C25 et C29-C35) ---
+
+export const BORNES_DERNIER_UTILISATEUR_EDR = Object.freeze({
+  seuil_dernier_utilisateur_jours: { min: 1, max: 90, defaut: 7 },
+  conservation_dernier_utilisateur_jours: { min: 1, max: 30, defaut: 30 },
+});
+
+export const COMPTES_IGNORES_DEFAUT_EDR = Object.freeze([
+  "admin",
+  "administrateur",
+  "adm-*",
+  "adm_*",
+  "svc*",
+]);
+
+export const MAX_COMPTES_IGNORES_EDR = 50;
+export const MAX_LONGUEUR_COMPTE_IGNORE_EDR = 64;
+
+export function parserComptesIgnoresEdr(texte) {
+  return String(texte ?? "")
+    .split(/[,\r\n]+/)
+    .map((m) => m.trim())
+    .filter(Boolean);
+}
+
+export function validerReglagesDernierUtilisateurEdr(
+  courant,
+  { actifServeur = false, infoConfirmee = false } = {},
+) {
+  const erreurs = {};
+  const seuilBrut = String(courant?.seuil_dernier_utilisateur_jours ?? "").trim();
+  if (!/^\d+$/.test(seuilBrut) || Number(seuilBrut) < 1 || Number(seuilBrut) > 90) {
+    erreurs.seuil_dernier_utilisateur_jours = "seuil";
+  }
+  const c = String(courant?.conservation_dernier_utilisateur_jours ?? "").trim();
+  if (!/^\d+$/.test(c) || Number(c) < 1 || Number(c) > 30) {
+    erreurs.conservation_dernier_utilisateur_jours = "conservation";
+  }
+  const motifs = parserComptesIgnoresEdr(courant?.comptes_ignores_texte ?? "");
+  if (motifs.length > MAX_COMPTES_IGNORES_EDR) {
+    erreurs.comptes_ignores = "trop_nombreux";
+  } else if (
+    motifs.some(
+      (m) =>
+        m.length > MAX_LONGUEUR_COMPTE_IGNORE_EDR
+        || (m.includes("*") && !/^[^*]+\*$/.test(m)),
+    )
+  ) {
+    erreurs.comptes_ignores = "invalide";
+  }
+  if (!actifServeur && Boolean(courant?.suivre_dernier_utilisateur) && !infoConfirmee) {
+    erreurs.info_salaries = "confirmation_requise";
+  }
+  return { valide: Object.keys(erreurs).length === 0, erreurs, motifs };
 }

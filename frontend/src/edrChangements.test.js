@@ -25,6 +25,7 @@ import {
   MAX_LIGNES_MARQUE_MODELE,
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
+  cibleActionUtilisateurDifferent,
   cleProposition,
   cleResumeBilan,
   cocherAbsentesAffichees,
@@ -43,6 +44,7 @@ import {
   fusionnerBilansAcceptation,
   identifiantInterneFiche,
   libelleMachineDecision,
+  preRemplirTypesProposes,
   retirerLignesTraiteesSelection,
   validerAcceptation,
   validerAcceptationEvolution,
@@ -503,4 +505,76 @@ test("PR 5 : aCodeErreurKikan distingue une erreur Kikan d'une coupure ou d'un 5
 
   const errSansCode = Object.assign(new Error(JSON.stringify({ detail: "Erreur" })), { status: 500 });
   assert.equal(aCodeErreurKikan(errSansCode), false);
+});
+
+test("Etape 6 (C28) : preRemplirTypesProposes preremplit sans ecraser un choix manuel et ignore les types inactifs", () => {
+  const p1 = prop({ id_edr: "edr-1", nom_hote: "POSTE-01", type_propose: "Ordinateur portable" });
+  const p2 = prop({ id_edr: "edr-2", nom_hote: "POSTE-02", type_propose: "Ordinateur fixe" });
+  const p3 = prop({ id_edr: "edr-3", nom_hote: "TAB-03", type_propose: "Tablette" });
+  const p4 = prop({ id_edr: "edr-4", nom_hote: "POSTE-04", type_propose: null });
+  const actifs = ["Ordinateur portable", "Ordinateur fixe"];
+
+  const init = preRemplirTypesProposes([p1, p2, p3, p4], {}, actifs);
+  assert.equal(init[cleProposition(p1)], "Ordinateur portable");
+  assert.equal(init[cleProposition(p2)], "Ordinateur fixe");
+  assert.equal(init[cleProposition(p3)], undefined);
+  assert.equal(init[cleProposition(p4)], undefined);
+
+  // Un choix manuel sur p1 est conserve au rechargement
+  const maj = preRemplirTypesProposes([p1, p2], { [cleProposition(p1)]: "Ordinateur fixe" }, actifs);
+  assert.equal(maj[cleProposition(p1)], "Ordinateur fixe");
+  assert.equal(maj[cleProposition(p2)], "Ordinateur fixe");
+});
+
+test("etape 7 point 5 : ChangementsEdr affiche le vrai statut materiel via statut('materiel', ...) et jamais En stock par defaut", () => {
+  const src = readFileSync(new URL("./pages/ChangementsEdr.jsx", import.meta.url), "utf8");
+  assert.equal(
+    src.includes('p.asset_statut === "affecte"') && src.includes("materiel.edr.statut_stock"),
+    false,
+    "ChangementsEdr ne doit plus rabattre tout statut non affecte sur En stock",
+  );
+  assert.ok(
+    src.includes('statut("materiel", p.asset_statut)'),
+    "ChangementsEdr doit resoudre le libelle via statut('materiel', p.asset_statut)",
+  );
+});
+
+test("etape 7 rendu : cibleActionUtilisateurDifferent ouvre la fiche pour un materiel rendu au lieu de Preparer la remise", () => {
+  const base = {
+    genre: "utilisateur_different",
+    asset_id: 42,
+    utilisateur_reconnu_id: 9,
+    attributaire_actuel_id: null,
+  };
+
+  assert.deepEqual(cibleActionUtilisateurDifferent({ ...base, asset_statut: "stock" }), {
+    to: "/remises",
+    state: { prefillRemise: { userId: 9, assetId: 42 } },
+    cleLibelle: "materiel.edr.preparer_remise",
+  });
+
+  assert.deepEqual(cibleActionUtilisateurDifferent({ ...base, asset_statut: "rendu" }), {
+    to: "/materiel?asset=42",
+    state: undefined,
+    cleLibelle: "materiel.edr.voir_fiche",
+  });
+
+  assert.deepEqual(cibleActionUtilisateurDifferent({ ...base, asset_statut: "affecte", attributaire_actuel_id: 7 }), {
+    to: "/renouveler",
+    state: { prefillEchange: { userId: 7, assetId: 42 } },
+    cleLibelle: "materiel.edr.preparer_echange",
+  });
+
+  assert.equal(cibleActionUtilisateurDifferent({ ...base, genre: "nom_change" }), null);
+  assert.equal(cibleActionUtilisateurDifferent({ ...base, asset_id: null }), null);
+  assert.equal(cibleActionUtilisateurDifferent({ ...base, utilisateur_reconnu_id: null }), null);
+
+  assert.ok(Object.hasOwn(fr, "materiel.edr.voir_fiche"));
+  assert.ok(Object.hasOwn(en, "materiel.edr.voir_fiche"));
+
+  const src = readFileSync(new URL("./pages/ChangementsEdr.jsx", import.meta.url), "utf8");
+  assert.ok(
+    src.includes("cibleActionUtilisateurDifferent("),
+    "ChangementsEdr doit deleguer le geste utilisateur_different a cibleActionUtilisateurDifferent",
+  );
 });

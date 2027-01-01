@@ -25,7 +25,7 @@ Usage (dans le conteneur API de test) :
 Strict ASCII. Donnees fictives ZZ, nettoyees en fin d'essai.
 """
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 import hashlib
 import json
 import os
@@ -43,7 +43,7 @@ from app import appsettings, audit_chaine, confirmation_regles, edr_socle, lectu
 from app.db import engine
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AssetStatus, Assignment,
                         AssignmentAsset, AuditAttente, AuditLog, Besoin, Entite, ExternalLink, MachineVirtuelle,
-                        PosteDemande, Ticket, TicketNature, User, VmSource, Attachment, ImportLot, Policy, Signature,
+                        PosteDemande, PreparationActif, PreparationMouvement, Ticket, TicketNature, User, VmSource, Attachment, ImportLot, Policy, Signature,
                         TicketCorrectif, TicketSecurityDetail, EdrMachine, EdrSource,
                         Application, UserApplication, utcnow)
 from app.filestore import store_document
@@ -53,7 +53,8 @@ MARQUEUR = "ZZL1" + secrets.token_hex(3).upper()
 SECRET_TEST = "Zz-" + secrets.token_urlsafe(18) + "-9a"
 TERME = "Testeur"
 ACTIONS = ("api_salaries_lus", "api_salarie_lu", "api_arrivee_lue", "api_materiel_detenu_lu", "api_parcours_depart_lu",
-           "api_recherche_lue", "api_besoins_lus", "api_remises_lues", "api_remise_lue", "api_demande_poste_lue",
+           "api_recherche_lue", "api_besoins_lus", "api_remises_lues", "api_remise_lue", "api_preparations_lecture",
+           "api_preparation_lecture", "api_demande_poste_lue",
            "api_demandes_postes_lues", "api_vm_liste_lue", "api_vm_sources_lues", "api_vm_reglages_lus", "api_vm_lue",
            "api_tickets_lus", "api_ticket_lu", "api_ticket_pieces_lues", "api_edr_changements_lecture")
 # L4 : (route, chemin, action, droit) ; les champs {..} viennent des donnees de l'essai
@@ -255,9 +256,18 @@ def donnees():
                    TicketCorrectif(ticket_id=tickets[0].id, delai_court_jours=1, delai_long_jours=2, alerte_avant_jours=1,
                                    echeance_le=date.today())])
         s.flush()
+        prep = PreparationMouvement(
+            type="restitution", statut="a_signer", user_id=salaries[0].id, entite_id=dedans.id,
+            nouveaux_ids_json=[], anciens_json=[{"asset_id": portable.id, "destination": "rendu"}],
+            besoin_ids_json=[], joindre_charte=False, empreinte_etat="0" * 64, cree_par=MARQUEUR,
+            expire_le=utcnow() + timedelta(hours=72),
+        )
+        s.add(prep)
+        s.flush()
+        s.add(PreparationActif(preparation_id=prep.id, asset_id=portable.id, role="ancien", destination="rendu"))
         ids = {"entite": dedans.id, "salaries": [u.id for u in salaries], "hors": hors.id, "remise": remise.id,
                "tickets": [t.id for t in tickets], "vm": vm.id, "materiel": portable.id, "pj": piece.id,
-               "charte": charte.id, "lot": lot.id, "nature": nature}
+               "charte": charte.id, "lot": lot.id, "nature": nature, "preparation": prep.id}
         s.commit()
     REGLAGES_EDR_AVANT.update(reglages_edr)
     return ids
@@ -294,6 +304,9 @@ def routes(ext):
             ("GET /v1/besoins", "GET", "/v1/besoins", None, "api_besoins_lus", "outil"),
             ("GET /v1/remises", "GET", "/v1/remises", None, "api_remises_lues", "outil"),
             ("GET /v1/remises/{remise_id}", "GET", "/v1/remises/{remise}", None, "api_remise_lue", "outil"),
+            ("GET /v1/preparations-signature", "GET", "/v1/preparations-signature", None, "api_preparations_lecture", "outil"),
+            ("GET /v1/preparations-signature/{preparation_id}", "GET", "/v1/preparations-signature/{preparation}", None,
+             "api_preparation_lecture", "outil"),
             ("GET /v1/referentiels/postes/demandes/{demande_id}", "GET", "/v1/referentiels/postes/demandes/{demande}", None,
              "api_demande_poste_lue", "outil"),
             ("GET /v1/parametres/postes/demandes", "GET", "/v1/parametres/postes/demandes", None, "api_demandes_postes_lues",
@@ -364,7 +377,7 @@ def essais(admin, ids):
     t1 = f"tickets/{ids['tickets'][0]}"
 
     def lectures():
-        return [(n, m, c.replace("{remise}", str(ids["remise"])).replace("{demande}", str(demande)).replace("{vm}", str(ids["vm"])),
+        return [(n, m, c.replace("{remise}", str(ids["remise"])).replace("{demande}", str(demande)).replace("{vm}", str(ids["vm"])).replace("{preparation}", str(ids["preparation"])),
                  corps, a, q) for n, m, c, corps, a, q in resolus()]
 
     def resolus():
@@ -380,6 +393,8 @@ def essais(admin, ids):
         "GET /v1/besoins": (None, f"lignes=3 filtre=non ids={s1},{s2}"),
         "GET /v1/remises": (None, f"lignes=1 filtre=non ids={s1}"),
         "GET /v1/remises/{remise_id}": (f"remises/{ids['remise']}", f"lignes=1 filtre=non ids={s1}"),
+        "GET /v1/preparations-signature": (None, f"lignes=1 filtre=non ids={s1}"),
+        "GET /v1/preparations-signature/{preparation_id}": (f"preparations-signature/{ids['preparation']}", f"lignes=1 filtre=non ids={s1}"),
         "GET /v1/referentiels/postes/demandes/{demande_id}": (f"poste_demandes/{demande}", "lignes=1 filtre=non ids=aucun"),
         "GET /v1/parametres/postes/demandes": (None, None),
         "GET /v1/vm": (None, None),
@@ -836,6 +851,8 @@ def nettoyage():
             delete(ExternalLink).where(col(ExternalLink.externe_id).startswith(MARQUEUR)),
             delete(AssignmentAsset).where(col(AssignmentAsset.assignment_id).in_(remises)),
             delete(Assignment).where(col(Assignment.id).in_(remises)),
+            delete(PreparationActif).where(col(PreparationActif.preparation_id).in_(select(PreparationMouvement.id).where(col(PreparationMouvement.user_id).in_(salaries)))),
+            delete(PreparationMouvement).where(col(PreparationMouvement.user_id).in_(salaries)),
             delete(Asset).where(col(Asset.identifiant_interne) == MARQUEUR),
             delete(User).where(col(User.id).in_(salaries)),
             delete(Entite).where(col(Entite.code).startswith(MARQUEUR)),

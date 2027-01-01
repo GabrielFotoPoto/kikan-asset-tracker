@@ -18,6 +18,7 @@
 
 Desactive par defaut. Aucune donnee nominative ni CVE dans les traces d'audit.
 """
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 import json
 import os
@@ -28,9 +29,9 @@ from fastapi import HTTPException
 from sqlalchemy import and_, delete, exists, func, or_, text, update
 from sqlmodel import Session, col, select
 
-from . import appsettings, netguard
+from . import appsettings, edr_moteur, netguard
 from .audit import audit_scelle
-from .models import AssetType, EdrDecision, EdrMachine, EdrMachineCve, EdrMachineLogiciel, EdrSuivi, utcnow
+from .models import AssetType, EdrDecision, EdrMachine, EdrMachineCve, EdrMachineLogiciel, EdrSuivi, User, utcnow
 from .ordre_verrous import verrouiller_edr_machines
 
 CLE_ACTIF = "edr_actif"
@@ -48,8 +49,14 @@ CLE_CONSERVATION_SANS_LECTURE_JOURS = "edr_conservation_sans_lecture_jours"
 CLE_CONSERVATION_SUIVI_JOURS = "edr_conservation_suivi_jours"
 CLE_DELAI_PLUS_TARD_JOURS = "edr_delai_plus_tard_jours"
 CLE_MAX_CVES_PAR_MACHINE = "edr_max_cves_par_machine"
+CLE_MAX_CVES_TOTAL = "edr_max_cves_total"
 CLE_MAX_LOGICIELS_PAR_MACHINE = "edr_max_logiciels_par_machine"
 CLE_TYPES_SUIVIS = "edr_types_materiel_suivis"
+CLE_CORRESPONDANCE_OU = "edr_correspondance_ou"
+CLE_SUIVRE_DERNIER_UTILISATEUR = "edr_suivre_dernier_utilisateur"
+CLE_SEUIL_DERNIER_UTILISATEUR_JOURS = "edr_seuil_dernier_utilisateur_jours"
+CLE_CONSERVATION_DERNIER_UTILISATEUR_JOURS = "edr_conservation_dernier_utilisateur_jours"
+CLE_COMPTES_IGNORES = "edr_comptes_ignores"
 # Date (UTC) de la derniere coupure de l'EDR ou d'un mode ; ecrite par le serveur, hors CHAMPS_AUTORISES.
 CLE_COUPURE_LE = "edr_coupure_le"
 
@@ -63,11 +70,20 @@ CONSERVATION_SUIVI_DEFAUT = 90
 DELAI_PLUS_TARD_DEFAUT = 7
 DELAI_PLUS_TARD_MIN = 1
 DELAI_PLUS_TARD_MAX = 90
+SEUIL_DERNIER_UTILISATEUR_DEFAUT = 7
+SEUIL_DERNIER_UTILISATEUR_MIN = 1
+SEUIL_DERNIER_UTILISATEUR_MAX = 90
+CONSERVATION_DERNIER_UTILISATEUR_DEFAUT = 30
+CONSERVATION_DERNIER_UTILISATEUR_MIN = 1
+CONSERVATION_DERNIER_UTILISATEUR_MAX = 30
 # Durees dont une baisse accelere un effacement definitif : confirmee a l'ecran, refusee par /v1.
 DUREES_CONSERVATION = ("conservation_jours", "conservation_sans_lecture_jours", "conservation_suivi_jours")
 MAX_CVES_PAR_MACHINE_DEFAUT = 10_000
 MAX_CVES_PAR_MACHINE_MIN = 2_000
 MAX_CVES_PAR_MACHINE_MAX = 50_000
+MAX_CVES_TOTAL_DEFAUT = 200_000
+MAX_CVES_TOTAL_MIN = 10_000
+MAX_CVES_TOTAL_MAX = 1_000_000
 MAX_LOGICIELS_PAR_MACHINE_DEFAUT = 10_000
 MAX_LOGICIELS_PAR_MACHINE_MIN = 2_000
 MAX_LOGICIELS_PAR_MACHINE_MAX = 50_000
@@ -112,6 +128,13 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
         MAX_CVES_PAR_MACHINE_MAX,
         MAX_CVES_PAR_MACHINE_DEFAUT,
     ),
+    "max_cves_total": (
+        CLE_MAX_CVES_TOTAL,
+        MAX_CVES_TOTAL_DEFAUT,
+        MAX_CVES_TOTAL_MIN,
+        MAX_CVES_TOTAL_MAX,
+        MAX_CVES_TOTAL_DEFAUT,
+    ),
     "max_logiciels_par_machine": (
         CLE_MAX_LOGICIELS_PAR_MACHINE,
         MAX_LOGICIELS_PAR_MACHINE_DEFAUT,
@@ -119,9 +142,34 @@ REGLAGES_ENTIERS: dict[str, tuple[str, int, int, int, int]] = {
         MAX_LOGICIELS_PAR_MACHINE_MAX,
         MAX_LOGICIELS_PAR_MACHINE_DEFAUT,
     ),
+    "seuil_dernier_utilisateur_jours": (
+        CLE_SEUIL_DERNIER_UTILISATEUR_JOURS,
+        SEUIL_DERNIER_UTILISATEUR_DEFAUT,
+        SEUIL_DERNIER_UTILISATEUR_MIN,
+        SEUIL_DERNIER_UTILISATEUR_MAX,
+        SEUIL_DERNIER_UTILISATEUR_DEFAUT,
+    ),
+    "conservation_dernier_utilisateur_jours": (
+        CLE_CONSERVATION_DERNIER_UTILISATEUR_JOURS,
+        CONSERVATION_DERNIER_UTILISATEUR_DEFAUT,
+        CONSERVATION_DERNIER_UTILISATEUR_MIN,
+        CONSERVATION_DERNIER_UTILISATEUR_MAX,
+        CONSERVATION_DERNIER_UTILISATEUR_MAX,
+    ),
 }
 CHAMPS_AUTORISES = frozenset(
-    {"actif", "mode", "url_api", "lire_cves", "lire_logiciels", "types_materiel_suivis_ids", *REGLAGES_ENTIERS.keys()}
+    {
+        "actif",
+        "mode",
+        "url_api",
+        "lire_cves",
+        "lire_logiciels",
+        "types_materiel_suivis_ids",
+        "correspondance_ou",
+        "suivre_dernier_utilisateur",
+        "comptes_ignores",
+        *REGLAGES_ENTIERS.keys(),
+    }
 )
 CLES_REGLAGES: tuple[str, ...] = tuple(
     sorted(
@@ -132,6 +180,9 @@ CLES_REGLAGES: tuple[str, ...] = tuple(
             CLE_LIRE_CVES,
             CLE_LIRE_LOGICIELS,
             CLE_TYPES_SUIVIS,
+            CLE_CORRESPONDANCE_OU,
+            CLE_SUIVRE_DERNIER_UTILISATEUR,
+            CLE_COMPTES_IGNORES,
             CLE_COUPURE_LE,
             *(spec[0] for spec in REGLAGES_ENTIERS.values()),
         )
@@ -243,6 +294,48 @@ def lire_logiciels_actif(session: Session) -> bool:
     return _lire_booleen_defaut_vrai(session, CLE_LIRE_LOGICIELS)
 
 
+def suivre_dernier_utilisateur_actif(session: Session) -> bool:
+    """Option dernier utilisateur coupee par defaut (absente ou 0)."""
+    return (appsettings.get(session, CLE_SUIVRE_DERNIER_UTILISATEUR) or "0").strip().lower() in (
+        "1",
+        "true",
+        "oui",
+        "on",
+    )
+
+
+def seuil_dernier_utilisateur_jours(session: Session) -> int:
+    return _lire_entier_reglage(session, "seuil_dernier_utilisateur_jours")
+
+
+def conservation_dernier_utilisateur_jours(session: Session) -> int:
+    return _lire_entier_reglage(session, "conservation_dernier_utilisateur_jours")
+
+
+def comptes_ignores(session: Session) -> list[str]:
+    """Liste des motifs de comptes techniques ignores (defaut : admin, administrateur, adm-*, adm_*, svc*)."""
+    brut = appsettings.get(session, CLE_COMPTES_IGNORES)
+    if brut is None:
+        return list(edr_moteur.COMPTES_IGNORES_DEFAUT)
+    try:
+        donnees = json.loads(brut)
+    except (TypeError, ValueError):
+        return list(edr_moteur.COMPTES_IGNORES_DEFAUT)
+    if not isinstance(donnees, list):
+        return list(edr_moteur.COMPTES_IGNORES_DEFAUT)
+    propres: list[str] = []
+    vus: set[str] = set()
+    for item in donnees[: edr_moteur.MAX_COMPTES_IGNORES]:
+        val = edr_moteur.valider_motif_compte_ignore(item)
+        if val is None:
+            continue
+        cle = val.casefold()
+        if cle not in vus:
+            vus.add(cle)
+            propres.append(val)
+    return propres
+
+
 def _lire_entier_reglage(session: Session, champ: str) -> int:
     cle, defaut, minimum, maximum, illisible = REGLAGES_ENTIERS[champ]
     return appsettings.lire_entier(appsettings.get(session, cle), defaut, minimum, maximum, illisible=illisible)
@@ -280,6 +373,11 @@ def coupure_le(session: Session) -> Optional[datetime]:
 def max_cves_par_machine(session: Session) -> int:
     """Plafond reglable de CVE distinctes retenues pour une meme machine."""
     return _lire_entier_reglage(session, "max_cves_par_machine")
+
+
+def max_cves_total(session: Session) -> int:
+    """Plafond reglable de CVE retenues sur l'ensemble d'une lecture (API ou CSV)."""
+    return _lire_entier_reglage(session, "max_cves_total")
 
 
 def max_logiciels_par_machine(session: Session) -> int:
@@ -323,6 +421,44 @@ def types_materiel_suivis_noms(session: Session) -> set[str]:
     return {n.strip().lower() for n in noms if n and n.strip()}
 
 
+def correspondance_ou(session: Session) -> list[dict]:
+    """Liste des regles {ou, type_id} dont le type existe encore (y compris desactive)."""
+    brut = appsettings.get(session, CLE_CORRESPONDANCE_OU)
+    if not brut:
+        return []
+    try:
+        donnees = json.loads(brut)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(donnees, list):
+        return []
+    propres: list[dict] = []
+    ids: set[int] = set()
+    for item in donnees[: edr_moteur.MAX_REGLES_CORRESPONDANCE_OU]:
+        if not isinstance(item, dict):
+            continue
+        ou = item.get("ou")
+        tid = item.get("type_id")
+        if (
+            not isinstance(ou, str)
+            or not ou.strip()
+            or isinstance(tid, bool)
+            or not isinstance(tid, int)
+            or not (1 <= tid <= 2_147_483_647)
+        ):
+            continue
+        propres.append({"ou": ou.strip(), "type_id": tid})
+        ids.add(tid)
+    if not ids:
+        return []
+    existants = {
+        int(i)
+        for i in session.exec(select(AssetType.id).where(col(AssetType.id).in_(ids))).all()
+        if i is not None
+    }
+    return [r for r in propres if r["type_id"] in existants]
+
+
 def lire_reglages(session: Session) -> dict:
     """Renvoie l'ensemble des reglages globaux de la source EDR."""
     resultat: dict = {
@@ -332,6 +468,9 @@ def lire_reglages(session: Session) -> dict:
         "lire_cves": lire_cves_actif(session),
         "lire_logiciels": lire_logiciels_actif(session),
         "types_materiel_suivis_ids": types_materiel_suivis_ids(session),
+        "correspondance_ou": correspondance_ou(session),
+        "suivre_dernier_utilisateur": suivre_dernier_utilisateur_actif(session),
+        "comptes_ignores": comptes_ignores(session),
     }
     for champ in REGLAGES_ENTIERS:
         resultat[champ] = _lire_entier_reglage(session, champ)
@@ -445,6 +584,77 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
                 raise HTTPException(422, "Un ou plusieurs types de matériel choisis sont introuvables")
         ecritures.append((CLE_TYPES_SUIVIS, json.dumps(ids_tries, separators=(",", ":"))))
 
+    effacer_types_proposes = False
+    if "correspondance_ou" in valeurs:
+        brut_corr = valeurs["correspondance_ou"]
+        if not isinstance(brut_corr, list) or len(brut_corr) > edr_moteur.MAX_REGLES_CORRESPONDANCE_OU:
+            raise HTTPException(
+                422,
+                "correspondance_ou doit contenir au plus 100 règles",
+            )
+        regles_propres: list[dict] = []
+        cles_vues: set[str] = set()
+        ids_corr: set[int] = set()
+        for item in brut_corr:
+            if not isinstance(item, dict):
+                raise HTTPException(422, "Règle de correspondance OU invalide")
+            ou_brut = item.get("ou")
+            tid = item.get("type_id")
+            if not isinstance(ou_brut, str) or edr_moteur.contient_caracteres_interdits_ou(ou_brut):
+                raise HTTPException(422, "Motif d'unité d'organisation invalide")
+            ou_propre = ou_brut.strip()
+            if not ou_propre or len(ou_propre) > edr_moteur.MAX_LONGUEUR_MOTIF_OU:
+                raise HTTPException(422, "Motif d'unité d'organisation vide ou trop long (255 caractères maximum)")
+            cle_norm = edr_moteur.cle_normalisee_ou(ou_propre)
+            if not cle_norm:
+                raise HTTPException(422, "Motif d'unité d'organisation invalide")
+            if cle_norm in cles_vues:
+                raise HTTPException(422, "Doublon d'unité d'organisation dans la correspondance")
+            cles_vues.add(cle_norm)
+            if isinstance(tid, bool) or not isinstance(tid, int) or not (1 <= tid <= 2_147_483_647):
+                raise HTTPException(422, "Un ou plusieurs types de matériel choisis sont introuvables")
+            ids_corr.add(tid)
+            regles_propres.append({"ou": ou_propre, "type_id": tid})
+        if ids_corr:
+            existants_corr = {
+                int(i)
+                for i in session.exec(select(AssetType.id).where(col(AssetType.id).in_(ids_corr))).all()
+                if i is not None
+            }
+            if len(existants_corr) != len(ids_corr):
+                raise HTTPException(422, "Un ou plusieurs types de matériel choisis sont introuvables")
+        avant_corr = correspondance_ou(session)
+        if regles_propres != avant_corr:
+            effacer_types_proposes = True
+        ecritures.append((CLE_CORRESPONDANCE_OU, json.dumps(regles_propres, separators=(",", ":"))))
+
+    effacer_dernier_utilisateur = False
+    if "suivre_dernier_utilisateur" in valeurs:
+        if not isinstance(valeurs["suivre_dernier_utilisateur"], bool):
+            raise HTTPException(422, "suivre_dernier_utilisateur doit être un booléen")
+        ecritures.append((CLE_SUIVRE_DERNIER_UTILISATEUR, "1" if valeurs["suivre_dernier_utilisateur"] else "0"))
+        if valeurs["suivre_dernier_utilisateur"] is False:
+            effacer_dernier_utilisateur = True
+
+    if "comptes_ignores" in valeurs:
+        brut_ignores = valeurs["comptes_ignores"]
+        if not isinstance(brut_ignores, list) or len(brut_ignores) > edr_moteur.MAX_COMPTES_IGNORES:
+            raise HTTPException(422, "Au plus 50 motifs de comptes ignorés sont autorisés")
+        motifs_propres: list[str] = []
+        vus_ignores: set[str] = set()
+        for item in brut_ignores:
+            val = edr_moteur.valider_motif_compte_ignore(item)
+            if val is None:
+                raise HTTPException(
+                    422,
+                    "Motif de compte ignoré invalide (64 caractères max, exact ou préfixe terminé par *, sans expression régulière)",
+                )
+            cle = val.casefold()
+            if cle not in vus_ignores:
+                vus_ignores.add(cle)
+                motifs_propres.append(val)
+        ecritures.append((CLE_COMPTES_IGNORES, json.dumps(motifs_propres, separators=(",", ":"))))
+
     coupe_l_edr = valeurs.get("actif") is False and source_active(session)
     change_de_mode = "mode" in valeurs and valeurs["mode"] != mode_source(session)
     if coupe_l_edr or change_de_mode:
@@ -452,7 +662,172 @@ def enregistrer_reglages(session: Session, valeurs: dict) -> dict:
 
     for cle, texte in ecritures:
         appsettings.put(session, cle, texte)
+
+    if effacer_types_proposes:
+        ids_a_raz = verrouiller_edr_machines(session, col(EdrMachine.type_propose_id).is_not(None))
+        if ids_a_raz:
+            session.execute(
+                update(EdrMachine)
+                .where(col(EdrMachine.type_propose_id).is_not(None))
+                .values(type_propose_id=None)
+            )
+    if effacer_dernier_utilisateur:
+        effacer_observations_dernier_utilisateur(session)
     return lire_reglages(session)
+
+
+def effacer_observations_dernier_utilisateur(session: Session) -> tuple[int, int]:
+    """Efface immediatement toutes les observations de dernier utilisateur et decisions associees (dans la transaction courante)."""
+    cond = or_(
+        col(EdrSuivi.dernier_utilisateur_id).is_not(None),
+        col(EdrSuivi.dernier_utilisateur_premiere_vue_le).is_not(None),
+        col(EdrSuivi.dernier_utilisateur_derniere_vue_le).is_not(None),
+    )
+    nb = int(
+        session.execute(
+            update(EdrSuivi)
+            .where(cond)
+            .values(
+                dernier_utilisateur_id=None,
+                dernier_utilisateur_premiere_vue_le=None,
+                dernier_utilisateur_derniere_vue_le=None,
+            )
+        ).rowcount
+        or 0
+    )
+    nb_dec = int(
+        session.exec(delete(EdrDecision).where(EdrDecision.genre == "utilisateur_different")).rowcount
+        or 0
+    )
+    return nb, nb_dec
+
+
+LOT_SUPPRESSION_DECISIONS = 500
+
+
+def supprimer_decisions_utilisateur_different(
+    session: Session,
+    paires: Iterable[tuple[int, str]],
+) -> int:
+    """Supprime les decisions 'utilisateur_different' des machines (source_id, id_edr) donnees, par lots bornes."""
+    normalisees = sorted({(int(sid), id_edr.casefold()) for sid, id_edr in paires if id_edr})
+    if not normalisees:
+        return 0
+    par_source: dict[int, list[str]] = {}
+    for sid, id_lower in normalisees:
+        par_source.setdefault(sid, []).append(id_lower)
+    total = 0
+    for sid, ids_lower in par_source.items():
+        for i in range(0, len(ids_lower), LOT_SUPPRESSION_DECISIONS):
+            lot = ids_lower[i : i + LOT_SUPPRESSION_DECISIONS]
+            res = session.exec(
+                delete(EdrDecision).where(
+                    EdrDecision.source_id == sid,
+                    EdrDecision.genre == "utilisateur_different",
+                    func.lower(EdrDecision.id_edr).in_(lot),
+                )
+            )
+            total += int(res.rowcount or 0)
+    return total
+
+
+def effacer_dernier_utilisateur_salaries(session: Session, salaries_ids: list[int]) -> int:
+    """Efface les observations de dernier utilisateur et decisions associees liees aux salaries supprimes/purges."""
+    if not salaries_ids:
+        return 0
+    paires = list(
+        session.exec(
+            select(EdrSuivi.source_id, EdrSuivi.id_edr).where(
+                col(EdrSuivi.dernier_utilisateur_id).in_(salaries_ids)
+            )
+        ).all()
+    )
+    nb = int(
+        session.execute(
+            update(EdrSuivi)
+            .where(col(EdrSuivi.dernier_utilisateur_id).in_(salaries_ids))
+            .values(
+                dernier_utilisateur_id=None,
+                dernier_utilisateur_premiere_vue_le=None,
+                dernier_utilisateur_derniere_vue_le=None,
+            )
+        ).rowcount
+        or 0
+    )
+    if paires:
+        supprimer_decisions_utilisateur_different(session, paires)
+    return nb
+
+
+def purger_dernier_utilisateur_expire(session: Session, maintenant: datetime) -> int:
+    """Efface les observations de dernier utilisateur depassant la conservation, coupees ou sur salarie non actif."""
+    verrouiller_brique(session)
+    option_active = suivre_dernier_utilisateur_actif(session)
+    if not option_active:
+        nb_obs, nb_dec = effacer_observations_dernier_utilisateur(session)
+        if nb_obs == 0 and nb_dec == 0:
+            session.rollback()
+            return 0
+        audit_scelle(
+            session,
+            "systeme",
+            "edr_purge",
+            detail=f"observations dernier utilisateur effacees : {nb_obs}, decisions : {nb_dec}",
+        )
+        session.commit()
+        return nb_obs + nb_dec
+
+    limite = maintenant - timedelta(days=conservation_dernier_utilisateur_jours(session))
+    salarie_actif = exists(
+        select(1).where(User.id == EdrSuivi.dernier_utilisateur_id, User.statut == "actif")
+    )
+    lignes_a_effacer = list(
+        session.exec(
+            select(EdrSuivi.id, EdrSuivi.source_id, EdrSuivi.id_edr)
+            .where(
+                or_(
+                    col(EdrSuivi.dernier_utilisateur_id).is_not(None),
+                    col(EdrSuivi.dernier_utilisateur_premiere_vue_le).is_not(None),
+                    col(EdrSuivi.dernier_utilisateur_derniere_vue_le).is_not(None),
+                ),
+                or_(
+                    col(EdrSuivi.dernier_utilisateur_derniere_vue_le).is_(None),
+                    col(EdrSuivi.dernier_utilisateur_derniere_vue_le) < limite,
+                    col(EdrSuivi.dernier_utilisateur_id).is_(None),
+                    ~salarie_actif,
+                ),
+            )
+            .order_by(EdrSuivi.id)
+            .limit(PURGE_LOT_MAX)
+            .with_for_update(skip_locked=True)
+        ).all()
+    )
+    if not lignes_a_effacer:
+        session.rollback()
+        return 0
+    ids_a_effacer = [int(rid) for rid, _sid, _iedr in lignes_a_effacer if rid is not None]
+    paires_a_effacer = [(int(sid), iedr) for _rid, sid, iedr in lignes_a_effacer]
+    nb = int(
+        session.execute(
+            update(EdrSuivi)
+            .where(col(EdrSuivi.id).in_(ids_a_effacer))
+            .values(
+                dernier_utilisateur_id=None,
+                dernier_utilisateur_premiere_vue_le=None,
+                dernier_utilisateur_derniere_vue_le=None,
+            )
+        ).rowcount
+        or 0
+    )
+    supprimer_decisions_utilisateur_different(session, paires_a_effacer)
+    audit_scelle(
+        session,
+        "systeme",
+        "edr_purge",
+        detail=f"observations dernier utilisateur expirees effacees : {nb}",
+    )
+    session.commit()
+    return nb
 
 
 def effacer_machines(session: Session, ids: list[int]) -> tuple[int, int, int]:

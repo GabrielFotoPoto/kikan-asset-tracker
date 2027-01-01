@@ -25,6 +25,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import json
+import math
 import re
 import urllib.parse
 
@@ -72,6 +73,9 @@ class CollecteEdrApi:
     etat_logiciels: str  # "lue" | "non_lue"
     cves_machine_inconnue: int = 0
     logiciels_machine_inconnue: int = 0
+    ou_avec_unite: int = 0
+    ou_reconnues: int = 0
+    ou_sans_unite: int = 0
 
 
 def _texte_strict(valeur, *, nom_champ: str, limite: int, verifier_controle: bool = False) -> str:
@@ -288,6 +292,8 @@ class ConnecteurOAuthCurseur:
         partie: str,
         max_elements: int,
         filtres: dict | None = None,
+        message_plafond: str | None = None,
+        max_pages: int | None = None,
     ) -> Iterator[dict]:
         """Itere les elements page par page sans accumuler les reponses JSON brutes en memoire."""
         from . import edr_sync
@@ -296,8 +302,9 @@ class ConnecteurOAuthCurseur:
         curseurs_vus: set[str] = set()
         curseur: str | None = None
         total_attendu: int | None = None
+        limite_pages = MAX_PAGES_PAR_CHEMIN if max_pages is None else max_pages
 
-        for num_page in range(1, MAX_PAGES_PAR_CHEMIN + 1):
+        for num_page in range(1, limite_pages + 1):
             corps_dict: dict = {"page_size": page_size}
             if filtres:
                 corps_dict.update(filtres)
@@ -326,7 +333,9 @@ class ConnecteurOAuthCurseur:
                     raise edr_sync.StructureInattendueEdrError(f"Element invalide pour la partie {partie}")
                 nb_elements += 1
                 if nb_elements > max_elements:
-                    raise edr_sync.PlafondAtteintEdrError(f"Plafond atteint pour la partie {partie}")
+                    raise edr_sync.PlafondAtteintEdrError(
+                        message_plafond or f"Plafond atteint pour la partie {partie}"
+                    )
                 yield item
             del items
 
@@ -339,7 +348,7 @@ class ConnecteurOAuthCurseur:
             if suivant in curseurs_vus or suivant == curseur:
                 raise edr_sync.CurseurDejaVuEdrError(f"Curseur deja vu pour la partie {partie}")
             curseurs_vus.add(suivant)
-            if num_page >= MAX_PAGES_PAR_CHEMIN:
+            if num_page >= limite_pages:
                 raise edr_sync.PlafondAtteintEdrError(f"Plafond de pages atteint pour la partie {partie}")
             curseur = suivant
 
@@ -487,7 +496,12 @@ class ConnecteurOAuthCurseur:
         lire_cves: bool,
         lire_logiciels: bool,
         max_cves_par_machine: int = edr_import.MAX_CVES_PAR_MACHINE,
+        max_cves_total: int = edr_import.MAX_CVES_TOTAL,
         max_logiciels_par_machine: int = edr_import.MAX_LOGICIELS_PAR_MACHINE,
+        correspondance_ou: list[dict] | None = None,
+        suivre_dernier_utilisateur: bool = False,
+        comptes_ignores: list[str] | tuple[str, ...] | None = None,
+        index_salaries: edr_moteur.IndexSalariesEdr | None = None,
     ) -> CollecteEdrApi:
         """Collecte machines, puis CVE et/ou logiciels selon les parties actives."""
         from . import edr_sync
@@ -498,6 +512,7 @@ class ConnecteurOAuthCurseur:
         # Minimisation stricte : ni IP, ni MAC, ni utilisateur, ni alerte.
         # Projection au fil des pages : seuls les champs utiles sont conserves en memoire.
         limite_futur = utcnow() + timedelta(days=1)
+        regles_ou = edr_moteur.preparer_regles_ou(correspondance_ou)
         machines_par_id: dict[str, dict] = {}
         for item in self._iterer_elements(
             client,
@@ -541,6 +556,32 @@ class ConnecteurOAuthCurseur:
                 agent.get("serial_number") if isinstance(agent.get("serial_number"), str) else None
             )
             serie = serie_norm[:120] if serie_norm else None
+            ad = agent.get("active_directory") if isinstance(agent.get("active_directory"), dict) else {}
+            ad_machine = ad.get("machine") if isinstance(ad.get("machine"), dict) else {}
+            ou_propre = edr_moteur.nettoyer_ou_edr(ad_machine.get("ou"))
+            a_ou = ou_propre is not None
+            type_propose_id = (
+                edr_moteur.resoudre_type_propose_ou_preparees(ou_propre, regles_ou)
+                if a_ou and regles_ou
+                else None
+            )
+            del ou_propre
+            dernier_utilisateur_id: int | None = None
+            if suivre_dernier_utilisateur:
+                ad_user = ad.get("user") if isinstance(ad.get("user"), dict) else {}
+                sam_brut = ad_user.get("sam_account_name")
+                display_brut = ad_user.get("display_name")
+                last_user_brut = agent.get("last_user")
+                if not last_user_brut:
+                    last_user_brut = machine.get("last_user")
+                dernier_utilisateur_id = edr_moteur.resoudre_salarie_edr(
+                    sam_account_name=sam_brut,
+                    last_user=last_user_brut,
+                    display_name=display_brut,
+                    index=index_salaries,
+                    comptes_ignores=comptes_ignores if comptes_ignores is not None else edr_moteur.COMPTES_IGNORES_DEFAUT,
+                )
+                del ad_user, sam_brut, display_brut, last_user_brut
             vue_le = _parser_horodatage(machine.get("last_day_seen"), limite_futur)
             if vue_le is None:
                 vue_le = _parser_horodatage(agent.get("at"), limite_futur)
@@ -555,6 +596,9 @@ class ConnecteurOAuthCurseur:
                     "os_nom": os_nom,
                     "os_type": os_type,
                     "os_version": os_version,
+                    "type_propose_id": type_propose_id,
+                    "a_ou": a_ou,
+                    "dernier_utilisateur_id": dernier_utilisateur_id,
                     "derniere_vue_le": vue_le,
                     "cves": [],
                     "cves_vues": set(),
@@ -570,6 +614,11 @@ class ConnecteurOAuthCurseur:
                 existant["os_nom"] = _fusionner_champ_api(existant["os_nom"], os_nom)
                 existant["os_type"] = _fusionner_champ_api(existant["os_type"], os_type)
                 existant["os_version"] = _fusionner_champ_api(existant["os_version"], os_version)
+                if a_ou and not existant["a_ou"]:
+                    existant["a_ou"] = True
+                    existant["type_propose_id"] = type_propose_id
+                if dernier_utilisateur_id is not None and existant["dernier_utilisateur_id"] is None:
+                    existant["dernier_utilisateur_id"] = dernier_utilisateur_id
                 # Une machine peut communiquer entre deux pages : on conserve la date la plus recente.
                 if vue_le is not None and (
                     existant["derniere_vue_le"] is None or vue_le > existant["derniere_vue_le"]
@@ -577,12 +626,16 @@ class ConnecteurOAuthCurseur:
                     existant["derniere_vue_le"] = vue_le
 
         sans_date = sum(1 for m in machines_par_id.values() if m["derniere_vue_le"] is None)
+        ou_avec_unite = sum(1 for m in machines_par_id.values() if m["a_ou"])
+        ou_reconnues = sum(1 for m in machines_par_id.values() if m["type_propose_id"] is not None)
+        ou_sans_unite = len(machines_par_id) - ou_avec_unite
 
         cves_total = 0
         cves_ignorees = 0
         cves_machine_inconnue = 0
         if lire_cves:
             nb_cves_recues = 0
+            max_pages_cves = max(MAX_PAGES_PAR_CHEMIN, 2 * math.ceil(max_cves_total / PAGE_CVES))
             for item in self._iterer_elements(
                 client,
                 CHEMIN_CVES,
@@ -590,7 +643,9 @@ class ConnecteurOAuthCurseur:
                 page_size=PAGE_CVES,
                 cle_liste="results",
                 partie="CVE",
-                max_elements=edr_import.MAX_CVES_TOTAL,
+                max_elements=max_cves_total,
+                message_plafond=edr_import.message_plafond_total_cves(max_cves_total),
+                max_pages=max_pages_cves,
             ):
                 nb_cves_recues += 1
                 ep_id = _id_machine_strict(item.get("machine_id"))
@@ -679,6 +734,8 @@ class ConnecteurOAuthCurseur:
                 os_nom=m["os_nom"],
                 os_type=m["os_type"],
                 os_version=m["os_version"],
+                type_propose_id=m["type_propose_id"],
+                dernier_utilisateur_id=m["dernier_utilisateur_id"],
                 derniere_vue_le=m["derniere_vue_le"],
                 cves=tuple(m["cves"]),
                 logiciels=tuple(m["logiciels"]),
@@ -695,4 +752,7 @@ class ConnecteurOAuthCurseur:
             etat_logiciels="lue" if lire_logiciels else "non_lue",
             cves_machine_inconnue=cves_machine_inconnue,
             logiciels_machine_inconnue=logiciels_machine_inconnue,
+            ou_avec_unite=ou_avec_unite,
+            ou_reconnues=ou_reconnues,
+            ou_sans_unite=ou_sans_unite,
         )

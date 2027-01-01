@@ -21,7 +21,7 @@ Reservees au role informatique : tout autre role recoit un 404 neutre (require_r
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Request, UploadFile
-from pydantic import Field, StrictInt
+from pydantic import Field, StrictBool, StrictInt
 from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -94,6 +94,7 @@ class ReglagesEdrInterneIn(edr_import.ReglagesEdrIn):
         ge=edr_socle.CONSERVATION_MIN,
         le=edr_socle.CONSERVATION_MAX,
     )
+    confirmer_info_salaries_dernier_utilisateur: Optional[StrictBool] = None
 
 
 @router.get("/reglages", response_model=ReglagesEdrInterneOut)
@@ -110,8 +111,21 @@ def modifier_reglages_edr(
 ):
     valeurs = data.model_dump(exclude_unset=True)
     actuelles = {champ: valeurs.pop(f"{champ}_actuelle", None) for champ in edr_socle.DUREES_CONSERVATION}
+    confirmer_info_salaries = valeurs.pop("confirmer_info_salaries_dernier_utilisateur", None)
+    if "correspondance_ou" in valeurs or "suivre_dernier_utilisateur" in valeurs:
+        edr_socle.verrouiller_brique(session)
     appsettings.verrouiller(session, edr_socle.CLES_REGLAGES)
     avant = edr_socle.lire_reglages(session)
+    if (
+        not avant["suivre_dernier_utilisateur"]
+        and valeurs.get("suivre_dernier_utilisateur") is True
+        and confirmer_info_salaries is not True
+    ):
+        session.rollback()
+        raise HTTPException(
+            422,
+            "Confirmez l'information préalable des salariés avant d'activer le suivi du dernier utilisateur.",
+        )
     if any(
         valeurs.get(champ) is not None and valeurs[champ] < avant[champ] and actuelles[champ] != avant[champ]
         for champ in edr_socle.DUREES_CONSERVATION

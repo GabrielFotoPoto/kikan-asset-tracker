@@ -35,6 +35,7 @@ import {
   avecVerrouSynchrone,
   champsImportEdr,
   conservationEdrReduite,
+  correspondanceOuModifiee,
   corpsSynchroApiEdr,
   derniereLectureSources,
   doitDemarrerSondageApi,
@@ -46,7 +47,9 @@ import {
   messageAlerteReductionApi,
   messageErreurActionApiEdr,
   messageFinSynchroApi,
+  normaliserCleOuEdr,
   normaliserIdsTypesEdr,
+  parserComptesIgnoresEdr,
   peutLancerApercuEdr,
   peutTesterOuSynchroniserApi,
   peutValiderImportEdr,
@@ -56,6 +59,8 @@ import {
   sourcesDuModeEdr,
   totauxSources,
   typesMaterielAffichablesEdr,
+  validerCorrespondanceOuEdr,
+  validerReglagesDernierUtilisateurEdr,
   validerReglagesEdr,
   variablesEnvManquantesEdr,
 } from "./edrSource.js";
@@ -63,13 +68,14 @@ import {
 const ici = dirname(fileURLToPath(import.meta.url));
 afterEach(() => definirLangue(LANGUE_DEFAUT));
 
-test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_jours, seuil_alerte_heures, conservation_jours, conservation_sans_lecture_jours, max_cves_par_machine, max_logiciels_par_machine, types_materiel_suivis_ids)", () => {
+test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_jours, seuil_alerte_heures, conservation_jours, conservation_sans_lecture_jours, max_cves_par_machine, max_cves_total, max_logiciels_par_machine, types_materiel_suivis_ids)", () => {
   assert.deepEqual(CHAMPS_REGLAGES_CSV, [
     "seuil_obsolescence_jours",
     "seuil_alerte_heures",
     "conservation_jours",
     "conservation_sans_lecture_jours",
     "max_cves_par_machine",
+    "max_cves_total",
     "max_logiciels_par_machine",
   ]);
   const res = validerReglagesEdr({
@@ -80,6 +86,7 @@ test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_j
     conservation_jours: "30",
     conservation_sans_lecture_jours: "30",
     max_cves_par_machine: "10000",
+    max_cves_total: "200000",
     max_logiciels_par_machine: "10000",
     types_materiel_suivis_ids: [3, 1, 3],
   });
@@ -92,6 +99,7 @@ test("validation des reglages EDR : payload complet (actif, seuil_obsolescence_j
     conservation_jours: 30,
     conservation_sans_lecture_jours: 30,
     max_cves_par_machine: 10000,
+    max_cves_total: 200000,
     max_logiciels_par_machine: 10000,
     types_materiel_suivis_ids: [1, 3],
   });
@@ -104,6 +112,7 @@ test("validation des reglages EDR : hors bornes, vide ou non entier refuse avec 
     seuil_alerte_heures: "500",
     conservation_jours: "12.5",
     max_cves_par_machine: "1999",
+    max_cves_total: "9999",
     max_logiciels_par_machine: "50001",
   });
   assert.equal(resFr.valide, false);
@@ -114,6 +123,8 @@ test("validation des reglages EDR : hors bornes, vide ou non entier refuse avec 
   assert.ok(resFr.erreurs.conservation_jours.length > 0);
   assert.ok(resFr.erreurs.max_cves_par_machine.includes("2000"));
   assert.ok(resFr.erreurs.max_cves_par_machine.includes("50000"));
+  assert.ok(resFr.erreurs.max_cves_total.includes("10000"));
+  assert.ok(resFr.erreurs.max_cves_total.includes("1000000"));
   assert.ok(resFr.erreurs.max_logiciels_par_machine.includes("2000"));
   assert.ok(resFr.erreurs.max_logiciels_par_machine.includes("50000"));
 
@@ -123,12 +134,14 @@ test("validation des reglages EDR : hors bornes, vide ou non entier refuse avec 
     seuil_alerte_heures: "48",
     conservation_jours: "3",
     max_cves_par_machine: "10000",
+    max_cves_total: "200000",
     max_logiciels_par_machine: "10000",
   });
   assert.equal(resEn.valide, false);
   assert.equal(resEn.erreurs.seuil_obsolescence_jours, undefined);
   assert.equal(resEn.erreurs.seuil_alerte_heures, undefined);
   assert.equal(resEn.erreurs.max_cves_par_machine, undefined);
+  assert.equal(resEn.erreurs.max_cves_total, undefined);
   assert.equal(resEn.erreurs.max_logiciels_par_machine, undefined);
   assert.ok(resEn.erreurs.conservation_jours.includes("7"));
   assert.ok(resEn.erreurs.conservation_jours.includes("365"));
@@ -141,12 +154,14 @@ test("bornes EDR alignees sur edr_socle.py pour les champs affiches", () => {
     "conservation_jours",
     "conservation_sans_lecture_jours",
     "max_cves_par_machine",
+    "max_cves_total",
     "max_logiciels_par_machine",
   ]);
   assert.deepEqual(BORNES_REGLAGES_EDR.seuil_obsolescence_jours, { defaut: 7, min: 1, max: 90 });
   assert.deepEqual(BORNES_REGLAGES_EDR.seuil_alerte_heures, { defaut: 48, min: 6, max: 168 });
   assert.deepEqual(BORNES_REGLAGES_EDR.conservation_jours, { defaut: 30, min: 7, max: 365 });
   assert.deepEqual(BORNES_REGLAGES_EDR.max_cves_par_machine, { defaut: 10000, min: 2000, max: 50000 });
+  assert.deepEqual(BORNES_REGLAGES_EDR.max_cves_total, { defaut: 200000, min: 10000, max: 1000000 });
   assert.deepEqual(BORNES_REGLAGES_EDR.max_logiciels_par_machine, { defaut: 10000, min: 2000, max: 50000 });
 });
 
@@ -582,6 +597,7 @@ test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire
     conservation_jours: "30",
     conservation_sans_lecture_jours: "30",
     max_cves_par_machine: "10000",
+    max_cves_total: "200000",
     max_logiciels_par_machine: "10000",
     types_materiel_suivis_ids: [1],
   });
@@ -594,6 +610,7 @@ test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire
   assert.equal(ok.valeurs.lire_cves, false);
   assert.equal(ok.valeurs.lire_logiciels, true);
   assert.equal(ok.valeurs.max_cves_par_machine, 10000);
+  assert.equal(ok.valeurs.max_cves_total, 200000);
   assert.equal(ok.valeurs.max_logiciels_par_machine, 10000);
 
   const ko = validerReglagesEdr({
@@ -609,6 +626,7 @@ test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire
     seuil_alerte_heures: "48",
     conservation_jours: "30",
     max_cves_par_machine: "10000",
+    max_cves_total: "200000",
     max_logiciels_par_machine: "10000",
     types_materiel_suivis_ids: [],
   });
@@ -985,4 +1003,150 @@ test("enregistrerReglagesEdr : deux baisses confirmees ensemble et envoyees avec
     conservation_sans_lecture_jours: 45,
     conservation_sans_lecture_jours_actuelle: 90,
   });
+});
+
+test("Etape 6 (C28) : normalisation cle OU (DN, virgule echappee, chemin) et validation correspondance_ou", () => {
+  assert.equal(
+    normaliserCleOuEdr("OU=Portables, OU=Postes, DC=exemple, DC=test"),
+    "dn:ou=portables,ou=postes,dc=exemple,dc=test",
+  );
+  assert.equal(
+    normaliserCleOuEdr("CN=POSTE-1, OU=Postes, DC=exemple, DC=test"),
+    "dn:cn=poste-1,ou=postes,dc=exemple,dc=test",
+  );
+  assert.equal(
+    normaliserCleOuEdr("DC=exemple, DC=test"),
+    "dn:dc=exemple,dc=test",
+  );
+  assert.equal(
+    normaliserCleOuEdr("OU=Postes\\, atelier,DC=exemple,DC=test"),
+    "dn:ou=postes\\, atelier,dc=exemple,dc=test",
+  );
+  assert.equal(normaliserCleOuEdr("Postes\\Portables"), "path:postes/portables");
+
+  // Doublon detecte aussi sur CN= et DC= en tete
+  const doublonCn = validerCorrespondanceOuEdr([
+    { ou: "CN=POSTE-1,OU=Postes,DC=exemple,DC=test", type_id: 1 },
+    { ou: "cn = poste-1 , ou = postes , dc = exemple , dc = test", type_id: 2 },
+  ]);
+  assert.equal(doublonCn.valide, false);
+  assert.ok(doublonCn.erreurs[1]);
+
+  const doublonDc = validerCorrespondanceOuEdr([
+    { ou: "DC=exemple,DC=test", type_id: 1 },
+    { ou: "dc = exemple , dc = test", type_id: 2 },
+  ]);
+  assert.equal(doublonDc.valide, false);
+  assert.ok(doublonDc.erreurs[1]);
+
+  const ok = validerCorrespondanceOuEdr([
+    { ou: "OU=Postes\\, atelier,DC=exemple,DC=test", type_id: 2 },
+    { ou: "OU=Portables,OU=Postes,DC=exemple,DC=test", type_id: 1 },
+  ]);
+  assert.equal(ok.valide, true);
+  assert.equal(ok.valeurs.length, 2);
+
+  // Doublon a casse differente
+  const doublon = validerCorrespondanceOuEdr([
+    { ou: "OU=Postes,DC=exemple,DC=test", type_id: 1 },
+    { ou: "ou = postes , dc = exemple , dc = test", type_id: 2 },
+  ]);
+  assert.equal(doublon.valide, false);
+  assert.ok(doublon.erreurs[1]);
+
+  // Vide, invisible, type manquant
+  const inv = validerCorrespondanceOuEdr([
+    { ou: "   ", type_id: 1 },
+    { ou: "OU=Test\u200b,DC=exemple,DC=test", type_id: null },
+  ]);
+  assert.equal(inv.valide, false);
+  assert.ok(inv.erreurs[0]);
+  assert.ok(inv.erreurs[1]);
+  assert.ok(inv.erreurs.type_1);
+
+  assert.equal(
+    correspondanceOuModifiee(
+      [{ ou: "OU=Postes,DC=exemple,DC=test", type_id: 1 }],
+      [{ ou: "OU=Postes,DC=exemple,DC=test", type_id: 1 }],
+    ),
+    false,
+  );
+  assert.equal(
+    correspondanceOuModifiee(
+      [{ ou: "OU=Postes,DC=exemple,DC=test", type_id: 1 }],
+      [{ ou: "OU=Postes,DC=exemple,DC=test", type_id: 2 }],
+    ),
+    true,
+  );
+});
+
+test("Etape 7 (C29-C32) : validation suivi du dernier utilisateur EDR (bornes, comptes ignores, confirmation)", () => {
+  assert.deepEqual(parserComptesIgnoresEdr("admin, adm-*\nsvc*, , administrateur"), [
+    "admin",
+    "adm-*",
+    "svc*",
+    "administrateur",
+  ]);
+
+  const sansConf = validerReglagesDernierUtilisateurEdr(
+    {
+      suivre_dernier_utilisateur: true,
+      seuil_dernier_utilisateur_jours: "7",
+      conservation_dernier_utilisateur_jours: "30",
+      comptes_ignores_texte: "admin, svc*",
+    },
+    { actifServeur: false, infoConfirmee: false },
+  );
+  assert.equal(sansConf.valide, false);
+  assert.equal(sansConf.erreurs.info_salaries, "confirmation_requise");
+
+  const avecConf = validerReglagesDernierUtilisateurEdr(
+    {
+      suivre_dernier_utilisateur: true,
+      seuil_dernier_utilisateur_jours: "7",
+      conservation_dernier_utilisateur_jours: "30",
+      comptes_ignores_texte: "admin, svc*",
+    },
+    { actifServeur: false, infoConfirmee: true },
+  );
+  assert.equal(avecConf.valide, true);
+
+  const horsBornes = validerReglagesDernierUtilisateurEdr(
+    {
+      suivre_dernier_utilisateur: true,
+      seuil_dernier_utilisateur_jours: "120",
+      conservation_dernier_utilisateur_jours: "45",
+      comptes_ignores_texte: "admin",
+    },
+    { actifServeur: true },
+  );
+  assert.equal(horsBornes.valide, false);
+  assert.equal(horsBornes.erreurs.seuil_dernier_utilisateur_jours, "seuil");
+  assert.equal(horsBornes.erreurs.conservation_dernier_utilisateur_jours, "conservation");
+
+  for (const mauvais of ["*adm", "adm*1", "^svc.*$", "a".repeat(65)]) {
+    const r = validerReglagesDernierUtilisateurEdr(
+      {
+        suivre_dernier_utilisateur: false,
+        seuil_dernier_utilisateur_jours: "7",
+        conservation_dernier_utilisateur_jours: "30",
+        comptes_ignores_texte: mauvais,
+      },
+      { actifServeur: false },
+    );
+    assert.equal(r.valide, false);
+    assert.equal(r.erreurs.comptes_ignores, "invalide");
+  }
+  const trop = Array.from({ length: 51 }, (_, i) => `cpt-${i}`).join(", ");
+  const rTrop = validerReglagesDernierUtilisateurEdr(
+    {
+      suivre_dernier_utilisateur: false,
+      seuil_dernier_utilisateur_jours: "7",
+      conservation_dernier_utilisateur_jours: "30",
+      comptes_ignores_texte: trop,
+    },
+    { actifServeur: false },
+  );
+  assert.equal(rTrop.valide, false);
+  assert.equal(rTrop.erreurs.comptes_ignores, "trop_nombreux");
 });

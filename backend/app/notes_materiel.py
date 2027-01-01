@@ -44,6 +44,7 @@ class AssetLu(AssetBase):
     cree_le: Optional[datetime] = None
     maj_le: Optional[datetime] = None
     notes: Optional[str] = None
+    preparation_active: Optional[dict] = None
 
 
 def voit_notes(account: Account) -> bool:

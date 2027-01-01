@@ -237,21 +237,26 @@ def autoriser_premiere_liaison(
 
 
 def _usages_user(session: Session, user_id: int) -> dict[str, int]:
+    from .. import preparations_service
+
     return {
         "affectation(s) de matériel": count(session, Assignment, Assignment.user_id == user_id),
         "accès applicatif(s)": count(session, UserApplication, UserApplication.user_id == user_id),
         "besoin(s) de matériel": count(session, Besoin, Besoin.user_id == user_id),
+        "préparation(s) à signer": preparations_service.nb_preparations_actives_salarie(session, user_id),
     }
 
 
 def supprimer_salarie_dans_transaction(session: Session, obj: User) -> int:
-    """Supprime un salarie et ses dependances (tickets, compte portail, liens) dans la transaction courante sans commit."""
-    from .. import revue_acces, tickets as tickets_svc
+    """Supprime un salarie et ses dependances (tickets, compte portail, preparations closes, liens) dans la transaction courante sans commit."""
+    from .. import edr_socle, preparations_service, revue_acces, tickets as tickets_svc
     from ..auth import supprimer_compte_salarie
 
     nb_tkt = tickets_svc.purger_tickets_salarie(session, obj.id)
     supprimer_compte_salarie(session, obj.id)
     revue_acces.effacer_lignes_salaries(session, [obj.id])
+    edr_socle.effacer_dernier_utilisateur_salaries(session, [obj.id])
+    preparations_service.supprimer_preparations_salarie(session, obj.id)
     integration.retirer_liens(session, "user", obj.id)
     session.flush()
     session.delete(obj)

@@ -47,6 +47,8 @@ LECTURES_TRACEES = frozenset({
     "GET /v1/besoins",
     "GET /v1/remises",
     "GET /v1/remises/{remise_id}",
+    "GET /v1/preparations-signature",
+    "GET /v1/preparations-signature/{preparation_id}",
     "GET /v1/referentiels/postes/demandes/{demande_id}",
     "GET /v1/parametres/postes/demandes",
     "GET /v1/vm",

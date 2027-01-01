@@ -18,7 +18,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api, errorText } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Loading } from "../components/State.jsx";
@@ -36,6 +36,7 @@ import {
   aCodeErreurKikan,
   appliquerPropositionsActuelles,
   calculerVusParKikanSeulement,
+  cibleActionUtilisateurDifferent,
   cleProposition,
   cleResumeBilan,
   cocherAbsentesAffichees,
@@ -51,6 +52,7 @@ import {
   fusionnerBilansAcceptation,
   identifiantInterneFiche,
   libelleMachineDecision,
+  preRemplirTypesProposes,
   retirerLignesTraiteesSelection,
   validerAcceptation,
   validerAcceptationEvolution,
@@ -59,6 +61,7 @@ import {
 import { avecVerrouSynchrone } from "../edrSource.js";
 import { formaterDateHeure } from "../format.js";
 import { t, tn } from "../i18n.js";
+import { statut } from "../statuts.js";
 
 const LIEN_SOURCE_EDR = "/parametres?theme=jetons&onglet=integrations#source-edr";
 
@@ -74,6 +77,7 @@ const TON_ETAT = {
 // Vues : « A valider » (nouvelles machines par lot <= 200, noms changes unitaire/lot, serie/rattachement/conflit unitaire)
 // et « Vus par Kikan seulement ».
 export default function ChangementsEdr() {
+  const navigate = useNavigate();
   const confirm = useConfirm();
   const { definirChangementsEdr } = useCompteurs();
   const verrouAction = useRef(false);
@@ -133,6 +137,8 @@ export default function ChangementsEdr() {
       definirChangementsEdr(ch?.source_active ? visibles.length : 0);
       const clesValides = new Set(visibles.filter((p) => p.genre === "nouvelle_machine").map(cleProposition));
       setSelection((cur) => new Set([...cur].filter((k) => clesValides.has(k))));
+      const typesListe = Array.isArray(ts) ? ts : [];
+      setTypesParCle((cur) => preRemplirTypesProposes(visibles, cur, typesListe));
       const clesNomsValides = new Set(visibles.filter((p) => p.genre === "nom_change").map(cleProposition));
       setSelectionNoms((cur) => new Set([...cur].filter((k) => clesNomsValides.has(k))));
       const clesChoixValides = new Set(visibles.filter(estGenreChoixFiche).map(cleProposition));
@@ -791,6 +797,9 @@ export default function ChangementsEdr() {
           );
         }
         if (fiches.length === 0) return "-";
+        const statutLibelle = p.genre === "utilisateur_different" && p.asset_statut
+          ? (statut("materiel", p.asset_statut)?.libelle || null)
+          : null;
         return (
           <div>
             {fiches.map((f) => (
@@ -800,6 +809,7 @@ export default function ChangementsEdr() {
                 </Link>
               </div>
             ))}
+            {statutLibelle && <div className="muted">{statutLibelle}</div>}
           </div>
         );
       },
@@ -808,6 +818,11 @@ export default function ChangementsEdr() {
       cle: "avant",
       titre: t("materiel.edr.col_avant"),
       rendu: (p) => {
+        if (p.genre === "utilisateur_different") {
+          return p.attributaire_actuel_nom
+            ? <Donnee>{p.attributaire_actuel_nom}</Donnee>
+            : <span className="muted">{t("materiel.edr.aucun_attributaire")}</span>;
+        }
         if (p.genre === "plus_vue") {
           const dt = p.avant || p.derniere_vue_le;
           return dt
@@ -853,6 +868,18 @@ export default function ChangementsEdr() {
       cle: "vu_edr",
       titre: t("materiel.edr.col_vu_edr"),
       rendu: (p) => {
+        if (p.genre === "utilisateur_different") {
+          return (
+            <div>
+              <Donnee>{p.utilisateur_reconnu_nom || "-"}</Donnee>
+              {p.jours_observation != null && (
+                <div className="muted">
+                  <span className="chiffres">{tn("materiel.edr.vu_depuis_jours", p.jours_observation)}</span>
+                </div>
+              )}
+            </div>
+          );
+        }
         if (p.genre === "plus_vue") {
           return (
             <div>
@@ -882,8 +909,18 @@ export default function ChangementsEdr() {
         const sansCandidat = choixRequis && (p.candidats_asset_ids || []).length === 0;
         const peutAccepter = estGenreAcceptable(p.genre) && !sansCandidat;
         const accepterDesactive = occupe || (choixRequis && !ficheParCle[cle]);
+        const cibleUserDiff = cibleActionUtilisateurDifferent(p);
+        const ouvrirParcoursUser = () => {
+          if (!cibleUserDiff) return;
+          navigate(cibleUserDiff.to, cibleUserDiff.state ? { state: cibleUserDiff.state } : undefined);
+        };
         return (
           <div className="k-edr-gestes">
+            {cibleUserDiff && (
+              <Bouton variante="principal" disabled={occupe} onClick={ouvrirParcoursUser}>
+                {t(cibleUserDiff.cleLibelle)}
+              </Bouton>
+            )}
             {peutAccepter && (
               <Bouton variante="principal" disabled={accepterDesactive} onClick={() => accepterEvolution(p)}>
                 {t("materiel.edr.accepter")}

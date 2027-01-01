@@ -46,10 +46,12 @@ from . import (ordre_verrous, conflit_concurrence, acces_api, apparence_chartes_
 from .asset_catalog import AssetCatalog
 from .audit import ATTENTE_LOT_SEC, audit, audit_en_file, audit_scelle, porter_jeton, ranger_dans_la_transaction, sceller, trace, traces_reportees
 from .catalogs import nom_actif
+from .charte import resolve_policy
+from .detentions import conditions_detention
 from .docname import acronyme_defaut, jour_local
 from .filestore import delete_document, identifiant_journal
-from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, Besoin, BesoinCategorie,
-                     Confirmation, CoutRemplacement, Entite, ExternalLink, ImportLot, Policy, Poste, PosteDemande, RevokedToken, Service,
+from .models import (Account, ApiDelegation, ApiToken, Application, Asset, AssetType, Assignment, AssignmentAsset, Besoin, BesoinCategorie,
+                     Confirmation, CoutRemplacement, Entite, ExternalLink, ImportLot, Policy, Poste, PosteDemande, PreparationMouvement, RevokedToken, Service,
                      Ticket, TicketCorrectif, TicketNature, User, UserApplication, utcnow)
 from .scope import Scope, compute_scope
 
@@ -71,7 +73,8 @@ MESSAGES = {
 }
 OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": "user",
          "materiel_correction": "asset", "besoins": "besoin", "besoins_correction": "besoin", "statuts": "besoin",
-         "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise", "acces": "acces_applicatif",
+         "departs": "user", "clotures": "user", "remises": "remise", "non_restitutions": "remise",
+         "echanges_preparations": "preparation_mouvement", "restitutions_preparations": "preparation_mouvement", "acces": "acces_applicatif",
          "retraits_acces": "acces_applicatif", "echeances": "asset",
          "application_creation": "application", "application_modification": "application", "application_suppression": "application",
          "nature_creation": "nature_ticket", "nature_modification": "nature_ticket", "parametres_tickets": "parametre_ticket",
@@ -98,7 +101,8 @@ OBJET = {"users": "user", "assets": "asset", "arrivees": "user", "corrections": 
          **{g: "revue_rgpd" for g in regles.GENRES_REVUES_RGPD}, **regles.comptes_entites.OBJET_DU_GENRE}
 MODELE = {"users": User, "assets": Asset, "arrivees": User, "corrections": User,
           "materiel_correction": Asset, "besoins": Besoin, "besoins_correction": Besoin, "statuts": Besoin,
-          "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment, "acces": UserApplication,
+          "departs": User, "clotures": User, "remises": Assignment, "non_restitutions": Assignment,
+          "echanges_preparations": PreparationMouvement, "restitutions_preparations": PreparationMouvement, "acces": UserApplication,
           "retraits_acces": UserApplication, "echeances": Asset,
           "application_creation": Application, "application_modification": Application, "application_suppression": Application,
           "nature_creation": TicketNature, "nature_modification": TicketNature, "parametres_tickets": None,
@@ -389,6 +393,8 @@ TEXTES = {"users": {**_TEXTES_SALARIE, "homonyme": 10},
           "besoins_correction": {"categorie": 100, "gamme": 40, "commentaire": 200},
           "statuts": {}, "departs": {"id_externe": 100}, "clotures": {"id_externe": 100},
           "remises": {"id_externe": 100, "salarie_id_externe": 100}, "non_restitutions": {},
+          "echanges_preparations": {"id_externe": 100, "salarie_id_externe": 100, "note": 500},
+          "restitutions_preparations": {"id_externe": 100, "salarie_id_externe": 100, "note": 500},
           "acces": {"salarie_id_externe": 100, "note": 200}, "retraits_acces": {}, "echeances": {"id_externe": 100, "motif": 200},
           "application_creation": {"nom": 200, "description": 2000, "entite_code": 100},
           "application_modification": {"nom": 200, "description": 2000, "entite_code": 100},
@@ -809,19 +815,70 @@ def _pris(session: Session, conf: Confirmation, avant: dict | None) -> dict[str,
             if integration.identifiant_pris(session, "email", email, sauf=conf.objet_id) else {})
 
 
-def _materiel_lu(session: Session, genre: str, contenu: dict, portee) -> str | None:
+def _formater_materiel(asset: Asset) -> str:
+    nom = " ".join(v for v in (asset.type, asset.marque, asset.modele) if v)
+    return f"{asset.id} : {nom} ({asset.identifiant_interne or asset.numero_serie or 'sans identifiant'})"
+
+
+def _materiel_lu(session: Session, genre: str, contenu: dict, portee, user: User | None = None) -> str | None:
     """Materiel designe par ses numeros, decrit pour la personne (type, marque, modele, identifiant) : une remise ne vise que
     du materiel de son perimetre ; un constat vise du materiel detenu par un salarie de son perimetre, quelle que soit
     l'entite du materiel (comme le materiel detenu)."""
+    if genre == "echanges_preparations":
+        ids = contenu.get("nouveaux_ids") or []
+    elif genre == "restitutions_preparations":
+        ids = contenu.get("asset_ids") or []
+        if not ids and user is not None:
+            detenus = session.exec(
+                select(Asset)
+                .join(AssignmentAsset, AssignmentAsset.asset_id == Asset.id)
+                .join(Assignment, Assignment.id == AssignmentAsset.assignment_id)
+                .where(Assignment.user_id == user.id, *conditions_detention())
+                .order_by(Asset.id)
+            ).all()
+            return (
+                "Tout le matériel détenu : "
+                + " ; ".join(_formater_materiel(a) if portee.allows(a.entite_id) else f"{a.id} : introuvable" for a in detenus)
+            ) if detenus else "Aucun matériel détenu"
+    else:
+        ids = contenu.get("materiel_ids") or []
     lignes = []
-    for asset_id in contenu.get("materiel_ids") or []:
+    for asset_id in ids:
         asset = session.get(Asset, asset_id)
-        if asset is None or (genre in ("remises", "echeances") and not portee.allows(asset.entite_id)):
+        if asset is None or (genre in ("remises", "echeances", "echanges_preparations", "restitutions_preparations") and not portee.allows(asset.entite_id)):
             lignes.append(f"{asset_id} : introuvable")
             continue
-        nom = " ".join(v for v in (asset.type, asset.marque, asset.modele) if v)
-        lignes.append(f"{asset_id} : {nom} ({asset.identifiant_interne or asset.numero_serie or 'sans identifiant'})")
+        lignes.append(_formater_materiel(asset))
     return " ; ".join(lignes) or None
+
+
+def _anciens_echanges_lus(session: Session, contenu: dict, portee) -> str | None:
+    lignes = []
+    for item in contenu.get("anciens") or []:
+        asset_id = item.get("asset_id") if isinstance(item, dict) else item
+        code = item.get("destination", "rendu") if isinstance(item, dict) else "rendu"
+        dest = regles.DESTINATIONS_LISIBLES.get(code, code)
+        asset = session.get(Asset, asset_id)
+        if asset is None or not portee.allows(asset.entite_id):
+            lignes.append(f"{asset_id} : introuvable -> {dest}")
+        else:
+            lignes.append(f"{_formater_materiel(asset)} -> {dest}")
+    return " ; ".join(lignes) or None
+
+
+def _charte_echange_lue(session: Session, contenu: dict, user: User, portee) -> str:
+    if not contenu.get("joindre_charte"):
+        return "Non jointe"
+    policy_id = contenu.get("policy_id")
+    if policy_id is not None:
+        policy = session.get(Policy, policy_id)
+        if policy is None or (policy.entite_id is not None and not portee.allows(policy.entite_id)):
+            return "introuvable"
+    else:
+        policy = resolve_policy(session, user.entite_id)
+        if policy is None:
+            return "Aucune charte applicable"
+    return f"{policy.titre} (v{policy.version})"
 
 
 def _besoins_lus(session: Session, contenu: dict, user: User) -> str | None:
@@ -918,8 +975,20 @@ def _contexte(session: Session, conf: Confirmation, token: ApiToken | None, acco
         return {"salarie": None}
     contexte = {"salarie": f"{user.prenom} {user.nom}"}
     if genre in regles.GENRES_REMISE:
-        contexte["materiel"] = _materiel_lu(session, genre, conf.contenu or {}, compute_scope(session, account))
-        contexte["besoins"] = _besoins_lus(session, conf.contenu or {}, user)
+        portee = compute_scope(session, account)
+        contenu = conf.contenu or {}
+        if genre == "echanges_preparations":
+            contexte["nouveaux_materiels"] = _materiel_lu(session, genre, contenu, portee, user=user)
+            contexte["anciens_materiels"] = _anciens_echanges_lus(session, contenu, portee)
+            contexte["besoins"] = _besoins_lus(session, contenu, user)
+            contexte["charte"] = _charte_echange_lue(session, contenu, user, portee)
+        elif genre == "restitutions_preparations":
+            contexte["materiel"] = _materiel_lu(session, genre, contenu, portee, user=user)
+            if not contenu.get("asset_ids"):
+                contexte["apres"] = {"asset_ids": "Tout le matériel détenu"}
+        else:
+            contexte["materiel"] = _materiel_lu(session, genre, contenu, portee, user=user)
+            contexte["besoins"] = _besoins_lus(session, contenu, user)
     if genre in regles.GENRES_ACCES:
         contexte["application"] = _application_lue(session, (conf.contenu or {}).get("application_id"),
                                                    compute_scope(session, account))
@@ -1380,6 +1449,16 @@ def _ecrire(session: Session, conf: Confirmation, token: ApiToken, account: Acco
     if genre == "remises":
         item = RemiseIn.model_validate({c: contenu.get(c) for c in RemiseIn.model_fields}).model_dump()
         return remise_api.creer_remise(session, systeme, portee, item, profil=_role(account), acteur=acteur)
+    if genre == "echanges_preparations":
+        from . import preparations_api
+        from .routers.api_v1 import PreparationEchangeIn
+        item = PreparationEchangeIn.model_validate({c: contenu.get(c) for c in PreparationEchangeIn.model_fields}).model_dump()
+        return preparations_api.creer_preparation_echange(session, systeme, portee, item, profil=_role(account), acteur=acteur)
+    if genre == "restitutions_preparations":
+        from . import preparations_api
+        from .routers.api_v1 import PreparationRestitutionIn
+        item = PreparationRestitutionIn.model_validate({c: contenu.get(c) for c in PreparationRestitutionIn.model_fields}).model_dump()
+        return preparations_api.creer_preparation_restitution(session, systeme, portee, item, profil=_role(account), acteur=acteur)
     if genre == "non_restitutions":
         item = NonRestitutionIn.model_validate({c: contenu.get(c) for c in NonRestitutionIn.model_fields}).model_dump()
         return remise_api.constater(session, portee, int(contenu["remise_id"]), item, profil=_role(account))
@@ -1579,7 +1658,7 @@ def _salaries_vises(session: Session, genre: str, conf: Confirmation) -> list[in
     if genre == "non_restitutions":
         remise = session.get(Assignment, conf.objet_id) if conf.objet_id else None
         return [remise.user_id] if remise is not None else []
-    if genre == "remises":
+    if genre in ("remises", "echanges_preparations", "restitutions_preparations"):
         token = session.get(ApiToken, conf.token_id)
         ext = contenu.get("salarie_id_externe")
         lien = integration.get_link(session, _systeme(token, conf), "user", ext) if token is not None and ext else None
@@ -1867,6 +1946,8 @@ def purger(session: Session, maintenant: datetime | None = None) -> dict:
         session.delete(conf)
         supprimees += 1
     session.flush()
+    from . import preparations_service
+    preparations_service.expirer_et_purger(session, maintenant=maintenant)
     delegations_restantes = set(session.exec(select(Confirmation.delegation_id).distinct()).all())
     for d in session.exec(
         select(ApiDelegation).where(

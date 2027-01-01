@@ -28,6 +28,7 @@ import Bouton from "../components/charte/Bouton.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { declarationSignature } from "../cycle.js";
 import { t, tn } from "../i18n.js";
+import { messageSituationPreparation } from "../preparationsUi.js";
 
 const colonnesMateriel = () => [
   { cle: "type", titre: t("chartes.sign.col_type"), rendu: (a) => a.type || "-" },
@@ -59,10 +60,23 @@ export default function Sign() {
   const [champErr, setChampErr] = useState(null);
   useFocusErreur(errEnvoi, champErr);
 
-  const isRestitution = mode === "restitution";
-  const retour = isRestitution ? "/sorties" : "/remises";
+  const isPrepRestitution = mode === "preparation-restitution";
+  const isRestitution = mode === "restitution" || isPrepRestitution;
+  const retour = isPrepRestitution ? "/remises" : (isRestitution ? "/sorties" : "/remises");
 
   const loadRecap = () => {
+    if (isPrepRestitution) {
+      return api.get(`/assignments/preparations/${id}`).then((p) => {
+        setRecap({
+          salarie: p.salarie_detail,
+          materiel: p.anciens || [],
+          signature_obligatoire: p.signature_obligatoire,
+          situation_valide: p.situation_valide,
+          erreur_situation: p.erreur_situation,
+          deja_signe: p.statut === "signee",
+        });
+      }).catch((e) => setErr(e.message));
+    }
     const path = isRestitution ? `/lifecycle/recap/${id}` : `/assignments/${id}/recap`;
     return api.get(path).then(setRecap).catch((e) => setErr(e.message));
   };
@@ -82,9 +96,11 @@ export default function Sign() {
         ...(!isRestitution && recap.acces_remise ? { acces_empreinte: recap.acces_remise.empreinte } : {}),
       };
       if (needDraw && empty) throw new Error(t("chartes.sign.err_signer_cadre"));
-      const res = isRestitution
-        ? await api.post("/lifecycle/restituer", { user_id: Number(id), ...payload })
-        : await api.post(`/assignments/${id}/sign`, payload);
+      const res = isPrepRestitution
+        ? await api.post(`/assignments/preparations/${id}/signer`, payload)
+        : isRestitution
+          ? await api.post("/lifecycle/restituer", { user_id: Number(id), ...payload })
+          : await api.post(`/assignments/${id}/sign`, payload);
       setDone({ assignmentId: res.assignment_id, methode: res.methode });
     } catch (ex) {
       const m = errorText(ex);
@@ -153,6 +169,12 @@ export default function Sign() {
     <div>
       <h1>{titre}</h1>
       <MessageErreur>{err}</MessageErreur>
+      {isPrepRestitution && recap.situation_valide === false && (
+        <>
+          <MessageErreur>{messageSituationPreparation(recap.erreur_situation, t)}</MessageErreur>
+          <div className="k-rangee"><Bouton onClick={() => navigate(retour)}>{t("chartes.commun.retour")}</Bouton></div>
+        </>
+      )}
 
       <section className="card" aria-labelledby="titre-salarie">
         <h2 id="titre-salarie">{s.prenom} {s.nom}</h2>
@@ -190,24 +212,26 @@ export default function Sign() {
         </section>
       )}
 
-      <section className="card k-pile" aria-labelledby="titre-signature">
-        <h2 id="titre-signature">{t("chartes.sign.titre_signature")}</h2>
-        <label className="k-case k-case-signature">
-          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-          <span>{declarationSignature(isRestitution, recap)}</span>
-        </label>
-        <p className="muted">
-          {recap.signature_obligatoire ? t("chartes.sign.signature_obligatoire") : t("chartes.sign.signature_facultative")}
-        </p>
-        <SignaturePad ref={pad} onChange={setEmpty} />
-        <div className="k-rangee">
-          <Bouton onClick={() => pad.current.clear()} disabled={busy || empty}>{t("chartes.sign.effacer")}</Bouton>
-          <Bouton variante="principal" onClick={submit} disabled={busy || !consent || (recap.signature_obligatoire && empty)}>
-            {busy ? t("chartes.sign.en_cours") : t("chartes.sign.valider_signer")}
-          </Bouton>
-          <Bouton variante="discret" onClick={() => navigate(retour)} disabled={busy}>{t("chartes.commun.annuler")}</Bouton>
-        </div>
-      </section>
+      {!(isPrepRestitution && recap.situation_valide === false) && (
+        <section className="card k-pile" aria-labelledby="titre-signature">
+          <h2 id="titre-signature">{t("chartes.sign.titre_signature")}</h2>
+          <label className="k-case k-case-signature">
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+            <span>{declarationSignature(isRestitution, recap)}</span>
+          </label>
+          <p className="muted">
+            {recap.signature_obligatoire ? t("chartes.sign.signature_obligatoire") : t("chartes.sign.signature_facultative")}
+          </p>
+          <SignaturePad ref={pad} onChange={setEmpty} />
+          <div className="k-rangee">
+            <Bouton onClick={() => pad.current.clear()} disabled={busy || empty}>{t("chartes.sign.effacer")}</Bouton>
+            <Bouton variante="principal" onClick={submit} disabled={busy || !consent || (recap.signature_obligatoire && empty) || (isPrepRestitution && recap.situation_valide === false)}>
+              {busy ? t("chartes.sign.en_cours") : t("chartes.sign.valider_signer")}
+            </Bouton>
+            <Bouton variante="discret" onClick={() => navigate(retour)} disabled={busy}>{t("chartes.commun.annuler")}</Bouton>
+          </div>
+        </section>
+      )}
     </div>
   );
 }
