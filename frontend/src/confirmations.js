@@ -31,7 +31,7 @@ export const ALERTE_SECONDES = 60;
 const OPERATIONS_BOUTONS = new Set([
   "users.creer", "users.completer", "assets.creer", "assets.modifier", "users.lier", "assets.lier",
   "arrivees.creer", "corrections.salarie", "besoins.creer", "statuts.besoin", "departs.declarer", "clotures.depart",
-  "remises.creer", "non_restitutions.constater", "acces.attribuer", "retraits_acces.retirer", "echeances.reporter",
+  "remises.creer", "non_restitutions.constater", "echanges_preparations.creer", "restitutions_preparations.creer", "acces.attribuer", "retraits_acces.retirer", "echeances.reporter",
   "application_creation.creer", "application_modification.modifier", "application_suppression.supprimer",
   "nature_creation.creer", "nature_modification.modifier", "parametres_tickets.modifier",
   "parametres_previsions.modifier", "parametres_renouvellements.modifier",
@@ -246,7 +246,7 @@ export function lienReference(operation, reference) {
   if (operation && (operation.startsWith("users.") || operation.startsWith("corrections."))) return { to: "/utilisateurs", texte: t("exploitation.confirmations.lien.salaries") };
   if (operation === "besoins.creer" || operation === "statuts.besoin") return { to: "/besoins", texte: t("exploitation.confirmations.lien.besoins") };
   if (operation === "departs.declarer" || operation === "clotures.depart") return { to: `/depart/${reference}`, texte: t("exploitation.confirmations.lien.depart") };
-  if (operation === "remises.creer" || operation === "non_restitutions.constater") return { to: "/remises", texte: t("exploitation.confirmations.lien.remises") };
+  if (operation === "remises.creer" || operation === "non_restitutions.constater" || operation === "echanges_preparations.creer" || operation === "restitutions_preparations.creer") return { to: "/remises", texte: t("exploitation.confirmations.lien.remises") };
   if (operation === "acces.attribuer" || operation === "retraits_acces.retirer") return { to: "/acces", texte: t("exploitation.confirmations.lien.acces") };
   if (operation === "echeances.reporter") return { to: "/materiel?vue=renouvellements", texte: t("exploitation.confirmations.lien.renouvellements") };
   const genre = String(operation || "").split(".")[0];

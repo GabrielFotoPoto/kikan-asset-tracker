@@ -33,6 +33,7 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { champsCharte, documentRemise, libelleBesoin, libelleCharte, peutSigner, salariePreselectionne } from "../cycle.js";
 import { formaterDateHeure } from "../format.js";
 import { t, tn } from "../i18n.js";
+import { cleDevenirPreparation } from "../preparationsUi.js";
 import { paginer, trier } from "../tableau.js";
 import { useTableau } from "../useTableau.js";
 
@@ -55,6 +56,8 @@ export default function Assignments() {
   const [users, setUsers] = useState([]);
   const [stock, setStock] = useState([]);
   const [items, setItems] = useState(null);
+  const [preparations, setPreparations] = useState([]);
+  const [confirmAnnulerId, setConfirmAnnulerId] = useState(null);
   const [policies, setPolicies] = useState([]);
   const [charte, setCharte] = useState("auto");
   const [applicable, setApplicable] = useState(null);
@@ -72,10 +75,14 @@ export default function Assignments() {
   const titreListe = useRef(null);
 
   const load = async () => {
-    const [u, s, a, p] = await Promise.all([
-      api.get("/users"), api.get("/assets?statut=stock"), api.get("/assignments"), api.get("/policies"),
+    const [u, s, a, p, preps] = await Promise.all([
+      api.get("/users"),
+      api.get("/assets?statut=stock"),
+      api.get("/assignments"),
+      api.get("/policies"),
+      writable ? api.get("/assignments/preparations") : Promise.resolve([]),
     ]);
-    setUsers(u); setStock(s); setItems(a); setPolicies(p.filter((x) => x.statut === "active"));
+    setUsers(u); setStock(s); setItems(a); setPolicies(p.filter((x) => x.statut === "active")); setPreparations(preps);
   };
   useEffect(() => { load().catch((e) => { setErr(errorText(e)); setItems((x) => x ?? []); }); }, []);
 
@@ -188,6 +195,93 @@ export default function Assignments() {
         {writable && <Bouton variante="principal" onClick={() => ouvrir()}>{t("materiel.remises.nouvelle_btn")}</Bouton>}
       </div>
       <Feedback err={err} msg={msg} />
+
+      {writable && preparations.length > 0 && (
+        <section className="card" aria-labelledby="titre-preparations">
+          <div className="k-entete-liste">
+            <h2 id="titre-preparations">{t("materiel.remises.preparations_titre")}</h2>
+            <BadgeStatut ton="info">{preparations.length}</BadgeStatut>
+          </div>
+          {confirmAnnulerId !== null && (
+            <div className="k-pile" role="dialog" aria-label={t("materiel.remises.preparations_confirm_titre")}>
+              <strong>{t("materiel.remises.preparations_confirm_titre")}</strong>
+              <p className="muted">{t("materiel.remises.preparations_confirm_texte")}</p>
+              <div className="k-rangee">
+                <Bouton
+                  variante="danger"
+                  petit
+                  onClick={async () => {
+                    try {
+                      await api.post(`/assignments/preparations/${confirmAnnulerId}/annuler`);
+                      setConfirmAnnulerId(null);
+                      setMsg(t("materiel.remises.preparations_annulee_msg"));
+                      await load();
+                    } catch (ex) {
+                      setErr(errorText(ex));
+                    }
+                  }}
+                >
+                  {t("materiel.remises.preparations_confirm_oui")}
+                </Bouton>
+                <Bouton petit onClick={() => setConfirmAnnulerId(null)}>{t("materiel.remises.preparations_confirm_non")}</Bouton>
+              </div>
+            </div>
+          )}
+          <Tableau
+            legende={t("materiel.remises.preparations_titre")}
+            legendeMasquee
+            empilable
+            lignes={preparations}
+            colonnes={[
+              { cle: "id", titre: t("materiel.remises.col_num"), rendu: (p) => <span className="k-id">{p.id}</span> },
+              {
+                cle: "type", titre: t("materiel.remises.col_type"), rendu: (p) => (
+                  <BadgeStatut ton={p.type === "echange" ? "info" : "neutre"}>
+                    {p.type === "echange" ? t("materiel.remises.preparations_type_echange") : t("materiel.remises.preparations_type_restitution")}
+                  </BadgeStatut>
+                ),
+              },
+              {
+                cle: "salarie", titre: t("materiel.remises.col_salarie"),
+                rendu: (p) => <>{p.salarie} {p.matricule ? <span className="k-id muted">({p.matricule})</span> : null}</>,
+              },
+              {
+                cle: "materiel", titre: t("materiel.remises.col_materiel"), rendu: (p) => (
+                  <>
+                    {p.nouveaux?.map((a) => <div key={`n-${a.id}`}>+ <span className="k-id">{a.identifiant_interne || a.numero_serie || a.id}</span></div>)}
+                    {p.anciens?.map((a) => <div key={`a-${a.id}`} className="muted">- <span className="k-id">{a.identifiant_interne || a.numero_serie || a.id}</span> ({t(cleDevenirPreparation(a.destination))})</div>)}
+                  </>
+                ),
+              },
+              {
+                cle: "statut", titre: t("materiel.remises.col_statut"), rendu: (p) => {
+                  const expiree = p.statut === "expiree";
+                  const heuresRest = Math.max(0, Math.ceil((new Date(`${p.expire_le}Z`).getTime() - Date.now()) / 3600000));
+                  return expiree
+                    ? <BadgeStatut ton="danger">{t("materiel.remises.preparations_expiree")}</BadgeStatut>
+                    : <BadgeStatut ton="attention">{t("materiel.remises.preparations_heures_restantes", { n: heuresRest })}</BadgeStatut>;
+                },
+              },
+              {
+                cle: "actions", titre: t("materiel.remises.col_document"), classe: "k-actions", rendu: (p) => {
+                  const expiree = p.statut === "expiree";
+                  const cibleSign = p.type === "echange" ? `/renouveler?preparation=${p.id}` : `/signer/preparation-restitution/${p.id}`;
+                  return (
+                    <div className="k-rangee">
+                      <Bouton variante="principal" petit disabled={expiree} onClick={() => navigate(cibleSign)}>
+                        {t("materiel.remises.signer")}
+                      </Bouton>
+                      <Bouton petit onClick={() => setConfirmAnnulerId(p.id)}>
+                        {expiree ? t("materiel.remises.preparations_retirer") : t("materiel.remises.preparations_annuler")}
+                      </Bouton>
+                    </div>
+                  );
+                },
+              },
+            ]}
+          />
+        </section>
+      )}
 
       <section className="card" aria-labelledby="titre-affectations">
         <div className="k-entete-liste">
