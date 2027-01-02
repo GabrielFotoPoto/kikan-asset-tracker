@@ -499,6 +499,7 @@ export const CAPTURES = [
   { nom: "couts-remplacement", chemin: "/parametres?onglet=couts", cadre: "contenu" },
   { nom: "a-propos", chemin: "/a-propos", cadre: "contenu" },
   { nom: "import-annulation", chemin: "/import", cadre: "contenu" },
+  { nom: "import-edr", chemin: "/import?source=edr", cadre: "contenu" },
   { nom: "rgpd-purge", chemin: "/rgpd", hauteur: 1500 },
   { nom: "emails-reglages", chemin: "/parametres?onglet=mail", cadre: "contenu" },
   { nom: "icone-apparence", chemin: "/parametres?onglet=apparence", cadre: "contenu" },

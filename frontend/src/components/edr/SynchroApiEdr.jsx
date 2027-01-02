@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api, errorText } from "../../api.js";
 import { useConfirm } from "../ConfirmDialog.jsx";
 import CarteParametre from "../parametres/CarteParametre.jsx";
@@ -41,7 +42,10 @@ import {
 import { formaterDateHeure } from "../../format.js";
 import { t, tn } from "../../i18n.js";
 
-// Carte de synchronisation API EDR (test de connexion optionnel, lancement, sondage, resultat,
+const LIEN_SOURCE_EDR = "/parametres?theme=jetons&onglet=integrations#source-edr";
+const LIEN_CHANGEMENTS_EDR = "/materiel?vue=changements-edr";
+
+// Carte de synchronisation API EDR sur la page Import (lancement, sondage, resultat,
 // bilan des unites d'organisation et confirmation de remplacement).
 export default function SynchroApiEdr({
   reglagesServeur,
@@ -49,15 +53,12 @@ export default function SynchroApiEdr({
   onEtatApiChange,
   onRechargerSources,
   onErreurRechargementSources,
-  reglagesModifies = false,
-  avecTestConnexion = false,
 }) {
   const confirm = useConfirm();
   const verrouApiRef = useRef(false);
   const sondageCtrlRef = useRef(null);
 
   const [actionApiOccupe, setActionApiOccupe] = useState(false);
-  const [testApiOccupe, setTestApiOccupe] = useState(false);
   const [msgApi, setMsgApi] = useState(null);
   const [errApi, setErrApi] = useState(null);
 
@@ -114,31 +115,6 @@ export default function SynchroApiEdr({
 
   useEffect(() => () => arreterSondage(), []);
 
-  const testerConnexionApi = async () => {
-    await avecVerrouSynchrone(verrouApiRef, async () => {
-      setErrApi(null);
-      setMsgApi(null);
-      setActionApiOccupe(true);
-      setTestApiOccupe(true);
-      try {
-        const res = await api.post("/edr/api/tester");
-        if (res.ok) {
-          setMsgApi(t("jetons.edr.api_test_ok", {
-            cves: res.etat_cves === "non_lue" ? t("jetons.edr.api_non_lue") : t("jetons.edr.api_lue"),
-            logiciels: res.etat_logiciels === "non_lue" ? t("jetons.edr.api_non_lue") : t("jetons.edr.api_lue"),
-          }));
-        } else {
-          setErrApi(t("jetons.edr.api_test_echec", { motif: res.motif || "" }));
-        }
-      } catch (ex) {
-        setErrApi(messageErreurActionApiEdr(ex, "tester"));
-      } finally {
-        setTestApiOccupe(false);
-        setActionApiOccupe(false);
-      }
-    });
-  };
-
   const lancerSynchroApi = async (confirmerDisparitions = false, alerteVue = null) => {
     const corps = corpsSynchroApiEdr(confirmerDisparitions, alerteVue);
     if (!corps) return;
@@ -186,7 +162,7 @@ export default function SynchroApiEdr({
 
   const varsManquantes = variablesEnvManquantesEdr(etatApi);
   const peutActionsApi = peutTesterOuSynchroniserApi(reglagesServeur, etatApi, {
-    modifie: reglagesModifies,
+    modifie: false,
     occupe: actionApiOccupe,
   });
 
@@ -203,51 +179,27 @@ export default function SynchroApiEdr({
   const etatLogicielsCompte = etatPartieCompteApi(etatApi, "logiciels");
 
   return (
-    <CarteParametre
-      titre={t("jetons.edr.carte_api_titre")}
-      aide={t("jetons.edr.carte_api_aide")}
-    >
-      <div className="k-edr-api-config" role="region" aria-label={t("jetons.edr.api_config_titre")}>
-        <div className="k-edr-api-config-ligne">
-          <span>{t("jetons.edr.api_config_hote")}</span>
-          <BadgeStatut ton={etatApi?.hote_autorise_configure ? "ok" : "danger"}>
-            {etatApi?.hote_autorise_configure ? t("jetons.edr.api_config_oui") : t("jetons.edr.api_config_non")}
-          </BadgeStatut>
-        </div>
-        <div className="k-edr-api-config-ligne">
-          <span>{t("jetons.edr.api_config_secrets")}</span>
-          <BadgeStatut ton={etatApi?.secrets_configures ? "ok" : "danger"}>
-            {etatApi?.secrets_configures ? t("jetons.edr.api_config_oui") : t("jetons.edr.api_config_non")}
-          </BadgeStatut>
-        </div>
-      </div>
-
+    <CarteParametre titre={t("jetons.edr.carte_synchro_api_titre")}>
       {varsManquantes.length > 0 && (
-        <p className="k-encadre attention" role="alert">
-          {t("jetons.edr.api_config_manquante", { vars: varsManquantes.join(", ") })}
+        <div className="k-encadre attention" role="alert">
+          <p className="k-edr-prop-p">{t("jetons.edr.api_config_manquante", { vars: varsManquantes.join(", ") })}</p>
+          <p className="k-edr-prop-p"><Link to={LIEN_SOURCE_EDR}>{t("jetons.edr.api_lien_parametrage")}</Link></p>
+        </div>
+      )}
+
+      {varsManquantes.length === 0 && (!reglagesServeur.actif || !reglagesServeur.url_api) && (
+        <p className="k-aide" role="status">
+          {t("jetons.edr.api_config_inactif_ou_url")}{" "}
+          <Link to={LIEN_SOURCE_EDR}>{t("jetons.edr.api_lien_parametrage")}</Link>
         </p>
       )}
 
-      {varsManquantes.length === 0 && reglagesModifies && (
-        <p className="k-aide" role="status">{t("jetons.edr.api_enregistrer_avant_action")}</p>
-      )}
-
-      {varsManquantes.length === 0 && !reglagesModifies && (!reglagesServeur.actif || !reglagesServeur.url_api) && (
-        <p className="k-aide" role="status">{t("jetons.edr.api_config_inactif_ou_url")}</p>
-      )}
-
       <div className="k-rangee">
-        {avecTestConnexion && (
-          <Bouton onClick={testerConnexionApi} disabled={!peutActionsApi}>
-            {t("jetons.edr.btn_tester_connexion")}
-          </Bouton>
-        )}
         <Bouton variante="principal" onClick={() => lancerSynchroApi(false)} disabled={!peutActionsApi}>
           {t("jetons.edr.btn_synchroniser")}
         </Bouton>
       </div>
 
-      {testApiOccupe && <p className="muted" role="status">{t("jetons.edr.api_test_en_cours")}</p>}
       {etatApi?.en_cours && <p className="muted" role="status">{t("jetons.edr.api_sync_en_cours")}</p>}
       {msgApi && <p className="k-encadre ok" role="status">{msgApi}</p>}
       {errApi && <p className="k-encadre danger" role="alert">{errApi}</p>}
@@ -359,6 +311,12 @@ export default function SynchroApiEdr({
             </div>
           )}
         </div>
+      )}
+
+      {reglagesServeur?.actif && (msgApi || etatApi?.dernier_statut === "ok") && (
+        <p className="k-espace-haut">
+          <Link to={LIEN_CHANGEMENTS_EDR}>{t("jetons.edr.import_voir_changements")}</Link>
+        </p>
       )}
     </CarteParametre>
   );

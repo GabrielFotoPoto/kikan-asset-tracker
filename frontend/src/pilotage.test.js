@@ -757,6 +757,7 @@ test("horodatages tronqués comme avant la charte", () => {
 const ECRANS_PILOTAGE = [
   "pages/Reports.jsx", "pages/Stats.jsx", "pages/RapportsStatistiques.jsx", "pages/Rgpd.jsx", "pages/Import.jsx", "pages/Comptes.jsx",
   "pages/StockageSauvegarde.jsx", "pages/Audit.jsx",
+  "components/edr/ImportEdr.jsx", "components/edr/SynchroApiEdr.jsx", "components/edr/ImportCsvEdr.jsx", "components/edr/TableSourcesEdr.jsx",
 ];
 const ici = dirname(fileURLToPath(import.meta.url));
 

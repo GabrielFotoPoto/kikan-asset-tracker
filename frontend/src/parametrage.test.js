@@ -181,3 +181,12 @@ test("Parametrage : un jeton ou un secret n'est jamais reaffiche apres sa creati
   const glpi = readFileSync(join(ici, "pages/Glpi.jsx"), "utf-8");
   assert.ok(!/data\.(jeton|jeton_application|user_token|app_token)\b(?!_defini)/.test(glpi), "valeur d'un jeton GLPI affichee");
 });
+
+test("Parametrage (critere 16) : les cartes disposent d'une navigation gardee hors section (replace sentinelle, Ctrl+clic preserve)", () => {
+  const parametrage = readFileSync(join(ici, "pages/Parametres.jsx"), "utf-8");
+  const carte = readFileSync(join(ici, "components/parametres/CarteParametre.jsx"), "utf-8");
+  assert.match(carte, /export function useSuivreLienParametrage\b/);
+  assert.match(parametrage, /suivreLien=\{suivreVers\}/);
+  assert.match(parametrage, /const quitterVers = async \(adresse\) =>/);
+  assert.match(parametrage, /naviguer\(adresse, \{ replace: estSurSentinelle\(\) \}\)/);
+});

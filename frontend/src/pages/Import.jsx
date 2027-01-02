@@ -18,12 +18,15 @@
  */
 
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, downloadFile, errorText, postForm } from "../api.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
 import { Feedback } from "../components/Notifications.jsx";
+import ImportEdr from "../components/edr/ImportEdr.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
+import Onglets from "../components/charte/Onglets.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { BOM_UTF8 } from "../fichiers.js";
 import { t, tn } from "../i18n.js";
@@ -44,8 +47,38 @@ function saveCsv(filename, text) {
 
 const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 
-// Import CSV : simulation (rien n'est ecrit), puis import reel du meme fichier, tout ou rien.
+// Page Administration > Import : onglets Reprise de donnees (par defaut) et EDR (?source=edr).
 export default function Import() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const source = searchParams.get("source") === "edr" ? "edr" : "reprise";
+  const changerSource = (v) => {
+    setSearchParams(v === "edr" ? { source: "edr" } : {});
+  };
+
+  return (
+    <div>
+      <div className="k-entete-page">
+        <h1>{t("exploitation.import.titre")}</h1>
+      </div>
+      <Onglets
+        libelle={t("exploitation.import.onglets_aria")}
+        options={[
+          ["reprise", t("exploitation.import.onglet_reprise")],
+          ["edr", t("exploitation.import.onglet_edr")],
+        ]}
+        valeur={source}
+        onChange={changerSource}
+        idPrefix="import-source"
+      />
+      <div role="tabpanel" id="import-source-panneau" aria-labelledby={`import-source-tab-${source}`} className="k-panneau-corps">
+        {source === "edr" ? <ImportEdr /> : <RepriseDonnees />}
+      </div>
+    </div>
+  );
+}
+
+// Import CSV : simulation (rien n'est ecrit), puis import reel du meme fichier, tout ou rien.
+function RepriseDonnees() {
   const [specs, setSpecs] = useState([]);
   const [kind, setKind] = useState("entites");
   const [file, setFile] = useState(null);
@@ -102,10 +135,7 @@ export default function Import() {
   const clean = report && report.errors_total === 0 && report.imported > 0;
 
   return (
-    <div>
-      <div className="k-entete-page">
-        <h1>{t("exploitation.import.titre")}</h1>
-      </div>
+    <>
       <p className="k-intro">
         {t("exploitation.import.intro_avant")}{" "}<strong>{t("exploitation.import.intro_simule")}</strong>{t("exploitation.import.intro_apres")}
       </p>
@@ -205,7 +235,7 @@ export default function Import() {
         </section>
       )}
       <ImportsRecents refresh={final} />
-    </div>
+    </>
   );
 }
 

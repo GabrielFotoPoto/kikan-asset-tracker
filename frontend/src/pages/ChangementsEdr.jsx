@@ -64,6 +64,7 @@ import { t, tn } from "../i18n.js";
 import { statut } from "../statuts.js";
 
 const LIEN_SOURCE_EDR = "/parametres?theme=jetons&onglet=integrations#source-edr";
+const LIEN_IMPORT_EDR = "/import?source=edr";
 
 const TON_ETAT = {
   absente: "ok",
@@ -1136,7 +1137,7 @@ export default function ChangementsEdr() {
         <section className="card">
           <h2>{t("materiel.edr.vide_titre")}</h2>
           <p>{t("materiel.edr.vide_texte")}</p>
-          <Link to={LIEN_SOURCE_EDR} className="k-btn k-btn-principal">
+          <Link to={LIEN_IMPORT_EDR} className="k-btn k-btn-principal">
             {t("materiel.edr.ouvrir_reglage")}
           </Link>
         </section>

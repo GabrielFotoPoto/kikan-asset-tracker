@@ -35,6 +35,9 @@ async function capturer(page, nom, largeur, element = null, hauteur = null) {
 }
 
 const carteReglages = (page) => page.getByRole("region", { name: "Source d'inventaire et de vulnérabilités (EDR)" });
+const carteConnexionApi = (page) => page.getByRole("region", { name: "Connexion à l'API EDR" });
+const carteSourcesParam = (page) => page.locator("section.k-groupe", { has: page.getByRole("heading", { name: "Sources EDR enregistrées" }) });
+const carteSynchroApi = (page) => page.getByRole("region", { name: "Synchronisation par l'API" });
 const carteImport = (page) => page.getByRole("region", { name: "Import CSV (EDR)" });
 const carteEtat = (page) => page.getByRole("region", { name: "État du dernier import et sources EDR" });
 
@@ -46,16 +49,22 @@ test("lien depuis Correctifs (Parametrage > Support) et mentions obligatoires", 
   await expect(page).toHaveURL(/\/parametres\?theme=jetons&onglet=integrations#source-edr/);
 
   await expect(page.getByText("L'absence de correspondance ne veut pas dire que la machine est à l'abri.")).toBeVisible();
-  await expect(page.getByText("Aucun import réussi pour le moment.")).toBeVisible();
   await expect(carteReglages(page).getByLabel("Activer la source EDR")).toBeVisible();
   await expect(carteReglages(page).getByLabel("Seuil machine ancienne / hors couverture (jours)")).toBeVisible();
   await expect(carteReglages(page).getByText("Types de matériel suivis par l'EDR")).toBeVisible();
   await expect(carteReglages(page).getByLabel("Mode d'alimentation")).toBeVisible();
+  await expect(carteReglages(page).getByRole("link", { name: "Administration > Import, onglet EDR" })).toBeVisible();
+  await expect(carteImport(page)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Synchroniser maintenant" })).toHaveCount(0);
+
+  await carteReglages(page).getByRole("link", { name: "Administration > Import, onglet EDR" }).click();
+  await expect(page).toHaveURL(/\/import\?source=edr/);
+  await expect(page.getByText("Aucun import réussi pour le moment.")).toBeVisible();
   await expect(carteImport(page).getByText(/adresse IP, utilisateur connecté/)).toBeVisible();
 });
 
 test("critere 1 et 7 : modele CSV Excel FR passe l'apercu sans ecrire puis l'import, et alerte reduction", async ({ page }) => {
-  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await page.goto("/import?source=edr");
   await expect(carteImport(page)).toBeVisible();
 
   // Telechargement du modele CSV Excel FR (BOM UTF-8 + ;)
@@ -101,9 +110,10 @@ test("critere 1 et 7 : modele CSV Excel FR passe l'apercu sans ecrire puis l'imp
   expect(cree.nb_machines).toBe(2);
 
   await page.locator(".toasts button").first().click().catch(() => {});
-  await capturer(page, "reglages", 1280, page.locator("#source-edr"), 1350);
-  await capturer(page, "reglages", 390, page.locator("#source-edr"));
+  await capturer(page, "reglages", 1280, carteEtat(page), 1350);
+  await capturer(page, "reglages", 390, carteEtat(page));
   await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(carteEtat(page).getByRole("button", { name: "Supprimer…" })).toHaveCount(0);
 
   // Second CSV : 1 machine en moins (chute de 50 % -> alerte reduction + confirmation) + colonnes non prevues ignorees.
   const csvChute = Buffer.from(
@@ -134,7 +144,7 @@ test("critere 1 et 7 : modele CSV Excel FR passe l'apercu sans ecrire puis l'imp
 
 test("critere 2 : fichier refuse en FR et en EN avec numero de ligne, ancien import conserve", async ({ page }) => {
   const nomSource = `ZZ-TEST-SRC-${PASSAGE}`;
-  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await page.goto("/import?source=edr");
   await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
 
   const csvInvalide = Buffer.from(
@@ -269,7 +279,7 @@ test("critere 3 et 6 : reglage hors bornes, garde de saisie, echec de chargement
   }
   await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
 
-  // Echec de chargement : les valeurs par defaut ne sont jamais affichees.
+  // Echec de chargement sur Parametrage et sur Import > EDR : valeurs par defaut jamais affichees + bouton Reessayer.
   await page.route("**/api/edr/reglages", (route) => route.fulfill({
     status: 500,
     contentType: "application/json",
@@ -278,9 +288,13 @@ test("critere 3 et 6 : reglage hors bornes, garde de saisie, echec de chargement
   await page.reload();
   await expect(page.getByText("Erreur serveur simulee")).toBeVisible();
   await expect(page.getByLabel("Alerte si source sans import réussi (heures)")).toHaveCount(0);
+  await page.goto("/import?source=edr");
+  await expect(page.getByText("Erreur serveur simulee")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Réessayer" })).toBeVisible();
+  await expect(carteImport(page)).toHaveCount(0);
   await page.unroute("**/api/edr/reglages");
 
-  // Bandeau d'alerte si une source parmi plusieurs est ancienne (meme si une autre est recente ou sans import).
+  // Bandeau d'alerte si une source parmi plusieurs est ancienne (desormais sur Import > EDR).
   const ancienneDate = new Date(Date.now() - 72 * 3600 * 1000).toISOString();
   const recenteDate = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
   await page.route("**/api/edr/sources", (route) => route.fulfill({
@@ -336,11 +350,11 @@ test("critere 3 et 6 : reglage hors bornes, garde de saisie, echec de chargement
 test("critere 4 et 8 : suppression avec confirmation explicite et non-debordement 1280 / 390 / 320 px", async ({ page }) => {
   const nomSource = `ZZ-TEST-SRC-${PASSAGE}`;
   await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
-  await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
+  await expect(carteSourcesParam(page).getByText(nomSource)).toBeVisible();
 
   // Controle 1280 px : aucun debordement horizontal de la page ni du tableau des sources, bouton entier.
   await page.setViewportSize({ width: 1280, height: 900 });
-  const etat1280 = await carteEtat(page).evaluate((el) => {
+  const etat1280 = await carteSourcesParam(page).evaluate((el) => {
     const defile = el.querySelector(".k-defile");
     const btn = el.querySelector(".k-edr-btn-supprimer");
     const nom = el.querySelector(".k-edr-col-nom");
@@ -367,7 +381,7 @@ test("critere 4 et 8 : suppression avec confirmation explicite et non-debordemen
   }
   await page.setViewportSize({ width: 390, height: 844 });
 
-  const ligne = carteEtat(page).getByRole("row", { name: new RegExp(nomSource) });
+  const ligne = carteSourcesParam(page).getByRole("row", { name: new RegExp(nomSource) });
   await ligne.getByRole("button", { name: "Supprimer…" }).click();
   const dialog = page.getByRole("alertdialog", { name: new RegExp(nomSource) });
   await expect(dialog).toBeVisible();
@@ -379,16 +393,16 @@ test("critere 4 et 8 : suppression avec confirmation explicite et non-debordemen
 
   // Annuler ne supprime rien.
   await dialog.getByRole("button", { name: "Annuler" }).click();
-  await expect(carteEtat(page).getByText(nomSource)).toBeVisible();
+  await expect(carteSourcesParam(page).getByText(nomSource)).toBeVisible();
 
   // Confirmer supprime la source.
   await ligne.getByRole("button", { name: "Supprimer…" }).click();
   await dialog.getByRole("button", { name: "Supprimer définitivement" }).click();
-  await expect(carteEtat(page).getByText(nomSource)).toHaveCount(0);
+  await expect(carteSourcesParam(page).getByText(nomSource)).toHaveCount(0);
 });
 
 test("import bloque tant que l'actualisation de la liste des sources est en echec", async ({ page }) => {
-  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await page.goto("/import?source=edr");
   await expect(carteImport(page)).toBeVisible();
 
   const nomTemp = `ZZ-TEST-SYNC-${PASSAGE}`;
@@ -444,11 +458,12 @@ test("import bloque tant que l'actualisation de la liste des sources est en eche
     await page.unroute("**/api/edr/sources");
   }
 
-  // Nettoyage de la source temporaire.
-  const ligne = carteEtat(page).getByRole("row", { name: new RegExp(nomTemp) });
+  // Nettoyage de la source temporaire depuis Parametrage > Integrations.
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  const ligne = carteSourcesParam(page).getByRole("row", { name: new RegExp(nomTemp) });
   await ligne.getByRole("button", { name: "Supprimer…" }).click();
   await page.getByRole("alertdialog", { name: new RegExp(nomTemp) }).getByRole("button", { name: "Supprimer définitivement" }).click();
-  await expect(carteEtat(page).getByText(nomTemp)).toHaveCount(0);
+  await expect(carteSourcesParam(page).getByText(nomTemp)).toHaveCount(0);
 });
 
 test("baisse concurrente de conservation, PUT minimal et echec de relecture GET /edr/reglages", async ({ page }) => {
@@ -586,6 +601,9 @@ test("critere 5 : autres roles (rh, lecture, demandeur) -> ni menu, ni page, et 
       await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
       await expect(vue.locator("#source-edr")).toHaveCount(0);
 
+      await vue.goto("/import?source=edr");
+      await expect(vue.getByRole("heading", { name: "Page introuvable" })).toBeVisible();
+
       for (const chemin of ["/api/edr/reglages", "/api/edr/sources", "/api/edr/api/etat"]) {
         const r = await vue.request.get(chemin, { headers: { "X-Kikan-Request": "1" } });
         expect(r.status(), `${c.role} GET ${chemin}`).toBe(404);
@@ -618,14 +636,14 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
   await expect(carteReglages(page).getByLabel("Lire l'inventaire des logiciels")).toBeVisible();
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
 
-  const carteApi = page.getByRole("region", { name: "Connecteur API EDR (lecture seule)" });
-  await expect(carteApi).toBeVisible();
-  await expect(carteApi).toContainText("KIKAN_EDR_HOTE_AUTORISE");
-  await expect(carteApi).toContainText("KIKAN_EDR_CLIENT_ID");
-  await expect(carteApi).toContainText("KIKAN_EDR_CLIENT_SECRET");
-  await expect(carteApi).toContainText("KIKAN_EDR_ACCOUNT_ID");
-  await expect(carteApi.getByRole("button", { name: "Tester la connexion" })).toBeDisabled();
-  await expect(carteApi.getByRole("button", { name: "Synchroniser maintenant" })).toBeDisabled();
+  const carteConn = carteConnexionApi(page);
+  await expect(carteConn).toBeVisible();
+  await expect(carteConn).toContainText("KIKAN_EDR_HOTE_AUTORISE");
+  await expect(carteConn).toContainText("KIKAN_EDR_CLIENT_ID");
+  await expect(carteConn).toContainText("KIKAN_EDR_CLIENT_SECRET");
+  await expect(carteConn).toContainText("KIKAN_EDR_ACCOUNT_ID");
+  await expect(carteConn.getByRole("button", { name: "Tester la connexion" })).toBeDisabled();
+  await expect(carteConn.getByRole("button", { name: "Synchroniser maintenant" })).toHaveCount(0);
 
   // Criteres 2, 3, 4 + 3 captures avec donnees fictives ZZ-TEST-*.
   const reglagesApi = {
@@ -770,10 +788,35 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
   });
 
   try {
+    // Point 3 & 6 : sur Parametrage en mode API configure, "Tester la connexion" est actif
+    // et les badges "Oui" (hote / identifiants) restent alignes a droite du libelle a 1280 px.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await carteReglages(page).getByRole("button", { name: "Annuler" }).click();
+    await expect(carteReglages(page).getByRole("button", { name: "Annuler" })).toHaveCount(0);
     await page.reload();
+    const carteConnCfg = carteConnexionApi(page);
+    await expect(carteConnCfg).toBeVisible();
+    await expect(carteConnCfg.getByRole("button", { name: "Tester la connexion" })).toBeEnabled();
+    const badgesADroite = await carteConnCfg.evaluate((el) => {
+      const lignes = Array.from(el.querySelectorAll(".k-edr-api-config-ligne"));
+      if (lignes.length < 2) return false;
+      return lignes.every((l) => {
+        const span = l.querySelector("span:first-child");
+        const badge = l.querySelector(".k-badge");
+        if (!span || !badge) return false;
+        const sr = span.getBoundingClientRect();
+        const br = badge.getBoundingClientRect();
+        return br.left >= sr.right - 2;
+      });
+    });
+    expect(badgesADroite, "badges Oui alignes a droite du libelle a 1280 px sur Parametrage").toBe(true);
+
+    await page.goto("/import?source=edr");
+    const carteApi = carteSynchroApi(page);
     await expect(carteApi).toBeVisible();
     await expect(carteApi.locator(".k-edr-tuile")).toHaveCount(0);
-    await expect(carteApi.getByRole("button", { name: "Tester la connexion" })).toBeEnabled();
+    await expect(carteApi.locator(".k-edr-api-config-ligne")).toHaveCount(0);
+    await expect(carteApi.getByRole("button", { name: "Tester la connexion" })).toHaveCount(0);
     await expect(carteApi.getByRole("button", { name: "Synchroniser maintenant" })).toBeEnabled();
     await expect(page.getByText("L'absence de correspondance ne veut pas dire que la machine est à l'abri.")).toHaveCount(1);
 
@@ -787,23 +830,24 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     await expect(carteEtat(page).getByText("ZZ-TEST-CSV-ANCIEN")).toBeVisible();
     await expect(carteEtat(page).getByText("ZZ-TEST-API-EDR")).toBeVisible();
 
-    // Point 8 : a 1280 px, le badge "Oui" des identifiants reste a droite du texte (pas a la ligne).
-    await page.setViewportSize({ width: 1280, height: 900 });
-    const badgesADroite = await carteApi.evaluate((el) => {
-      const lignes = Array.from(el.querySelectorAll(".k-edr-api-config-ligne"));
-      return lignes.every((l) => {
-        const span = l.querySelector("span:first-child");
-        const badge = l.querySelector(".k-badge");
-        if (!span || !badge) return false;
-        const sr = span.getBoundingClientRect();
-        const br = badge.getBoundingClientRect();
-        return br.left >= sr.right - 2;
-      });
+    // Points 4 & 5 : carte synchro en pleine largeur a 1280 px + espace entre les onglets et Rappel.
+    const geometrieImport = await page.evaluate(() => {
+      const onglets = document.querySelector(".k-onglets")?.getBoundingClientRect();
+      const rappel = document.querySelector(".k-edr-rappel")?.getBoundingClientRect();
+      const panneau = document.querySelector("#import-source-panneau")?.getBoundingClientRect();
+      const carteSynchro = document.querySelector("#import-source-panneau .k-groupe > .card")?.getBoundingClientRect();
+      const wSynchro = carteSynchro?.width || 0;
+      const wPanneau = panneau?.width || 0;
+      return {
+        espaceOngletsRappel: onglets && rappel ? Math.round(rappel.top - onglets.bottom) : 0,
+        ratioLargeur: wPanneau > 0 ? wSynchro / wPanneau : 0,
+      };
     });
-    expect(badgesADroite, "badges Oui alignes a droite du libelle a 1280 px").toBe(true);
+    expect(geometrieImport.espaceOngletsRappel, "espace positif entre onglets et Rappel").toBeGreaterThanOrEqual(8);
+    expect(geometrieImport.ratioLargeur, "carte synchro en pleine largeur a 1280 px").toBeGreaterThanOrEqual(0.95);
 
     // Capture 1 : mode API configure
-    await capturer(page, "edr-api-configure", 1280, page.locator("#source-edr"), 1350);
+    await capturer(page, "edr-api-configure", 1280, carteApi, 1350);
 
     // Audit accessibilite axe-core clair et sombre sur l'ecran mode API
     for (const theme of ["light", "dark"]) {
@@ -997,25 +1041,29 @@ test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -
       body: JSON.stringify(reglagesApi),
     });
   });
-  await page.route("**/api/edr/sources", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify([
-      {
-        id: 901,
-        nom: "ZZ-TEST-API-EDR",
-        mode: "api",
-        cree_le: creationApi,
-        derniere_lecture_le: lectureApi,
-        dernier_statut: "ok",
-        dernier_motif: null,
-        nb_machines: 14,
-        nb_disparues: 0,
-        nb_cves: 19,
-        nb_logiciels: 42,
-      },
-    ]),
-  }));
+  let appelsSources = 0;
+  await page.route("**/api/edr/sources", (route) => {
+    appelsSources += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        {
+          id: 901,
+          nom: "ZZ-TEST-API-EDR",
+          mode: "api",
+          cree_le: creationApi,
+          derniere_lecture_le: lectureApi,
+          dernier_statut: "ok",
+          dernier_motif: null,
+          nb_machines: appelsEtatApresEnregistrement >= 3 ? 15 : 14,
+          nb_disparues: 0,
+          nb_cves: 19,
+          nb_logiciels: 42,
+        },
+      ]),
+    });
+  });
   await page.route("**/api/edr/api/etat", (route) => {
     if (!enregistre) {
       return route.fulfill({
@@ -1038,20 +1086,117 @@ test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -
   });
 
   try {
+    // 1. Scenario d'origine sur Parametrage : enregistrer un reglage -> en_cours=true ->
+    // "Tester la connexion" grise + message "Synchronisation API EDR en cours" -> sondage -> reactive + sources rechargees.
     await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
-    const carteApi = page.getByRole("region", { name: "Connecteur API EDR (lecture seule)" });
-    const btnSync = carteApi.getByRole("button", { name: "Synchroniser maintenant" });
-    await expect(btnSync).toBeEnabled();
+    const carteConn = carteConnexionApi(page);
+    const btnTester = carteConn.getByRole("button", { name: "Tester la connexion" });
+    await expect(btnTester).toBeEnabled();
+    const sourcesAvant = appelsSources;
 
-    await carteReglages(page).getByLabel("Fréquence de lecture API (heures)").fill("12");
+    const champFreq = carteReglages(page).getByLabel("Fréquence de lecture API (heures)");
+    await champFreq.fill("8");
     await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
-    await expect(carteReglages(page).getByText("Enregistré", { exact: true })).toBeVisible();
+
+    await expect(btnTester).toBeDisabled();
+    await expect(carteConn).toContainText("Synchronisation API EDR en cours");
+    await expect(btnTester).toBeEnabled({ timeout: 8000 });
+    expect(appelsEtatApresEnregistrement, "le sondage Parametrage doit relire /edr/api/etat apres en_cours=true").toBeGreaterThanOrEqual(3);
+    expect(appelsSources, "le tableau des sources sur Parametrage doit se rafraichir a la fin du sondage").toBeGreaterThan(sourcesAvant);
+
+    // 2. Variante Import > EDR : ouverture pendant en_cours=true -> "Synchroniser maintenant" grise puis reactive.
+    appelsEtatApresEnregistrement = 0;
+    await page.goto("/import?source=edr");
+    const carteApi = carteSynchroApi(page);
+    const btnSync = carteApi.getByRole("button", { name: "Synchroniser maintenant" });
     await expect(btnSync).toBeDisabled();
     await expect(btnSync).toBeEnabled({ timeout: 8000 });
-    expect(appelsEtatApresEnregistrement, "le sondage doit relire /edr/api/etat apres en_cours=true").toBeGreaterThanOrEqual(3);
+    expect(appelsEtatApresEnregistrement, "le sondage Import doit relire /edr/api/etat apres en_cours=true").toBeGreaterThanOrEqual(3);
   } finally {
     await page.unroute("**/api/edr/reglages");
     await page.unroute("**/api/edr/sources");
     await page.unroute("**/api/edr/api/etat");
   }
+});
+
+test("PR 2 : onglets Import, source desactivee, lien Changements EDR et garde critere 16", async ({ page }) => {
+  // Critere 10 : /import sans parametre ouvre Reprise de donnees inchangee.
+  await page.goto("/import");
+  await expect(page.getByRole("heading", { name: "Import", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Reprise de données" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("heading", { name: "1. Type de fichier" })).toBeVisible();
+
+  // Critere 5 : source desactivee sur Import > EDR -> avertissement + lien Parametrage + import CSV possible.
+  await page.route("**/api/edr/reglages", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      actif: false,
+      mode: "csv",
+      url_api: "",
+      lire_cves: true,
+      lire_logiciels: true,
+      frequence_heures: 6,
+      delai_nouvel_essai_minutes: 60,
+      duree_max_minutes: 5,
+      seuil_obsolescence_jours: 7,
+      seuil_alerte_heures: 48,
+      conservation_jours: 30,
+      conservation_sans_lecture_jours: 30,
+      types_materiel_suivis_ids: [],
+    }),
+  }));
+  try {
+    await page.getByRole("tab", { name: "EDR" }).click();
+    await expect(page).toHaveURL(/\/import\?source=edr/);
+    await expect(page.getByText("La source EDR est désactivée.")).toBeVisible();
+    await expect(page.getByText(/Rien n'est rapproché.*30 jours/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Activer la source dans le Paramétrage" })).toBeVisible();
+    await expect(carteImport(page)).toBeVisible();
+  } finally {
+    await page.unroute("**/api/edr/reglages");
+  }
+
+  // Critere 11 : Changements EDR vide -> le bouton mene a /import?source=edr.
+  await page.route("**/api/edr/changements?inclure_masquees=true", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ source_active: true, derniere_lecture_le: null, propositions: [] }),
+  }));
+  try {
+    await page.goto("/materiel?vue=changements-edr");
+    const btnImport = page.getByRole("link", { name: "Ouvrir Import, onglet EDR" });
+    await expect(btnImport).toBeVisible();
+    await btnImport.click();
+    await expect(page).toHaveURL(/\/import\?source=edr/);
+  } finally {
+    await page.unroute("**/api/edr/changements?inclure_masquees=true");
+  }
+
+  // Critere 16 : reglages EDR modifies non enregistres + clic lien vers Import -> confirmation "Quitter sans enregistrer ?".
+  await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+  await expect(carteReglages(page)).toBeVisible();
+  const champSeuil = carteReglages(page).getByLabel("Alerte si source sans import réussi (heures)");
+  const valeurAvant = await champSeuil.inputValue();
+  const valeurModifiee = valeurAvant === "72" ? "60" : "72";
+  await champSeuil.fill(valeurModifiee);
+  await expect(carteReglages(page).getByText("Modifications non enregistrées")).toBeVisible();
+
+  const lienImport = carteReglages(page).getByRole("link", { name: "Administration > Import, onglet EDR" });
+  await lienImport.click();
+  const dlgQuitter = page.getByRole("dialog", { name: "Modifications non enregistrées" });
+  await expect(dlgQuitter).toBeVisible();
+  await expect(dlgQuitter).toContainText("Quitter sans enregistrer");
+
+  // Annuler garde la page et la saisie.
+  await dlgQuitter.getByRole("button", { name: "Annuler" }).click();
+  await expect(dlgQuitter).toHaveCount(0);
+  await expect(page).toHaveURL(/\/parametres\?theme=jetons&onglet=integrations/);
+  await expect(champSeuil).toHaveValue(valeurModifiee);
+
+  // Confirmer ouvre /import?source=edr.
+  await lienImport.click();
+  await expect(dlgQuitter).toBeVisible();
+  await dlgQuitter.getByRole("button", { name: "Quitter", exact: true }).click();
+  await expect(page).toHaveURL(/\/import\?source=edr/);
 });

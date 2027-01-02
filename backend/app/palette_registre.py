@@ -60,7 +60,7 @@ PAGES = (
     Entree("page-parametres", "Paramétrage", "/parametres", INFORMATIQUE, "Administration", "reglages parametres"),
     Entree("page-comptes", "Comptes", "/comptes", INFORMATIQUE, "Administration", "jeton api"),
     Entree("page-rgpd", "RGPD", "/rgpd", INFORMATIQUE, "Administration", "conservation purge"),
-    Entree("page-import", "Import", "/import", INFORMATIQUE, "Administration", "csv"),
+    Entree("page-import", "Import", "/import", INFORMATIQUE, "Administration", "csv edr synchroniser"),
     Entree("page-journal", "Journal d'audit", "/journal", INFORMATIQUE, "Administration", "audit trace"),
     Entree("page-stockage", "Stockage et sauvegarde", "/stockage", INFORMATIQUE, "Administration", "documents pdf"),
     Entree("page-compte", "Mon compte", "/compte", TOUS_LES_AGENTS, mots="profil mot de passe raccourcis theme"),

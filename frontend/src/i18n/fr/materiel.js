@@ -555,7 +555,7 @@ export default {
   "materiel.edr.ouvrir_parametrage": "Ouvrir Paramétrage, Intégrations",
   "materiel.edr.vide_titre": "Rien à valider",
   "materiel.edr.vide_texte": "Aucun changement depuis la dernière validation, ou la source n'a pas encore été lue.",
-  "materiel.edr.ouvrir_reglage": "Ouvrir le réglage de la source",
+  "materiel.edr.ouvrir_reglage": "Ouvrir Import, onglet EDR",
   "materiel.edr.derniere_lecture": "Dernière lecture : {date}. Rien n'est écrit dans une fiche sans votre validation.",
   "materiel.edr.aucune_lecture": "Aucune lecture enregistrée. Rien n'est écrit dans une fiche sans votre validation.",
   "materiel.edr.injoignable_titre": "Source injoignable.",

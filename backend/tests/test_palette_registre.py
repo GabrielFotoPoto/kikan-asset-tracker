@@ -74,6 +74,13 @@ def test_recherche_pluriel_page_acces():
     assert "page-acces" in cles(entrees_autorisees("informatique", ["applications"]), "pages")
 
 
+def test_recherche_edr_synchroniser_trouve_import():
+    assert "page-import" in cles(entrees_autorisees("informatique", ["edr"]), "pages")
+    assert "page-import" in cles(entrees_autorisees("informatique", ["synchroniser"]), "pages")
+    assert "page-import" not in cles(entrees_autorisees("rh", ["edr"]), "pages")
+    assert "page-import" not in cles(entrees_autorisees("lecture", ["synchroniser"]), "pages")
+
+
 def test_destination_acces_et_revues_en_une_seule_page():
     # Lot B4 : Acces applicatifs et Revue des acces sont deux vues d'une destination unique (/acces).
     assert [e.vers for e in PAGES].count("/acces") == 1
