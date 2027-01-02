@@ -588,6 +588,7 @@ test("SourceEdr.jsx et ImportEdr.jsx : separation Parametrage/Import, chargement
   assert.doesNotMatch(source, /\/edr\/api\/synchroniser/, "aucun lancement de synchro depuis le Parametrage");
 
   // ImportEdr.jsx : garde informatique, chargement protege + reessayer, mode enregistre via etatImportEdr, lecture seule sur les sources.
+  // Pleine largeur (k-pile, pas la grille 2 colonnes k-cartes-parametres).
   assert.match(importEdr, /user\?\.role === "informatique"/);
   assert.match(importEdr, /if \(!autorise\) return null;/);
   assert.match(importEdr, /<Loading/);
@@ -597,12 +598,22 @@ test("SourceEdr.jsx et ImportEdr.jsx : separation Parametrage/Import, chargement
   assert.match(importEdr, /<SynchroApiEdr\b/);
   assert.match(importEdr, /<ImportCsvEdr\b/);
   assert.match(importEdr, /<TableSourcesEdr\b/);
+  assert.match(importEdr, /className="k-pile"/);
+  assert.doesNotMatch(importEdr, /k-cartes-parametres/, "cartes synchro et CSV en pleine largeur sur Import > EDR");
   assert.doesNotMatch(importEdr, /onSupprimerSource/, "lecture seule sur Import");
 
-  // Import.jsx : onglets Reprise de donnees et EDR (?source=edr).
+  // Import.jsx : onglets Reprise de donnees et EDR (?source=edr), espacement k-panneau-corps sous les onglets.
   assert.match(importPage, /<Onglets\b/);
   assert.match(importPage, /<ImportEdr\b/);
   assert.match(importPage, /source/);
+  assert.match(importPage, /className="k-panneau-corps"/);
+
+  // SourceEdr.jsx (Parametrage) : sondage /edr/api/etat quand en_cours, mention synchro en cours et badges serveur.
+  assert.match(source, /sonderEtatApiEdr/);
+  assert.match(source, /doitDemarrerSondageApi/);
+  assert.match(source, /api_sync_en_cours/);
+  assert.match(source, /k-edr-api-config-ligne/);
+  assert.match(source, /carte_api_aide/);
 
   // ChangementsEdr.jsx : etat vide -> Import EDR ; desactivee et aucun type -> Parametrage.
   assert.match(changementsEdr, /\/import\?source=edr/);
@@ -622,6 +633,10 @@ test("SourceEdr.jsx et ImportEdr.jsx : separation Parametrage/Import, chargement
   assert.match(synchro, /peutTesterOuSynchroniserApi/);
   assert.match(synchro, /doitDemarrerSondageApi/);
   assert.match(synchro, /edr-bilan-ou/);
+  assert.match(synchro, /api_config_manquante/);
+  assert.match(synchro, /api_config_inactif_ou_url/);
+  assert.doesNotMatch(synchro, /k-edr-api-config/, "badges hote/identifiants uniquement sur Parametrage");
+  assert.doesNotMatch(synchro, /carte_api_aide/, "phrase d'aide serveur uniquement sur Parametrage");
 
   assert.match(tableSources, /sourcesDuModeEdr/);
   assert.match(tableSources, /totauxSources/);

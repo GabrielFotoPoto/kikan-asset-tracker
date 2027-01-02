@@ -70,7 +70,7 @@ export default function Import() {
         onChange={changerSource}
         idPrefix="import-source"
       />
-      <div role="tabpanel" id="import-source-panneau" aria-labelledby={`import-source-tab-${source}`}>
+      <div role="tabpanel" id="import-source-panneau" aria-labelledby={`import-source-tab-${source}`} className="k-panneau-corps">
         {source === "edr" ? <ImportEdr /> : <RepriseDonnees />}
       </div>
     </div>

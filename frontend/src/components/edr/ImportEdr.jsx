@@ -138,10 +138,10 @@ export default function ImportEdr() {
     : t("jetons.edr.import_mode_csv_court");
 
   return (
-    <div className="k-cartes-parametres">
+    <div className="k-pile">
       <Feedback err={err} msg={msg} />
 
-      <div className="k-pleine">
+      <div>
         <div className="k-encadre neutre k-encadre-liste k-edr-rappel">
           <p className="k-edr-rappel-intro">
             <strong>{t("jetons.edr.rappel_titre")}</strong> {t("jetons.edr.rappel_texte")}

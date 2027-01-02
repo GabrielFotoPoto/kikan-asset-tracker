@@ -179,25 +179,7 @@ export default function SynchroApiEdr({
   const etatLogicielsCompte = etatPartieCompteApi(etatApi, "logiciels");
 
   return (
-    <CarteParametre
-      titre={t("jetons.edr.carte_synchro_api_titre")}
-      aide={t("jetons.edr.carte_api_aide")}
-    >
-      <div className="k-edr-api-config" role="region" aria-label={t("jetons.edr.api_config_titre")}>
-        <div className="k-edr-api-config-ligne">
-          <span>{t("jetons.edr.api_config_hote")}</span>
-          <BadgeStatut ton={etatApi?.hote_autorise_configure ? "ok" : "danger"}>
-            {etatApi?.hote_autorise_configure ? t("jetons.edr.api_config_oui") : t("jetons.edr.api_config_non")}
-          </BadgeStatut>
-        </div>
-        <div className="k-edr-api-config-ligne">
-          <span>{t("jetons.edr.api_config_secrets")}</span>
-          <BadgeStatut ton={etatApi?.secrets_configures ? "ok" : "danger"}>
-            {etatApi?.secrets_configures ? t("jetons.edr.api_config_oui") : t("jetons.edr.api_config_non")}
-          </BadgeStatut>
-        </div>
-      </div>
-
+    <CarteParametre titre={t("jetons.edr.carte_synchro_api_titre")}>
       {varsManquantes.length > 0 && (
         <div className="k-encadre attention" role="alert">
           <p className="k-edr-prop-p">{t("jetons.edr.api_config_manquante", { vars: varsManquantes.join(", ") })}</p>

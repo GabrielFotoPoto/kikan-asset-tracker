@@ -552,6 +552,8 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 
 ![Import : imports réalisés et annulation](captures/import-annulation.png)
 
+![Import : onglet EDR (synchronisation API, état et sources)](captures/import-edr.png)
+
 ### 7.1 Purge RGPD
 
 Les salariés sortis et les anciens tickets sont conservés pendant des durées **réglables** (12 mois après sortie, 30 jours de délai de grâce, 24 mois pour les tickets clos, 60 mois pour les dossiers violation de données et 60 mois pour les statistiques anonymes par défaut). La page **RGPD** :

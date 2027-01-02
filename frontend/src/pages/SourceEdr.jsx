@@ -41,11 +41,13 @@ import {
   MAX_REGLES_OU_EDR,
   avecVerrouSynchrone,
   correspondanceOuModifiee,
+  doitDemarrerSondageApi,
   enregistrerReglagesEdr,
   executerAvecRechargementSources,
   messageErreurActionApiEdr,
   normaliserCorrespondanceOuEdr,
   peutTesterOuSynchroniserApi,
+  sonderEtatApiEdr,
   typesMaterielAffichablesEdr,
   validerCorrespondanceOuEdr,
   validerReglagesDernierUtilisateurEdr,
@@ -104,6 +106,7 @@ export default function SourceEdr({ setErr, setMsg }) {
   const verrouOuRef = useRef(false);
   const verrouUserRef = useRef(false);
   const verrouTestApiRef = useRef(false);
+  const sondageCtrlRef = useRef(null);
 
   const [testApiOccupe, setTestApiOccupe] = useState(false);
   const [msgTestApi, setMsgTestApi] = useState(null);
@@ -194,9 +197,49 @@ export default function SourceEdr({ setErr, setMsg }) {
     }
   };
 
+  const arreterSondage = () => {
+    if (sondageCtrlRef.current) {
+      sondageCtrlRef.current.abort();
+      sondageCtrlRef.current = null;
+    }
+  };
+
+  const demarrerSondageEtatApi = () => {
+    arreterSondage();
+    const ctrl = new AbortController();
+    sondageCtrlRef.current = ctrl;
+    sonderEtatApiEdr({
+      lireEtat: () => api.get("/edr/api/etat"),
+      onEtat: (maj) => setEtatApi(maj),
+      onTermine: async () => {
+        if (sondageCtrlRef.current === ctrl) sondageCtrlRef.current = null;
+        try {
+          await rechargerSources();
+        } catch (ex) {
+          setErrRechargementSources(errorText(ex));
+        }
+      },
+      onErreur: () => {
+        if (sondageCtrlRef.current === ctrl) sondageCtrlRef.current = null;
+        setEtatApi((prev) => (prev ? { ...prev, en_cours: false } : prev));
+        setMsgTestApi(null);
+        setErrTestApi(t("jetons.edr.api_sondage_interrompu"));
+      },
+      signal: ctrl.signal,
+    });
+  };
+
   useEffect(() => {
     if (autorise) chargerTout();
   }, [autorise]);
+
+  useEffect(() => {
+    if (!sondageCtrlRef.current && doitDemarrerSondageApi({ etatApi })) {
+      demarrerSondageEtatApi();
+    }
+  }, [etatApi?.en_cours]);
+
+  useEffect(() => () => arreterSondage(), []);
 
   useEffect(() => {
     if (charge && window.location.hash === "#source-edr") {
@@ -359,6 +402,10 @@ export default function SourceEdr({ setErr, setMsg }) {
         }
       } catch (ex) {
         setErrTestApi(messageErreurActionApiEdr(ex, "tester"));
+        if (doitDemarrerSondageApi({ erreur: ex })) {
+          setEtatApi((prev) => (prev ? { ...prev, en_cours: true } : prev));
+          demarrerSondageEtatApi();
+        }
       } finally {
         setTestApiOccupe(false);
       }
@@ -923,6 +970,7 @@ export default function SourceEdr({ setErr, setMsg }) {
             </Bouton>
           </div>
 
+          {etatApi?.en_cours && <p className="muted" role="status">{t("jetons.edr.api_sync_en_cours")}</p>}
           {testApiOccupe && <p className="muted" role="status">{t("jetons.edr.api_test_en_cours")}</p>}
           {msgTestApi && <p className="k-encadre ok" role="status">{msgTestApi}</p>}
           {errTestApi && <p className="k-encadre danger" role="alert">{errTestApi}</p>}

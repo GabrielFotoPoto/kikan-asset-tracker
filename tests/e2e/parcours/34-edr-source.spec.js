@@ -788,10 +788,33 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
   });
 
   try {
+    // Point 3 & 6 : sur Parametrage en mode API configure, "Tester la connexion" est actif
+    // et les badges "Oui" (hote / identifiants) restent alignes a droite du libelle a 1280 px.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await carteReglages(page).getByRole("button", { name: "Annuler" }).click();
+    await page.reload();
+    const carteConnCfg = carteConnexionApi(page);
+    await expect(carteConnCfg).toBeVisible();
+    await expect(carteConnCfg.getByRole("button", { name: "Tester la connexion" })).toBeEnabled();
+    const badgesADroite = await carteConnCfg.evaluate((el) => {
+      const lignes = Array.from(el.querySelectorAll(".k-edr-api-config-ligne"));
+      if (lignes.length < 2) return false;
+      return lignes.every((l) => {
+        const span = l.querySelector("span:first-child");
+        const badge = l.querySelector(".k-badge");
+        if (!span || !badge) return false;
+        const sr = span.getBoundingClientRect();
+        const br = badge.getBoundingClientRect();
+        return br.left >= sr.right - 2;
+      });
+    });
+    expect(badgesADroite, "badges Oui alignes a droite du libelle a 1280 px sur Parametrage").toBe(true);
+
     await page.goto("/import?source=edr");
     const carteApi = carteSynchroApi(page);
     await expect(carteApi).toBeVisible();
     await expect(carteApi.locator(".k-edr-tuile")).toHaveCount(0);
+    await expect(carteApi.locator(".k-edr-api-config-ligne")).toHaveCount(0);
     await expect(carteApi.getByRole("button", { name: "Tester la connexion" })).toHaveCount(0);
     await expect(carteApi.getByRole("button", { name: "Synchroniser maintenant" })).toBeEnabled();
     await expect(page.getByText("L'absence de correspondance ne veut pas dire que la machine est à l'abri.")).toHaveCount(1);
@@ -806,20 +829,20 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     await expect(carteEtat(page).getByText("ZZ-TEST-CSV-ANCIEN")).toBeVisible();
     await expect(carteEtat(page).getByText("ZZ-TEST-API-EDR")).toBeVisible();
 
-    // Point 8 : a 1280 px, le badge "Oui" des identifiants reste a droite du texte (pas a la ligne).
-    await page.setViewportSize({ width: 1280, height: 900 });
-    const badgesADroite = await carteApi.evaluate((el) => {
-      const lignes = Array.from(el.querySelectorAll(".k-edr-api-config-ligne"));
-      return lignes.every((l) => {
-        const span = l.querySelector("span:first-child");
-        const badge = l.querySelector(".k-badge");
-        if (!span || !badge) return false;
-        const sr = span.getBoundingClientRect();
-        const br = badge.getBoundingClientRect();
-        return br.left >= sr.right - 2;
-      });
+    // Points 4 & 5 : carte synchro en pleine largeur a 1280 px + espace entre les onglets et Rappel.
+    const geometrieImport = await page.evaluate(() => {
+      const onglets = document.querySelector(".k-onglets")?.getBoundingClientRect();
+      const rappel = document.querySelector(".k-edr-rappel")?.getBoundingClientRect();
+      const cartes = Array.from(document.querySelectorAll("#import-source-panneau .k-groupe > .card"));
+      const w0 = cartes[0]?.getBoundingClientRect().width || 0;
+      const w1 = cartes[1]?.getBoundingClientRect().width || 0;
+      return {
+        espaceOngletsRappel: onglets && rappel ? Math.round(rappel.top - onglets.bottom) : 0,
+        ratioLargeur: w1 > 0 ? w0 / w1 : 0,
+      };
     });
-    expect(badgesADroite, "badges Oui alignes a droite du libelle a 1280 px").toBe(true);
+    expect(geometrieImport.espaceOngletsRappel, "espace positif entre onglets et Rappel").toBeGreaterThanOrEqual(8);
+    expect(geometrieImport.ratioLargeur, "carte synchro en pleine largeur a 1280 px").toBeGreaterThanOrEqual(0.95);
 
     // Capture 1 : mode API configure
     await capturer(page, "edr-api-configure", 1280, carteApi, 1350);
@@ -1016,25 +1039,29 @@ test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -
       body: JSON.stringify(reglagesApi),
     });
   });
-  await page.route("**/api/edr/sources", (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: JSON.stringify([
-      {
-        id: 901,
-        nom: "ZZ-TEST-API-EDR",
-        mode: "api",
-        cree_le: creationApi,
-        derniere_lecture_le: lectureApi,
-        dernier_statut: "ok",
-        dernier_motif: null,
-        nb_machines: 14,
-        nb_disparues: 0,
-        nb_cves: 19,
-        nb_logiciels: 42,
-      },
-    ]),
-  }));
+  let appelsSources = 0;
+  await page.route("**/api/edr/sources", (route) => {
+    appelsSources += 1;
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([
+        {
+          id: 901,
+          nom: "ZZ-TEST-API-EDR",
+          mode: "api",
+          cree_le: creationApi,
+          derniere_lecture_le: lectureApi,
+          dernier_statut: "ok",
+          dernier_motif: null,
+          nb_machines: appelsEtatApresEnregistrement >= 3 ? 15 : 14,
+          nb_disparues: 0,
+          nb_cves: 19,
+          nb_logiciels: 42,
+        },
+      ]),
+    });
+  });
   await page.route("**/api/edr/api/etat", (route) => {
     if (!enregistre) {
       return route.fulfill({
@@ -1057,13 +1084,32 @@ test("E4b : suivi du sondage apres enregistrement des reglages (en_cours false -
   });
 
   try {
-    enregistre = true;
+    // 1. Scenario d'origine sur Parametrage : enregistrer un reglage -> en_cours=true ->
+    // "Tester la connexion" grise + message "Synchronisation API EDR en cours" -> sondage -> reactive + sources rechargees.
+    await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+    const carteConn = carteConnexionApi(page);
+    const btnTester = carteConn.getByRole("button", { name: "Tester la connexion" });
+    await expect(btnTester).toBeEnabled();
+    const sourcesAvant = appelsSources;
+
+    const champFreq = carteReglages(page).getByLabel("Fréquence de lecture API (heures)");
+    await champFreq.fill("8");
+    await carteReglages(page).getByRole("button", { name: "Enregistrer" }).click();
+
+    await expect(btnTester).toBeDisabled();
+    await expect(carteConn).toContainText("Synchronisation API EDR en cours");
+    await expect(btnTester).toBeEnabled({ timeout: 8000 });
+    expect(appelsEtatApresEnregistrement, "le sondage Parametrage doit relire /edr/api/etat apres en_cours=true").toBeGreaterThanOrEqual(3);
+    expect(appelsSources, "le tableau des sources sur Parametrage doit se rafraichir a la fin du sondage").toBeGreaterThan(sourcesAvant);
+
+    // 2. Variante Import > EDR : ouverture pendant en_cours=true -> "Synchroniser maintenant" grise puis reactive.
+    appelsEtatApresEnregistrement = 0;
     await page.goto("/import?source=edr");
     const carteApi = carteSynchroApi(page);
     const btnSync = carteApi.getByRole("button", { name: "Synchroniser maintenant" });
     await expect(btnSync).toBeDisabled();
     await expect(btnSync).toBeEnabled({ timeout: 8000 });
-    expect(appelsEtatApresEnregistrement, "le sondage doit relire /edr/api/etat apres en_cours=true").toBeGreaterThanOrEqual(3);
+    expect(appelsEtatApresEnregistrement, "le sondage Import doit relire /edr/api/etat apres en_cours=true").toBeGreaterThanOrEqual(3);
   } finally {
     await page.unroute("**/api/edr/reglages");
     await page.unroute("**/api/edr/sources");
