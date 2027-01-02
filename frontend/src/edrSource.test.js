@@ -41,6 +41,7 @@ import {
   doitDemarrerSondageApi,
   enregistrerReglagesEdr,
   estImportAncien,
+  etatImportEdr,
   etatPartieCompteApi,
   executerAvecRechargementSources,
   libelleBadgePartieEdr,
@@ -558,8 +559,11 @@ test("avecVerrouSynchrone : deux appels immediats ne declenchent qu'un seul envo
   assert.equal(appels, 2);
 });
 
-test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages sans effet et garde informatique", () => {
+test("SourceEdr.jsx et ImportEdr.jsx : separation Parametrage/Import, chargement protege, saisie preservee et garde informatique", () => {
   const source = readFileSync(join(ici, "pages/SourceEdr.jsx"), "utf-8");
+  const importEdr = readFileSync(join(ici, "components/edr/ImportEdr.jsx"), "utf-8");
+  const importPage = readFileSync(join(ici, "pages/Import.jsx"), "utf-8");
+  const changementsEdr = readFileSync(join(ici, "pages/ChangementsEdr.jsx"), "utf-8");
   const synchro = readFileSync(join(ici, "components/edr/SynchroApiEdr.jsx"), "utf-8");
   const importCsv = readFileSync(join(ici, "components/edr/ImportCsvEdr.jsx"), "utf-8");
   const tableSources = readFileSync(join(ici, "components/edr/TableSourcesEdr.jsx"), "utf-8");
@@ -575,9 +579,34 @@ test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages san
   assert.match(source, /avecVerrouSynchrone/);
   assert.match(source, /verrouReglagesRef/);
   assert.match(source, /option value="api"/);
-  assert.match(source, /<SynchroApiEdr\b/);
-  assert.match(source, /<ImportCsvEdr\b/);
   assert.match(source, /<TableSourcesEdr\b/);
+  assert.match(source, /useSuivreLienParametrage/);
+  assert.match(source, /\/import\?source=edr/);
+  assert.match(source, /\/edr\/api\/tester/);
+  assert.doesNotMatch(source, /<SynchroApiEdr\b/, "la synchronisation part sur Import");
+  assert.doesNotMatch(source, /<ImportCsvEdr\b/, "l'import CSV part sur Import");
+  assert.doesNotMatch(source, /\/edr\/api\/synchroniser/, "aucun lancement de synchro depuis le Parametrage");
+
+  // ImportEdr.jsx : garde informatique, chargement protege + reessayer, mode enregistre via etatImportEdr, lecture seule sur les sources.
+  assert.match(importEdr, /user\?\.role === "informatique"/);
+  assert.match(importEdr, /if \(!autorise\) return null;/);
+  assert.match(importEdr, /<Loading/);
+  assert.match(importEdr, /<MessageErreur/);
+  assert.match(importEdr, /reessayer/);
+  assert.match(importEdr, /etatImportEdr/);
+  assert.match(importEdr, /<SynchroApiEdr\b/);
+  assert.match(importEdr, /<ImportCsvEdr\b/);
+  assert.match(importEdr, /<TableSourcesEdr\b/);
+  assert.doesNotMatch(importEdr, /onSupprimerSource/, "lecture seule sur Import");
+
+  // Import.jsx : onglets Reprise de donnees et EDR (?source=edr).
+  assert.match(importPage, /<Onglets\b/);
+  assert.match(importPage, /<ImportEdr\b/);
+  assert.match(importPage, /source/);
+
+  // ChangementsEdr.jsx : etat vide -> Import EDR ; desactivee et aucun type -> Parametrage.
+  assert.match(changementsEdr, /\/import\?source=edr/);
+  assert.match(changementsEdr, /\/parametres\?theme=jetons&onglet=integrations#source-edr/);
 
   // Controles deplaces dans les composants extraits (aucun retire ni affaibli).
   assert.match(importCsv, /avecVerrouSynchrone/);
@@ -602,6 +631,7 @@ test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages san
 
   for (const [nom, contenu] of [
     ["SourceEdr.jsx", source],
+    ["ImportEdr.jsx", importEdr],
     ["SynchroApiEdr.jsx", synchro],
     ["ImportCsvEdr.jsx", importCsv],
     ["TableSourcesEdr.jsx", tableSources],
@@ -1183,4 +1213,53 @@ test("Etape 7 (C29-C32) : validation suivi du dernier utilisateur EDR (bornes, c
   );
   assert.equal(rTrop.valide, false);
   assert.equal(rTrop.erreurs.comptes_ignores, "trop_nombreux");
+});
+
+test("PR 2 : etatImportEdr suit le mode enregistre et distingue API complet, variables manquantes, URL manquante, CSV et source desactivee", () => {
+  const apiComplet = etatImportEdr(
+    { actif: true, mode: "api", url_api: "https://edr.exemple.test", conservation_jours: 45 },
+    { hote_autorise_configure: true, secrets_configures: true, url_configuree: true, en_cours: false },
+  );
+  assert.equal(apiComplet.mode, "api");
+  assert.equal(apiComplet.actif, true);
+  assert.equal(apiComplet.peutSynchroniserApi, true);
+  assert.equal(apiComplet.peutImporterCsv, false);
+  assert.equal(apiComplet.avertissementDesactive, false);
+  assert.equal(apiComplet.raisonBlocageApi, null);
+  assert.deepEqual(apiComplet.varsManquantes, []);
+
+  const apiSansVars = etatImportEdr(
+    { actif: true, mode: "api", url_api: "https://edr.exemple.test", conservation_jours: 30 },
+    { hote_autorise_configure: false, secrets_configures: false, url_configuree: true, en_cours: false },
+  );
+  assert.equal(apiSansVars.peutSynchroniserApi, false);
+  assert.equal(apiSansVars.raisonBlocageApi, "vars_manquantes");
+  assert.equal(apiSansVars.varsManquantes.length, 4);
+
+  const apiDesactive = etatImportEdr(
+    { actif: false, mode: "api", url_api: "https://edr.exemple.test", conservation_jours: 30 },
+    { hote_autorise_configure: true, secrets_configures: true, en_cours: false },
+  );
+  assert.equal(apiDesactive.peutSynchroniserApi, false);
+  assert.equal(apiDesactive.avertissementDesactive, true);
+  assert.equal(apiDesactive.avertissementCsvDesactive, false);
+  assert.equal(apiDesactive.raisonBlocageApi, "desactivee");
+
+  const apiSansUrl = etatImportEdr(
+    { actif: true, mode: "api", url_api: "", conservation_jours: 30 },
+    { hote_autorise_configure: true, secrets_configures: true, en_cours: false },
+  );
+  assert.equal(apiSansUrl.peutSynchroniserApi, false);
+  assert.equal(apiSansUrl.raisonBlocageApi, "url_manquante");
+
+  const csvDesactive = etatImportEdr(
+    { actif: false, mode: "csv", conservation_jours: 45 },
+    null,
+  );
+  assert.equal(csvDesactive.mode, "csv");
+  assert.equal(csvDesactive.peutImporterCsv, true);
+  assert.equal(csvDesactive.avertissementDesactive, true);
+  assert.equal(csvDesactive.avertissementCsvDesactive, true);
+  assert.equal(csvDesactive.conservationJours, 45);
+  assert.equal(csvDesactive.raisonBlocageApi, null);
 });

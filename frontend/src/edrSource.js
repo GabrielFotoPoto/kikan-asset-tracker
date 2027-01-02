@@ -619,3 +619,35 @@ export function validerReglagesDernierUtilisateurEdr(
   }
   return { valide: Object.keys(erreurs).length === 0, erreurs, motifs };
 }
+
+// Choix du bloc (API ou CSV) et des messages d'etat sur l'onglet Import > EDR.
+// Suit toujours le mode enregistre cote serveur (jamais une saisie non enregistree).
+export function etatImportEdr(reglages, etatApi = null) {
+  const mode = reglages?.mode === "api" ? "api" : "csv";
+  const actif = Boolean(reglages?.actif);
+  const conservationJours = Number(
+    reglages?.conservation_jours ?? BORNES_REGLAGES_EDR.conservation_jours.defaut,
+  );
+  const varsManquantes = mode === "api" ? variablesEnvManquantesEdr(etatApi) : [];
+  const urlApiManquante = mode === "api" && !String(reglages?.url_api || "").trim();
+  const peutSynchroniserApi = mode === "api" && peutTesterOuSynchroniserApi(reglages, etatApi);
+  const peutImporterCsv = mode === "csv";
+  let raisonBlocageApi = null;
+  if (mode === "api") {
+    if (varsManquantes.length > 0) raisonBlocageApi = "vars_manquantes";
+    else if (!actif) raisonBlocageApi = "desactivee";
+    else if (urlApiManquante) raisonBlocageApi = "url_manquante";
+  }
+  return {
+    mode,
+    actif,
+    conservationJours,
+    varsManquantes,
+    urlApiManquante,
+    peutSynchroniserApi,
+    peutImporterCsv,
+    avertissementDesactive: !actif,
+    avertissementCsvDesactive: !actif && mode === "csv",
+    raisonBlocageApi,
+  };
+}

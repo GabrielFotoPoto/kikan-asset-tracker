@@ -17,6 +17,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
+import { Link } from "react-router-dom";
 import CarteParametre from "../parametres/CarteParametre.jsx";
 import Bouton from "../charte/Bouton.jsx";
 import Tableau from "../charte/Tableau.jsx";
@@ -29,6 +30,8 @@ import {
 import { formaterDateHeure } from "../../format.js";
 import { t } from "../../i18n.js";
 
+const LIEN_SOURCE_EDR = "/parametres?theme=jetons&onglet=integrations#source-edr";
+
 // Etat et synthese des sources EDR (tuiles et tableau, lecture seule si onSupprimerSource absent).
 export default function TableSourcesEdr({
   sources,
@@ -38,6 +41,9 @@ export default function TableSourcesEdr({
   rechargementOccupe = false,
   onReessayerRechargement,
   onSupprimerSource,
+  titre = null,
+  sansTuiles = false,
+  lienParametrage = false,
 }) {
   const modeEffectif = mode === "api" ? "api" : "csv";
   const sourcesMode = sourcesDuModeEdr(sources, modeEffectif);
@@ -84,7 +90,7 @@ export default function TableSourcesEdr({
   }
 
   return (
-    <CarteParametre titre={t("jetons.edr.carte_etat_titre")}>
+    <CarteParametre titre={titre || t("jetons.edr.carte_etat_titre")}>
       {errRechargementSources && (
         <div className="k-encadre attention k-edr-rechargement" role="alert">
           <span>{t("jetons.edr.erreur_rechargement_sources", { detail: errRechargementSources })}</span>
@@ -93,31 +99,35 @@ export default function TableSourcesEdr({
           </Bouton>
         </div>
       )}
-      <div className="k-edr-tuiles">
-        <div className="k-edr-tuile">
-          <span className="k-edr-tuile-valeur">
-            {derniereLecture ? formaterDateHeure(derniereLecture) : t("jetons.edr.aucun_import")}
-          </span>
-          <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_derniere_lecture")}</span>
-        </div>
-        <div className="k-edr-tuile">
-          <span className="k-edr-tuile-valeur">{actives}</span>
-          <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_actives")}</span>
-        </div>
-        <div className="k-edr-tuile">
-          <span className="k-edr-tuile-valeur">{totaux.nb_disparues}</span>
-          <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_disparues")}</span>
-        </div>
-        <div className="k-edr-tuile">
-          <span className="k-edr-tuile-valeur">{cvesTuile}</span>
-          <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_cves")}</span>
-        </div>
-        <div className="k-edr-tuile">
-          <span className="k-edr-tuile-valeur">{logicielsTuile}</span>
-          <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_logiciels")}</span>
-        </div>
-      </div>
-      <p className="k-aide">{t("jetons.edr.mention_minimisation")}</p>
+      {!sansTuiles && (
+        <>
+          <div className="k-edr-tuiles">
+            <div className="k-edr-tuile">
+              <span className="k-edr-tuile-valeur">
+                {derniereLecture ? formaterDateHeure(derniereLecture) : t("jetons.edr.aucun_import")}
+              </span>
+              <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_derniere_lecture")}</span>
+            </div>
+            <div className="k-edr-tuile">
+              <span className="k-edr-tuile-valeur">{actives}</span>
+              <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_actives")}</span>
+            </div>
+            <div className="k-edr-tuile">
+              <span className="k-edr-tuile-valeur">{totaux.nb_disparues}</span>
+              <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_disparues")}</span>
+            </div>
+            <div className="k-edr-tuile">
+              <span className="k-edr-tuile-valeur">{cvesTuile}</span>
+              <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_cves")}</span>
+            </div>
+            <div className="k-edr-tuile">
+              <span className="k-edr-tuile-valeur">{logicielsTuile}</span>
+              <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_logiciels")}</span>
+            </div>
+          </div>
+          <p className="k-aide">{t("jetons.edr.mention_minimisation")}</p>
+        </>
+      )}
       <Tableau
         legende={t("jetons.edr.sources_legende")}
         legendeMasquee
@@ -127,6 +137,12 @@ export default function TableSourcesEdr({
         empilable
         vide={t("jetons.edr.sources_vide")}
       />
+      {lienParametrage && (
+        <p className="k-aide k-espace-haut">
+          {t("jetons.edr.import_supprimer_lien_avant")}
+          <Link to={LIEN_SOURCE_EDR}>{t("jetons.edr.import_supprimer_lien")}</Link>.
+        </p>
+      )}
     </CarteParametre>
   );
 }

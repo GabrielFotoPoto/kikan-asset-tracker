@@ -133,7 +133,7 @@ test("etape 6 : bilan a 3 nombres sans libelle d'OU (normal et 0 reconnue)", asy
       });
     });
 
-    await page.goto("/parametres?theme=jetons&onglet=integrations#source-edr");
+    await page.goto("/import?source=edr");
     const bilan = page.getByTestId("edr-bilan-ou");
     await expect(bilan).toBeVisible();
     await expect(bilan).toContainText("38 machines avec une unité transmise");

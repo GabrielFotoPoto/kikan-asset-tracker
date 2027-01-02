@@ -555,7 +555,7 @@ export default {
   "materiel.edr.ouvrir_parametrage": "Open Settings, Integrations",
   "materiel.edr.vide_titre": "Nothing to review",
   "materiel.edr.vide_texte": "No changes since the last review, or the source has not been read yet.",
-  "materiel.edr.ouvrir_reglage": "Open source settings",
+  "materiel.edr.ouvrir_reglage": "Open Import, EDR tab",
   "materiel.edr.derniere_lecture": "Last read: {date}. Nothing is written to a record without your approval.",
   "materiel.edr.aucune_lecture": "No read recorded yet. Nothing is written to a record without your approval.",
   "materiel.edr.injoignable_titre": "Source unreachable.",

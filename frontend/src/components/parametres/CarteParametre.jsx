@@ -26,9 +26,23 @@ import { IconeEtat } from "../charte/PastilleEtat.jsx";
 // demontant). La page previent alors avant de quitter une section dont les brouillons seraient perdus. Hors
 // fournisseur, rien n'est signale.
 const ContexteCartesModifiees = createContext(null);
+const ContexteSuivreLienParametrage = createContext(null);
 
-export function FournisseurCartesModifiees({ signaler, children }) {
-  return <ContexteCartesModifiees.Provider value={signaler}>{children}</ContexteCartesModifiees.Provider>;
+export function FournisseurCartesModifiees({ signaler, suivreLien = null, children }) {
+  return (
+    <ContexteCartesModifiees.Provider value={signaler}>
+      <ContexteSuivreLienParametrage.Provider value={suivreLien}>
+        {children}
+      </ContexteSuivreLienParametrage.Provider>
+    </ContexteCartesModifiees.Provider>
+  );
+}
+
+// Navigation gardee vers une autre page (ex. /import?source=edr) depuis une carte du Parametrage :
+// declenche la confirmation « Quitter sans enregistrer ? » si une carte a des brouillons,
+// tout en preservant Ctrl+clic / clic du milieu. Retourne null hors de Parametres.jsx.
+export function useSuivreLienParametrage() {
+  return useContext(ContexteSuivreLienParametrage);
 }
 
 // Carte d'un reglage de l'ecran Parametrage : un titre, une phrase d'aide et le contenu du reglage, dans le cadre commun

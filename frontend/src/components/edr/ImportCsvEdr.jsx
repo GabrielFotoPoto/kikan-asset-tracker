@@ -18,6 +18,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { errorText, postForm } from "../../api.js";
 import CarteParametre from "../parametres/CarteParametre.jsx";
 import BadgeStatut from "../charte/BadgeStatut.jsx";
@@ -38,10 +39,14 @@ function sourceParDefaut(listeSources) {
   return csv.length === 1 ? String(csv[0].id) : NOUVELLE_SOURCE;
 }
 
+const LIEN_CHANGEMENTS_EDR = "/materiel?vue=changements-edr";
+
 // Carte d'import CSV EDR (selection de source, apercu, avertissement de reduction et validation).
 export default function ImportCsvEdr({
   sources,
   listeDesynchronisee = false,
+  sourceDesactivee = false,
+  conservationJours = 30,
   onRechargerSources,
   onErreurRechargementSources,
   setErr,
@@ -149,6 +154,9 @@ export default function ImportCsvEdr({
       titre={t("jetons.edr.carte_import_titre")}
       aide={t("jetons.edr.carte_import_aide")}
     >
+      {sourceDesactivee && (
+        <p className="k-aide">{t("jetons.edr.import_csv_note_desactivee", { jours: conservationJours })}</p>
+      )}
       <p className="k-aide">{t("jetons.edr.colonnes_aide")}</p>
       <p className="k-aide">{t("jetons.edr.colonnes_ignorees_note")}</p>
 
@@ -258,6 +266,11 @@ export default function ImportCsvEdr({
           )}
         </div>
       )}
+
+      <p className="k-aide k-espace-haut">{t("jetons.edr.import_csv_non_annulable")}</p>
+      <p className="k-espace-haut">
+        <Link to={LIEN_CHANGEMENTS_EDR}>{t("jetons.edr.import_voir_changements")}</Link>
+      </p>
     </CarteParametre>
   );
 }

@@ -94,6 +94,18 @@ export default function Parametres() {
     e.preventDefault();
     quitter(adresse);
   };
+  // Sortie depuis une carte vers une adresse hors Parametrage (ex. /import?source=edr) :
+  // ne passe pas par vueDeAdresse (qui renverrait la section par defaut et bloquerait la navigation).
+  const quitterVers = async (adresse) => {
+    if (modifie && !(await confirmation())) return;
+    effacer();
+    naviguer(adresse, { replace: estSurSentinelle() });
+  };
+  const suivreVers = (e, adresse) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    quitterVers(adresse);
+  };
 
   return (
     <div>
@@ -116,7 +128,7 @@ export default function Parametres() {
         <div className="k-reglages-contenu">
           <h2 className="k-titre-section">{libelleSection(section)}</h2>
           <div className="k-cartes-parametres">
-            <FournisseurCartesModifiees signaler={signaler}>
+            <FournisseurCartesModifiees signaler={signaler} suivreLien={suivreVers}>
               <ContenuSection key={section} cle={section} setErr={setErr} setMsg={setMsg} />
             </FournisseurCartesModifiees>
           </div>
