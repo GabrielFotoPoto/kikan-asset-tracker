@@ -321,6 +321,7 @@ def calculer_changements(
     genre_filtre: GenreChangement | None = None,
     categorie_filtre: CategorieMachine | None = None,
     inclure_masquees: bool = False,
+    genres_permis: frozenset[str] | None = None,
 ) -> ChangementsEdrOut:
     """Calcule en lecture seule les propositions de changements EDR sans modifier aucune table."""
     ref_maintenant = maintenant or utcnow()
@@ -845,6 +846,10 @@ def calculer_changements(
             for r in rattachees_brutes
             if r.asset_id in assets_par_id and scope.allows(assets_par_id[r.asset_id].entite_id)
         ]
+
+    # Avant tout total : un appelant a liste fermee ne doit pas meme compter les autres genres
+    if genres_permis is not None:
+        propositions_scope = [p for p in propositions_scope if p.genre in genres_permis]
 
     nb_masquees = sum(1 for p in propositions_scope if p.masquee)
     visibles = [p for p in propositions_scope if inclure_masquees or not p.masquee]

@@ -39,12 +39,12 @@ import urllib.request
 from sqlalchemy import delete, func, text
 from sqlmodel import Session, col, select
 
-from app import audit_chaine, confirmation_regles, lectures_regles
+from app import appsettings, audit_chaine, confirmation_regles, edr_socle, lectures_regles
 from app.db import engine
 from app.models import (Account, AccountScope, ApiDelegation, ApiToken, ApiTokenScope, Asset, AssetStatus, Assignment,
                         AssignmentAsset, AuditAttente, AuditLog, Besoin, Entite, ExternalLink, MachineVirtuelle,
                         PosteDemande, PreparationActif, PreparationMouvement, Ticket, TicketNature, User, VmSource, Attachment, ImportLot, Policy, Signature,
-                        TicketCorrectif, TicketSecurityDetail,
+                        TicketCorrectif, TicketSecurityDetail, EdrMachine, EdrSource,
                         Application, UserApplication, utcnow)
 from app.filestore import store_document
 
@@ -56,7 +56,7 @@ ACTIONS = ("api_salaries_lus", "api_salarie_lu", "api_arrivee_lue", "api_materie
            "api_recherche_lue", "api_besoins_lus", "api_remises_lues", "api_remise_lue", "api_preparations_lecture",
            "api_preparation_lecture", "api_demande_poste_lue",
            "api_demandes_postes_lues", "api_vm_liste_lue", "api_vm_sources_lues", "api_vm_reglages_lus", "api_vm_lue",
-           "api_tickets_lus", "api_ticket_lu", "api_ticket_pieces_lues")
+           "api_tickets_lus", "api_ticket_lu", "api_ticket_pieces_lues", "api_edr_changements_lecture")
 # L4 : (route, chemin, action, droit) ; les champs {..} viennent des donnees de l'essai
 L4 = [("GET /v1/remises/{remise_id}/document", "/v1/remises/{remise}/document", "api_remise_document", "documents_lecture"),
       ("GET /v1/users/{id_externe}/applications", "/v1/users/{ext}/applications", "api_acces_lecture", "applications_lecture"),
@@ -104,6 +104,7 @@ INTEGRITE = "GET /v1/audit/integrite"
 # Exigent un GLPI joignable : couverts par connecteurs_actions_v1_check et par backend/tests/test_audit_lecture.py
 NON_APPELEES = {"POST /v1/glpi/import/apercu", "POST /v1/glpi/export/apercu"}
 ACTIONS += tuple(sorted({a for _, _, a, _ in L4}))
+REGLAGES_EDR_AVANT: dict = {}
 fails = 0
 
 
@@ -224,6 +225,14 @@ def donnees():
         s.flush()
         vm = MachineVirtuelle(source_id=source.id, id_externe=MARQUEUR, nom=MARQUEUR, note="Fictif")
         s.add(vm)
+        # source EDR active avec une machine inconnue du parc : la lecture /v1 a un changement a rendre
+        reglages_edr = {cle: appsettings.get(s, cle) for cle in (edr_socle.CLE_ACTIF, edr_socle.CLE_MODE)}
+        appsettings.put(s, edr_socle.CLE_ACTIF, "1")
+        appsettings.put(s, edr_socle.CLE_MODE, "csv")
+        source_edr = EdrSource(nom=MARQUEUR, mode="csv", derniere_lecture_le=utcnow(), dernier_statut="ok")
+        s.add(source_edr)
+        s.flush()
+        s.add(EdrMachine(source_id=source_edr.id, id_edr=MARQUEUR, nom_hote=MARQUEUR + "-PC"))
         # piece sur le ticket d'incident : sans le masquage, la liste la rendrait. Demande deja traitee : comptee dans lignes.
         s.add(Attachment(entity_type="ticket", entity_id=tickets[2].id, storage_ref=MARQUEUR + "/incident", sha256="0" * 64,
                          mime_type="application/pdf", size_bytes=1, display_name="zz-incident.pdf"))
@@ -260,6 +269,7 @@ def donnees():
                "tickets": [t.id for t in tickets], "vm": vm.id, "materiel": portable.id, "pj": piece.id,
                "charte": charte.id, "lot": lot.id, "nature": nature, "preparation": prep.id}
         s.commit()
+    REGLAGES_EDR_AVANT.update(reglages_edr)
     return ids
 
 
@@ -308,7 +318,9 @@ def routes(ext):
             ("GET /v1/tickets", "GET", "/v1/tickets", None, "api_tickets_lus", "outil"),
             ("GET /v1/tickets/{reference}", "GET", t, None, "api_ticket_lu", "outil"),
             ("GET /v1/tickets/{reference}/pieces-jointes", "GET", t + "/pieces-jointes", None, "api_ticket_pieces_lues",
-             "outil")] + [(n, "POST" if n.startswith("POST") else "GET", c.replace("{ext}", ext).replace("{m}", MARQUEUR),
+             "outil"),
+            ("GET /v1/edr/changements", "GET", "/v1/edr/changements?limit=500", None, "api_edr_changements_lecture",
+             "edr")] + [(n, "POST" if n.startswith("POST") else "GET", c.replace("{ext}", ext).replace("{m}", MARQUEUR),
                           {"q": ""} if n.startswith("POST") else None, a, "complet") for n, c, a, _ in L4
                          if n not in NON_APPELEES]
 
@@ -327,8 +339,9 @@ def essais(admin, ids):
     statut, rendu, _ = appel("POST", "/delegations", {"token_id": it_id}, cookie=admin)
     if statut != 201:
         sys.exit(f"Delegation informatique refusee ({statut})")
-    qui = {"outil": {"jeton": outil}, "parc": {"jeton": parc}, "informatique": {"jeton": it, "delegation": rendu["delegation"]}}
-    numeros = {"outil": token_id, "parc": parc_id, "informatique": it_id}
+    edr_id, edr = jeton(admin, ids, "edr", ["edr_changements_lecture"], globale=True)
+    qui = {"edr": {"jeton": edr}, "outil": {"jeton": outil}, "parc": {"jeton": parc}, "informatique": {"jeton": it, "delegation": rendu["delegation"]}}
+    numeros = {"outil": token_id, "parc": parc_id, "informatique": it_id, "edr": edr_id}
     complet_id, complet = jeton(admin, ids, "complet", sorted({d for *_, d in L4}), "assistant", ["informatique"],
                                 globale=True)
     statut, rendu, _ = appel("POST", "/delegations", {"token_id": complet_id}, cookie=admin)
@@ -391,6 +404,7 @@ def essais(admin, ids):
         "GET /v1/tickets": (None, f"lignes=3 filtre=non ids={s2}"),
         "GET /v1/tickets/{reference}": (t1, f"lignes=1 filtre=non ids={s2}"),
         "GET /v1/tickets/{reference}/pieces-jointes": (t1, f"lignes=0 filtre=non ids={s2}"),
+        "GET /v1/edr/changements": ("edr/changements", None),
     }
     complements = {"GET /v1/remises/{remise_id}/document": "document remise",
                    "GET /v1/users/{id_externe}/applications": "1 acces",
@@ -448,6 +462,10 @@ def essais(admin, ids):
         if nom == "POST /v1/recherche":
             show("recherche : lignes compte le materiel et les salaries, ids les seuls salaries",
                  e.detail == f"jeton={token_id} lignes=4 filtre=oui ids={trois}", e.detail)
+
+    statut, rendu, _ = appel("GET", "/v1/edr/changements?limit=500", **qui["edr"])
+    show("changements EDR : 200 avec la machine de l'essai",
+         statut == 200 and MARQUEUR + "-PC" in [p["nom_hote"] for p in rendu["propositions"]], statut)
 
     # Critere 2 : le terme n'est ecrit nulle part
     debut = dernier_rang()
@@ -801,6 +819,11 @@ def sans_donnee_personnelle_brute(rendu):
 def nettoyage():
     refuser_la_file(False)
     with Session(engine) as s:
+        for cle, valeur in REGLAGES_EDR_AVANT.items():
+            appsettings.put(s, cle, valeur)
+        sources_edr = select(EdrSource.id).where(col(EdrSource.nom) == MARQUEUR)
+        s.execute(delete(EdrMachine).where(col(EdrMachine.source_id).in_(sources_edr)))
+        s.execute(delete(EdrSource).where(col(EdrSource.nom) == MARQUEUR))
         tokens = select(ApiToken.id).where(col(ApiToken.nom).startswith(MARQUEUR))
         comptes = select(Account.id).where(col(Account.username).startswith("zz_" + MARQUEUR.lower()))
         salaries = select(User.id).join(Entite, User.entite_id == Entite.id).where(col(Entite.code).startswith(MARQUEUR))

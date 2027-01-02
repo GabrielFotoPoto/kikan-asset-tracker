@@ -131,7 +131,7 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
     assert.equal(idsDomaines.size, 7);
     for (const d of CATALOGUE_DROITS) {
       assert.ok(idsDomaines.has(d.domaine), `${d.cle} : domaine inconnu ${d.domaine}`);
-      if (["vm_ecriture", "edr_lecture", "edr_ecriture"].includes(d.cle)) {
+      if (["vm_ecriture", "edr_lecture", "edr_ecriture", "edr_changements_lecture"].includes(d.cle)) {
         assert.deepEqual(d.rolesAssistant, [], `${d.cle} : jamais delegue a un assistant`);
       } else {
         assert.ok(d.rolesAssistant.includes("informatique"), `${d.cle} : informatique doit toujours pouvoir deleguer`);
@@ -156,7 +156,8 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
     assert.equal(attrAssistantInfo.has("vm_ecriture"), false, "vm_ecriture est interdit aux assistants");
     assert.equal(attrAssistantInfo.has("edr_lecture"), false, "edr_lecture est interdit aux assistants");
     assert.equal(attrAssistantInfo.has("edr_ecriture"), false, "edr_ecriture est interdit aux assistants");
-    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 6);
+    assert.equal(attrAssistantInfo.has("edr_changements_lecture"), false, "edr_changements_lecture est interdit aux assistants");
+    assert.equal(attrAssistantInfo.size, CATALOGUE_DROITS.length - 7);
 
     const attrAssistantRh = new Set(droitsAttribuables("assistant", ["rh"]).map((d) => d.cle));
     assert.equal(attrAssistantRh.has("audit_lecture"), false, "audit_lecture est reserve a l'informatique");
@@ -173,7 +174,7 @@ describe("parite stricte du catalogue interface contre le serveur", () => {
       assert.equal(droitImpossible(reserveAssistant, "outil"), true, reserveAssistant);
     }
     assert.equal(nbDroitsAttribuables("outil"), CATALOGUE_DROITS.length - refusesOutilOpenApi.size);
-    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 6);
+    assert.equal(nbDroitsAttribuables("assistant", ["informatique"]), CATALOGUE_DROITS.length - 7);
   });
 });
 

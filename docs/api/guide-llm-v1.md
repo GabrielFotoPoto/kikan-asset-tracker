@@ -1,4 +1,4 @@
-# Kikan API v1 : guide compact pour LLM (contrat 1.101.0)
+# Kikan API v1 : guide compact pour LLM (contrat 1.102.0)
 
 Derive du contrat docs/api/openapi-v1.json par `scripts/export_openapi_v1.py --guide` : ne pas modifier a la main. Detail : openapi-v1.json ; explications : docs/API.md.
 
@@ -187,7 +187,9 @@ Sorties (? = peut etre null ; certaines routes omettent les champs selon le role
 - CertificatOut : auto_signe:bool, valide_du:date, valide_au:date, jours_restants:int, empreinte_sha256:str
 - ChaineOut : etat:str, certificats:int
 - ChampRecapitulatif : champ:str, libelle:str, valeur:str?
+- ChangementEdrV1Out : genre:nouvelle_machine|nom_change|serie_changee|rattachement|serie_double|plus_vue, categorie:poste|serveur|mobile|a_classer, etat:absente|sans_serie|serveur|vm|a_classer?, nom_hote:str, numero_serie:str?, os_nom:str?, os_type:str?, os_version:str?, asset_id:int?, identifiant_interne_actuel:str?, candidats_asset_ids:[int], avant:str?, apres:str?, derniere_vue_le:str?, jours_absence:int?, masquee:bool, decision:ignore|plus_tard?, jusqu_au:str?
 - ChangementOut : champ:str, avant:str|int?, apres:str|int?
+- ChangementsEdrV1Out : source_active:bool, source_injoignable:bool, avertissement:str?, derniere_lecture_le:str?, total:int, nb_masquees:int, compteurs_par_genre:{str:int}, compteurs_par_categorie:{str:int}, limit:int, offset:int, propositions:[ChangementEdrV1Out]
 - CharteEcriteOut : id:int?, titre:str, version:str, statut:active|archivee, entite_id:int?, entite_code:str?, portee:str, format_source:str, source_nom:str?, nb_pages:int, sha256:str, depose_le:date-time?, date_version:date?, en_attente_depot:bool, simulation:bool, resultat:str, confirmation:ConfirmationProposeeOut?
 - CharteOut : id:int?, titre:str, version:str, statut:active|archivee, entite_id:int?, entite_code:str?, portee:str, format_source:str, source_nom:str?, nb_pages:int, sha256:str, depose_le:date-time?, date_version:date?, en_attente_depot:bool
 - ClotureOut : simulation:bool, resultat:modifie, id_externe:str, statut:sorti, statut_precedent:en_depart, date_sortie:date?, confirmation:ConfirmationProposeeOut?
@@ -451,6 +453,7 @@ METHODE chemin | droit | entree | sortie | erreurs : role
 - POST /v1/echanges/preparations | remises_ecriture | ?dry_run:bool=false PreparationEchangeIn | 200 PreparationCreeeOut | 401 403 404 409 422 429 503 : Preparer un echange de materiel a signer sur tablette dans Kikan. Ne modifie ni le stock ni les besoins avant la signature humaine. Reserve a l'informatique : jeton assistant (?dry_run=true puis confirmation par la personne) ; un jeton outil recoit 403.
 - GET /v1/edr/api/etat | edr_lecture | - | 200 EtatApiEdrOut | 401 403 422 429 503 : Lire l'etat de la synchronisation API EDR. Jeton outil a portee globale, droit edr_lecture. Aucun secret ni liste de machines/CVE.
 - POST /v1/edr/api/synchroniser | edr_ecriture+edr_lecture | SynchroniserEdrIn? | 202 LancementSynchroEdrOut | 401 403 409 422 429 503 : Lancer une synchronisation API EDR en arriere-plan. Jeton outil a portee globale, droits edr_ecriture et edr_lecture. Renvoie 202 immediatement (12 par heure par jeton) ; 409 si une synchronisation est deja en cours ou si l'alerte confirmee a change ; 422 si source desactivee, mode non API ou configuration incomplete ; 503 si le verrou est indisponible ; l'adresse API reste modifiable uniquement a l'ecran.
+- GET /v1/edr/changements | edr_changements_lecture | ?genre:nouvelle_machine|nom_change|serie_changee|rattachement|serie_double|plus_vue? ?categorie:poste|serveur|mobile|a_classer? ?inclure_masquees:bool=false ?limit:int=100 (1-500) ?offset:int=0 (0-1000000) | 200 ChangementsEdrV1Out | 401 403 422 429 503 : Lister les changements proposes par l'EDR (lecture tracee). Jeton outil a portee globale, droit edr_changements_lecture. Lecture seule : accepter, ignorer ou reporter reste a l'ecran.
 - POST /v1/edr/import | edr_ecriture+edr_lecture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Importer un fichier CSV EDR apres apercu. Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1. attendu = empreinte rendue par l'apercu.
 - POST /v1/edr/import/apercu | edr_ecriture+edr_lecture | ImportEdrIn | 200 ImportEdrOut | 401 403 404 409 422 429 503 : Apercu de l'import d'un fichier CSV EDR (rien n'est ecrit). Jeton outil a portee globale, avec edr_ecriture ET edr_lecture. Aucune matrice machines x CVE n'est exposee sur /v1.
 - GET /v1/edr/reglages | edr_lecture | - | 200 ReglagesEdrOut | 401 403 422 429 503 : Lire les reglages globaux de la source EDR

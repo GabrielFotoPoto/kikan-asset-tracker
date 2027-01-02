@@ -126,6 +126,16 @@ export const CATALOGUE_DROITS = [
     libelle: "Importer des fichiers CSV EDR et modifier les réglages (jeton outil, portée globale)",
     court: "Gérer les sources EDR",
   },
+  {
+    cle: "edr_changements_lecture",
+    domaine: "materiel",
+    genre: "lecture",
+    modeAssistant: "interdit",
+    outilPermis: true,
+    rolesAssistant: [],
+    libelle: "Lire les changements proposés par l'EDR : noms de machines et numéros de série (jeton outil, portée globale, lecture tracée)",
+    court: "Lire les changements EDR",
+  },
 
   // 3. Remises et chartes (5)
   lecture("remises_lecture", "remises", RH_INFO,
