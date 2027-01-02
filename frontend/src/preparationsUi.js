@@ -27,10 +27,52 @@ export function cleDevenirPreparation(destination) {
   return DEVENIRS_CLES[destination] || "materiel.remises.devenir_rendu";
 }
 
-export function messageSituationPreparation(erreurSituation, t) {
-  if (!erreurSituation) return t("materiel.renouveler.preparation_invalide");
-  if (erreurSituation.startsWith("preparation_situation_modifiee")) {
+const TONS_DEVENIR = {
+  stock: "info",
+  reforme: "attention",
+  rendu: "neutre",
+};
+
+export function tonDevenirPreparation(destination) {
+  return TONS_DEVENIR[destination] || "neutre";
+}
+
+export function lignesEchangePrepare(remis = [], choisis = []) {
+  return [
+    ...remis.map((a, i) => ({
+      ...a,
+      mouvement: "remis",
+      devenir: null,
+      cleLigne: `remis-${a.id ?? i}`,
+    })),
+    ...choisis.map((a, i) => ({
+      ...a,
+      mouvement: "restitue",
+      devenir: a.destination || "rendu",
+      cleLigne: `restitue-${a.id ?? i}`,
+    })),
+  ];
+}
+
+export function filtrerBesoinsOuverts(actuels = [], besoins = []) {
+  const ouverts = new Set(besoins.map((b) => b.id));
+  return actuels.filter((id) => ouverts.has(id));
+}
+
+export function estErreurAccesModifies(ex) {
+  if (!ex || typeof ex.message !== "string") return false;
+  try {
+    return JSON.parse(ex.message).code === "remise_acces_modifies";
+  } catch {
+    return false;
+  }
+}
+
+export function messageSituationPreparation(erreurSituation, t, statut = null) {
+  if (statut === "expiree") return t("erreurs.code.preparation_expiree");
+  if (statut === "signee" || statut === "annulee") return t("erreurs.code.preparation_deja_traitee");
+  if (typeof erreurSituation === "string" && erreurSituation.startsWith("preparation_situation_modifiee")) {
     return t("erreurs.code.preparation_situation_modifiee");
   }
-  return erreurSituation;
+  return t("materiel.renouveler.preparation_invalide");
 }

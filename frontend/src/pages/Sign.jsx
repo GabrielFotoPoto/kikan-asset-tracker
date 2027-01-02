@@ -25,10 +25,11 @@ import PolicyViewer from "../components/PolicyViewer.jsx";
 import SignaturePad from "../components/SignaturePad.jsx";
 import { Loading, MessageErreur, useFocusErreur } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { declarationSignature } from "../cycle.js";
 import { t, tn } from "../i18n.js";
-import { messageSituationPreparation } from "../preparationsUi.js";
+import { estErreurAccesModifies, messageSituationPreparation } from "../preparationsUi.js";
 
 const colonnesMateriel = () => [
   { cle: "type", titre: t("chartes.sign.col_type"), rendu: (a) => a.type || "-" },
@@ -49,7 +50,9 @@ export default function Sign() {
   const { mode, id } = useParams();
   const navigate = useNavigate();
   const pad = useRef(null);
+  const bandeauPrepRef = useRef(null);
   const [recap, setRecap] = useState(null);
+  const [temoin, setTemoin] = useState("");
   const [consent, setConsent] = useState(false);
   const [empty, setEmpty] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -58,29 +61,43 @@ export default function Sign() {
   const [err, setErr] = useState(null);
   const [errEnvoi, setErrEnvoi] = useState(null);   // erreur de soumission seule : seule elle declenche le focus
   const [champErr, setChampErr] = useState(null);
+  const [rechargementEchoue, setRechargementEchoue] = useState(false);
   useFocusErreur(errEnvoi, champErr);
 
   const isPrepRestitution = mode === "preparation-restitution";
   const isRestitution = mode === "restitution" || isPrepRestitution;
   const retour = isPrepRestitution ? "/remises" : (isRestitution ? "/sorties" : "/remises");
+  useEffect(() => {
+    if (isPrepRestitution && recap?.situation_valide === false) bandeauPrepRef.current?.focus();
+  }, [isPrepRestitution, recap?.situation_valide]);
 
   const loadRecap = () => {
     if (isPrepRestitution) {
       return api.get(`/assignments/preparations/${id}`).then((p) => {
-        setRecap({
+        setRechargementEchoue(false);
+        const next = {
+          statut: p.statut,
           salarie: p.salarie_detail,
           materiel: p.anciens || [],
           signature_obligatoire: p.signature_obligatoire,
           situation_valide: p.situation_valide,
           erreur_situation: p.erreur_situation,
           deja_signe: p.statut === "signee",
-        });
-      }).catch((e) => setErr(e.message));
+        };
+        setRecap(next);
+        return next;
+      }).catch((e) => { setErr(e.message); return null; });
     }
     const path = isRestitution ? `/lifecycle/recap/${id}` : `/assignments/${id}/recap`;
-    return api.get(path).then(setRecap).catch((e) => setErr(e.message));
+    return api.get(path).then((r) => { setRecap(r); return r; }).catch((e) => { setErr(e.message); return null; });
   };
-  useEffect(() => { loadRecap(); }, [mode, id]);
+  useEffect(() => {
+    setRechargementEchoue(false);
+    loadRecap();
+    if (isPrepRestitution) {
+      api.get("/auth/me").then((a) => setTemoin(a.username || "")).catch(() => {});
+    }
+  }, [mode, id]);
 
   const submit = async () => {
     setErr(null); setErrEnvoi(null); setChampErr(null);
@@ -104,9 +121,27 @@ export default function Sign() {
       setDone({ assignmentId: res.assignment_id, methode: res.methode });
     } catch (ex) {
       const m = errorText(ex);
+      if (isPrepRestitution && ex?.status === 409) {
+        const p = await loadRecap();
+        if (!p) {
+          setRechargementEchoue(true);
+          setErr(m);
+          setErrEnvoi(m);
+          setChampErr(champErreur(ex));
+          return;
+        }
+        if (p.situation_valide === false || p.statut !== "a_signer") {
+          setErr(null);
+          setErrEnvoi(null);
+          return;
+        }
+        setConsent(false);
+      } else if (estErreurAccesModifies(ex)) {
+        loadRecap();  // acces modifies pendant l'affichage : on recharge la liste
+        setConsent(false);
+      }
       setErr(m); setErrEnvoi(m);
       setChampErr(champErreur(ex));
-      if (/ont change/.test(m)) loadRecap();  // acces modifies pendant l'affichage : on recharge la liste
     } finally {
       setBusy(false);
     }
@@ -170,13 +205,19 @@ export default function Sign() {
       <h1>{titre}</h1>
       <MessageErreur>{err}</MessageErreur>
       {isPrepRestitution && recap.situation_valide === false && (
-        <>
-          <MessageErreur>{messageSituationPreparation(recap.erreur_situation, t)}</MessageErreur>
+        <div ref={bandeauPrepRef} tabIndex={-1}>
+          <MessageErreur>{messageSituationPreparation(recap.erreur_situation, t, recap.statut)}</MessageErreur>
           <div className="k-rangee"><Bouton onClick={() => navigate(retour)}>{t("chartes.commun.retour")}</Bouton></div>
-        </>
+        </div>
       )}
 
       <section className="card" aria-labelledby="titre-salarie">
+        {isPrepRestitution && (
+          <div className="k-rangee k-entre">
+            <span>{t("chartes.sign.preparation_bandeau_restitution", { id })}</span>
+            {temoin && <BadgeStatut ton="info">{t("materiel.renouveler.temoin", { compte: temoin })}</BadgeStatut>}
+          </div>
+        )}
         <h2 id="titre-salarie">{s.prenom} {s.nom}</h2>
         <p className="muted">
           {[s.matricule && <span key="m">{t("chartes.sign.matricule")}<span className="k-id">{s.matricule}</span></span>, s.entite, s.service]
@@ -225,7 +266,7 @@ export default function Sign() {
           <SignaturePad ref={pad} onChange={setEmpty} />
           <div className="k-rangee">
             <Bouton onClick={() => pad.current.clear()} disabled={busy || empty}>{t("chartes.sign.effacer")}</Bouton>
-            <Bouton variante="principal" onClick={submit} disabled={busy || !consent || (recap.signature_obligatoire && empty) || (isPrepRestitution && recap.situation_valide === false)}>
+            <Bouton variante="principal" onClick={submit} disabled={busy || !consent || rechargementEchoue || (recap.signature_obligatoire && empty) || (isPrepRestitution && recap.situation_valide === false)}>
               {busy ? t("chartes.sign.en_cours") : t("chartes.sign.valider_signer")}
             </Bouton>
             <Bouton variante="discret" onClick={() => navigate(retour)} disabled={busy}>{t("chartes.commun.annuler")}</Bouton>

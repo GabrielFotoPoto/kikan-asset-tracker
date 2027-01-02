@@ -151,6 +151,7 @@ export default {
   "chartes.sign.titre_erreur": "Signature",
   "chartes.sign.chargement": "Chargement du récapitulatif",
   "chartes.sign.titre_restitution": "Restitution de matériel",
+  "chartes.sign.preparation_bandeau_restitution": "Restitution de matériel - Préparation #{id}",
   "chartes.sign.titre_remise": "Remise de matériel",
   "chartes.sign.doc_signe": "Document signé et scellé",
   "chartes.sign.enregistree_pour": "Signature enregistrée pour {prenom} {nom}",

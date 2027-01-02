@@ -1,0 +1,2 @@
+### Corrigé
+- Ecran de signature des preparations (#745) : bandeau `Preparation #N` et `Temoin : <compte connecte>` sur l'echange prepare (`Renouveler.jsx`) et la restitution preparee (`Sign.jsx`), tableau unifie Mouvement / Type / Modele / N° de serie / Identifiant interne / Devenir pour l'echange prepare, rechargement et message unique sur tout refus 409 a la validation, bouton d'annulation masque si la preparation n'est plus `a_signer`.
