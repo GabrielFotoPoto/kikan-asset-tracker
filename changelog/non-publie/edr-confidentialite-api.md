@@ -1,0 +1,2 @@
+### Sécurité
+- API `/v1` (contrat `1.103.0`) : les réponses de `GET` et `PUT /v1/edr/reglages` (simulation comprise) ne renvoient plus le champ `comptes_ignores` (consultable et modifiable à l'écran ; toujours accepté en entrée sur `PUT`, inchangé s'il est absent). Le droit `edr_changements_lecture` est désormais réservé aux jetons outil côté serveur (`422` à la création ou conversion d'un jeton assistant ; les jetons existants restent lisibles et gardent leurs autres droits). Libellés et documentation complétés.

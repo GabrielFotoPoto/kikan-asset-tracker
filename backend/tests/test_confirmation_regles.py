@@ -125,7 +125,7 @@ def test_droits_outil_effectifs_conserve_lectures_et_ecritures_outil():
 # --- Droit reserve a un jeton outil (issue #483) : refus par defaut pour un jeton assistant ---
 
 def test_droits_reserves_outil_sont_la_creation_et_la_proposition():
-    assert r.DROITS_RESERVES_OUTIL == frozenset({"tickets_creation", "tickets_proposition"})
+    assert r.DROITS_RESERVES_OUTIL == frozenset({"tickets_creation", "tickets_proposition", "edr_changements_lecture"})
     assert r.DROITS_RESERVES_OUTIL.isdisjoint(r.DROITS_RESERVES_ASSISTANT)
 
 

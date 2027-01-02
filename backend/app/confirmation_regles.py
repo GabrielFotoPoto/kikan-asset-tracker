@@ -592,14 +592,18 @@ DROITS_RESERVES_ASSISTANT = frozenset({
    | frozenset(suppressions.DROIT_DU_GENRE.values())
 
 
-# Droit reserve a un jeton outil (issue #483) : refuse a la creation d'un jeton assistant (422 dans
-# routers/integrations.py), defense en profondeur en plus du refus a l'usage (403) sur PUT /v1/tickets
-# (_refuser_ecriture_directe, apitoken.py). Cree seulement un ticket, jamais le modifier (auth.need("tickets_ecriture")
-# garde la branche de mise a jour de PUT /v1/tickets/{id_externe}), jamais son statut, ses commentaires ni ses pieces
-# jointes. Nuance : sur le canal e-mail, regrouper un mail dans le ticket parent d'une campagne deja ouverte
-# (_regrouper_mail_v1, api_v1.py) reste le flux de creation (met a jour nb_mails et la criticite du parent), pas une
-# modification d'un ticket deja cree par ce jeton.
-DROITS_RESERVES_OUTIL = frozenset({"tickets_creation", "tickets_proposition"})
+# Droits reserves a un jeton outil (issue #483, lot edr-confidentialite-api) : refuses en 422 a la creation d'un jeton
+# assistant et a la conversion d'un jeton outil vers assistant (routers/integrations.py), defense en profondeur en plus
+# du refus a l'usage (403). Les jetons existants portant un de ces droits restent lisibles et gardent leurs autres
+# droits.
+# - tickets_creation : cree seulement un ticket, jamais le modifier (auth.need("tickets_ecriture") garde la branche de
+#   mise a jour de PUT /v1/tickets/{id_externe}), jamais son statut, ses commentaires ni ses pieces jointes. Nuance :
+#   sur le canal e-mail, regrouper un mail dans le ticket parent d'une campagne deja ouverte (_regrouper_mail_v1,
+#   api_v1.py) reste le flux de creation (met a jour nb_mails et la criticite du parent).
+# - tickets_proposition : depot de proposition de l'IA locale, sans effet pour un assistant.
+# - edr_changements_lecture : lecture des changements proposes par l'EDR, sans effet pour un assistant (absent de
+#   ROLE_DROITS, refuse 403 sur GET /v1/edr/changements).
+DROITS_RESERVES_OUTIL = frozenset({"tickets_creation", "tickets_proposition", "edr_changements_lecture"})
 
 
 def droits_outil_effectifs(droits_jeton: str | set | frozenset) -> frozenset:
