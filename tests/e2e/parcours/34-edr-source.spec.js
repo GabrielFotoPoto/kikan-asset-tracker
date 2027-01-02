@@ -792,6 +792,7 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     // et les badges "Oui" (hote / identifiants) restent alignes a droite du libelle a 1280 px.
     await page.setViewportSize({ width: 1280, height: 900 });
     await carteReglages(page).getByRole("button", { name: "Annuler" }).click();
+    await expect(carteReglages(page).getByRole("button", { name: "Annuler" })).toHaveCount(0);
     await page.reload();
     const carteConnCfg = carteConnexionApi(page);
     await expect(carteConnCfg).toBeVisible();
@@ -833,12 +834,13 @@ test("E4b : mode API (sans secrets, sondage 202->ok, a confirmer + annulation, n
     const geometrieImport = await page.evaluate(() => {
       const onglets = document.querySelector(".k-onglets")?.getBoundingClientRect();
       const rappel = document.querySelector(".k-edr-rappel")?.getBoundingClientRect();
-      const cartes = Array.from(document.querySelectorAll("#import-source-panneau .k-groupe > .card"));
-      const w0 = cartes[0]?.getBoundingClientRect().width || 0;
-      const w1 = cartes[1]?.getBoundingClientRect().width || 0;
+      const panneau = document.querySelector("#import-source-panneau")?.getBoundingClientRect();
+      const carteSynchro = document.querySelector("#import-source-panneau .k-groupe > .card")?.getBoundingClientRect();
+      const wSynchro = carteSynchro?.width || 0;
+      const wPanneau = panneau?.width || 0;
       return {
         espaceOngletsRappel: onglets && rappel ? Math.round(rappel.top - onglets.bottom) : 0,
-        ratioLargeur: w1 > 0 ? w0 / w1 : 0,
+        ratioLargeur: wPanneau > 0 ? wSynchro / wPanneau : 0,
       };
     });
     expect(geometrieImport.espaceOngletsRappel, "espace positif entre onglets et Rappel").toBeGreaterThanOrEqual(8);

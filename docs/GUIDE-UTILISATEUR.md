@@ -552,7 +552,7 @@ développement » : le numéro n'est renseigné que sur les images publiées. Ut
 
 ![Import : imports réalisés et annulation](captures/import-annulation.png)
 
-![Import : onglet EDR (synchronisation API, état et sources)](captures/import-edr.png)
+![Import : onglet EDR (source désactivée : import CSV, état et sources)](captures/import-edr.png)
 
 ### 7.1 Purge RGPD
 
