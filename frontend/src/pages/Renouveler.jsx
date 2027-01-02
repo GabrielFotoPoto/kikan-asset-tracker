@@ -26,12 +26,13 @@ import SignaturePad from "../components/SignaturePad.jsx";
 import { Feedback, useNotify } from "../components/Notifications.jsx";
 import { useFocusErreur } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Champ from "../components/charte/Champ.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
 import { t, tn } from "../i18n.js";
 import { identifiantMateriel } from "../parc.js";
-import { messageSituationPreparation } from "../preparationsUi.js";
+import { cleDevenirPreparation, lignesEchangePrepare, messageSituationPreparation, tonDevenirPreparation } from "../preparationsUi.js";
 
 const DEVENIRS = [
   ["rendu", "materiel.renouveler.devenir_rendu"],
@@ -45,6 +46,29 @@ const colonnesMateriel = () => [
   { cle: "modele", titre: t("materiel.col.modele"), rendu: (a) => a.modele || "-" },
   { cle: "numero_serie", titre: t("materiel.col.numero_serie"), rendu: (a) => (a.numero_serie ? <span className="k-id">{a.numero_serie}</span> : "-") },
   { cle: "identifiant_interne", titre: t("materiel.col.id_interne"), rendu: (a) => (a.identifiant_interne ? <span className="k-id">{a.identifiant_interne}</span> : "-") },
+];
+
+const colonnesPreparation = () => [
+  {
+    cle: "mouvement",
+    titre: t("materiel.renouveler.col_mouvement"),
+    rendu: (a) => (
+      <BadgeStatut ton={a.mouvement === "remis" ? "ok" : "attention"}>
+        {t(a.mouvement === "remis" ? "materiel.renouveler.mouvement_remis" : "materiel.renouveler.mouvement_restitue")}
+      </BadgeStatut>
+    ),
+  },
+  { cle: "type", titre: t("materiel.col.type"), rendu: (a) => a.type || "-" },
+  { cle: "modele", titre: t("materiel.renouveler.col_modele"), rendu: (a) => [a.marque, a.modele].filter(Boolean).join(" ") || "-" },
+  { cle: "numero_serie", titre: t("materiel.col.numero_serie"), rendu: (a) => (a.numero_serie ? <span className="k-id">{a.numero_serie}</span> : "-") },
+  { cle: "identifiant_interne", titre: t("materiel.col.id_interne"), rendu: (a) => (a.identifiant_interne ? <span className="k-id">{a.identifiant_interne}</span> : "-") },
+  {
+    cle: "devenir",
+    titre: t("materiel.renouveler.col_devenir"),
+    rendu: (a) => (a.mouvement === "remis"
+      ? t("materiel.renouveler.devenir_affecte")
+      : <BadgeStatut ton={tonDevenirPreparation(a.devenir)}>{t(cleDevenirPreparation(a.devenir))}</BadgeStatut>),
+  },
 ];
 
 function Materiel({ a }) {
@@ -67,6 +91,7 @@ export default function Renouveler() {
   );
   const [recap, setRecap] = useState(null);
   const [prepData, setPrepData] = useState(null);
+  const [temoin, setTemoin] = useState("");
   const [anciens, setAnciens] = useState(
     preEchange?.assetId ? { [Number(preEchange.assetId)]: "rendu" } : {},
   );     // { idActif: devenir }
@@ -100,12 +125,14 @@ export default function Renouveler() {
         besoins: p.besoins || [],
       });
       setEtape("signer");
-    }).catch((e) => { setErr(errorText(e)); });
+      return p;
+    }).catch((e) => { setErr(errorText(e)); return null; });
   };
 
   useEffect(() => {
     if (prepId) {
       chargerPreparation();
+      api.get("/auth/me").then((a) => setTemoin(a.username || "")).catch(() => {});
       return;
     }
     api.get("/users").then((u) => setUsers(u.filter((x) => x.statut === "actif"))).catch((e) => setErr(errorText(e)));
@@ -168,9 +195,19 @@ export default function Renouveler() {
       setDone({ assignmentId: res.assignment_id, methode: res.methode });
     } catch (ex) {
       const m = errorText(ex);
+      if (prepId && ex?.status === 409) {
+        const p = await chargerPreparation();
+        if (!p || p.situation_valide === false || p.statut !== "a_signer") {
+          setErr(null);
+          setErrEnvoi(null);
+          return;
+        }
+        setConsent(false);
+      } else if (/ont chang[eé]/.test(m)) {
+        chargerRecap();   // acces modifies pendant l'affichage : on recharge
+      }
       setErr(m); setErrEnvoi(m);
       setChampErr(champErreur(ex));
-      if (/ont change/.test(m)) chargerRecap();   // acces modifies pendant l'affichage : on recharge
     } finally {
       setBusy(false);
     }
@@ -226,19 +263,21 @@ export default function Renouveler() {
             <strong>{messageSituationPreparation(prepData.erreur_situation, t)}</strong>
           </p>
           <div className="k-rangee">
-            <Bouton
-              variante="danger"
-              onClick={async () => {
-                try {
-                  await api.post(`/assignments/preparations/${prepData.id}/annuler`);
-                  navigate("/remises");
-                } catch (ex) {
-                  setErr(errorText(ex));
-                }
-              }}
-            >
-              {t("materiel.renouveler.preparation_annuler_btn", { id: prepData.id })}
-            </Bouton>
+            {prepData.statut === "a_signer" && (
+              <Bouton
+                variante="danger"
+                onClick={async () => {
+                  try {
+                    await api.post(`/assignments/preparations/${prepData.id}/annuler`);
+                    navigate("/remises");
+                  } catch (ex) {
+                    setErr(errorText(ex));
+                  }
+                }}
+              >
+                {t("materiel.renouveler.preparation_annuler_btn", { id: prepData.id })}
+              </Bouton>
+            )}
             <Bouton onClick={() => navigate("/remises")}>{t("materiel.renouveler.retour")}</Bouton>
           </div>
         </section>
@@ -306,10 +345,28 @@ export default function Renouveler() {
       {recap && etape === "signer" && (
         <>
           <section className="card" aria-labelledby="titre-salarie">
+            {prepData && (
+              <div className="k-rangee k-entre">
+                <span>{t("materiel.renouveler.preparation_bandeau_echange", { id: prepData.id })}</span>
+                {temoin && <BadgeStatut ton="info">{t("materiel.renouveler.temoin", { compte: temoin })}</BadgeStatut>}
+              </div>
+            )}
             <h2 id="titre-salarie">{s.prenom} {s.nom}</h2>
             <p className="muted">{[s.matricule && t("materiel.renouveler.matricule", { matricule: s.matricule }), s.entite, s.service].filter(Boolean).join(" - ")}</p>
-            <Tableau legende={t("materiel.renouveler.materiel_remis")} colonnes={colsMateriel} lignes={remis} empilable />
-            <Tableau legende={t("materiel.renouveler.materiel_restitue")} colonnes={colsMateriel} lignes={choisis} empilable />
+            {prepData ? (
+              <Tableau
+                legende={t("materiel.renouveler.preparation_tableau_legende")}
+                colonnes={colonnesPreparation()}
+                lignes={lignesEchangePrepare(remis, choisis)}
+                cleLigne={(a) => a.cleLigne}
+                empilable
+              />
+            ) : (
+              <>
+                <Tableau legende={t("materiel.renouveler.materiel_remis")} colonnes={colsMateriel} lignes={remis} empilable />
+                <Tableau legende={t("materiel.renouveler.materiel_restitue")} colonnes={colsMateriel} lignes={choisis} empilable />
+              </>
+            )}
           </section>
           {recap.acces_remise && (
             <section className="card" aria-labelledby="titre-acces-remise">

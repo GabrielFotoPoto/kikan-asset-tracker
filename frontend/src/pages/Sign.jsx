@@ -25,6 +25,7 @@ import PolicyViewer from "../components/PolicyViewer.jsx";
 import SignaturePad from "../components/SignaturePad.jsx";
 import { Loading, MessageErreur, useFocusErreur } from "../components/State.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
+import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { declarationSignature } from "../cycle.js";
 import { t, tn } from "../i18n.js";
@@ -50,6 +51,7 @@ export default function Sign() {
   const navigate = useNavigate();
   const pad = useRef(null);
   const [recap, setRecap] = useState(null);
+  const [temoin, setTemoin] = useState("");
   const [consent, setConsent] = useState(false);
   const [empty, setEmpty] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -67,20 +69,28 @@ export default function Sign() {
   const loadRecap = () => {
     if (isPrepRestitution) {
       return api.get(`/assignments/preparations/${id}`).then((p) => {
-        setRecap({
+        const next = {
+          statut: p.statut,
           salarie: p.salarie_detail,
           materiel: p.anciens || [],
           signature_obligatoire: p.signature_obligatoire,
           situation_valide: p.situation_valide,
           erreur_situation: p.erreur_situation,
           deja_signe: p.statut === "signee",
-        });
-      }).catch((e) => setErr(e.message));
+        };
+        setRecap(next);
+        return next;
+      }).catch((e) => { setErr(e.message); return null; });
     }
     const path = isRestitution ? `/lifecycle/recap/${id}` : `/assignments/${id}/recap`;
-    return api.get(path).then(setRecap).catch((e) => setErr(e.message));
+    return api.get(path).then((r) => { setRecap(r); return r; }).catch((e) => { setErr(e.message); return null; });
   };
-  useEffect(() => { loadRecap(); }, [mode, id]);
+  useEffect(() => {
+    loadRecap();
+    if (isPrepRestitution) {
+      api.get("/auth/me").then((a) => setTemoin(a.username || "")).catch(() => {});
+    }
+  }, [mode, id]);
 
   const submit = async () => {
     setErr(null); setErrEnvoi(null); setChampErr(null);
@@ -104,9 +114,19 @@ export default function Sign() {
       setDone({ assignmentId: res.assignment_id, methode: res.methode });
     } catch (ex) {
       const m = errorText(ex);
+      if (isPrepRestitution && ex?.status === 409) {
+        const p = await loadRecap();
+        if (!p || p.situation_valide === false || p.statut !== "a_signer") {
+          setErr(null);
+          setErrEnvoi(null);
+          return;
+        }
+        setConsent(false);
+      } else if (/ont chang[eé]/.test(m)) {
+        loadRecap();  // acces modifies pendant l'affichage : on recharge la liste
+      }
       setErr(m); setErrEnvoi(m);
       setChampErr(champErreur(ex));
-      if (/ont change/.test(m)) loadRecap();  // acces modifies pendant l'affichage : on recharge la liste
     } finally {
       setBusy(false);
     }
@@ -177,6 +197,12 @@ export default function Sign() {
       )}
 
       <section className="card" aria-labelledby="titre-salarie">
+        {isPrepRestitution && (
+          <div className="k-rangee k-entre">
+            <span>{t("chartes.sign.preparation_bandeau_restitution", { id })}</span>
+            {temoin && <BadgeStatut ton="info">{t("materiel.renouveler.temoin", { compte: temoin })}</BadgeStatut>}
+          </div>
+        )}
         <h2 id="titre-salarie">{s.prenom} {s.nom}</h2>
         <p className="muted">
           {[s.matricule && <span key="m">{t("chartes.sign.matricule")}<span className="k-id">{s.matricule}</span></span>, s.entite, s.service]

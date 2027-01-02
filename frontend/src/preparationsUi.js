@@ -27,6 +27,33 @@ export function cleDevenirPreparation(destination) {
   return DEVENIRS_CLES[destination] || "materiel.remises.devenir_rendu";
 }
 
+const TONS_DEVENIR = {
+  stock: "info",
+  reforme: "attention",
+  rendu: "neutre",
+};
+
+export function tonDevenirPreparation(destination) {
+  return TONS_DEVENIR[destination] || "neutre";
+}
+
+export function lignesEchangePrepare(remis = [], choisis = []) {
+  return [
+    ...remis.map((a, i) => ({
+      ...a,
+      mouvement: "remis",
+      devenir: null,
+      cleLigne: `remis-${a.id ?? i}`,
+    })),
+    ...choisis.map((a, i) => ({
+      ...a,
+      mouvement: "restitue",
+      devenir: a.destination || "rendu",
+      cleLigne: `restitue-${a.id ?? i}`,
+    })),
+  ];
+}
+
 export function messageSituationPreparation(erreurSituation, t) {
   if (!erreurSituation) return t("materiel.renouveler.preparation_invalide");
   if (erreurSituation.startsWith("preparation_situation_modifiee")) {

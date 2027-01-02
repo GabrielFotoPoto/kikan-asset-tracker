@@ -151,6 +151,7 @@ export default {
   "chartes.sign.titre_erreur": "Signature",
   "chartes.sign.chargement": "Loading summary",
   "chartes.sign.titre_restitution": "Equipment return",
+  "chartes.sign.preparation_bandeau_restitution": "Equipment return - Preparation #{id}",
   "chartes.sign.titre_remise": "Equipment handover",
   "chartes.sign.doc_signe": "Document signed and sealed",
   "chartes.sign.enregistree_pour": "Signature recorded for {prenom} {nom}",

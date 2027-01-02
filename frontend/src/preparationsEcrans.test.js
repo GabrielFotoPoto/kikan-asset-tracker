@@ -26,7 +26,9 @@ import frErreurs from "./i18n/fr/erreurs.js";
 import enErreurs from "./i18n/en/erreurs.js";
 import frExploitation from "./i18n/fr/exploitation.js";
 import enExploitation from "./i18n/en/exploitation.js";
-import { cleDevenirPreparation, messageSituationPreparation } from "./preparationsUi.js";
+import frChartes from "./i18n/fr/chartes.js";
+import enChartes from "./i18n/en/chartes.js";
+import { cleDevenirPreparation, lignesEchangePrepare, messageSituationPreparation } from "./preparationsUi.js";
 
 const lire = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -92,5 +94,54 @@ describe("ecrans preparations d'echange et de restitution (#745)", () => {
     const src = lire("./pages/Assignments.jsx");
     assert.equal(src.includes('titre: "Type"'), false);
     assert.ok(src.includes('t("materiel.remises.col_type")'));
+  });
+
+  it("les cles i18n du tableau unifie, du bandeau et du temoin sont presentes en fr et en", () => {
+    for (const cle of [
+      "materiel.renouveler.preparation_bandeau_echange",
+      "materiel.renouveler.temoin",
+      "materiel.renouveler.col_mouvement",
+      "materiel.renouveler.col_modele",
+      "materiel.renouveler.col_devenir",
+      "materiel.renouveler.mouvement_remis",
+      "materiel.renouveler.mouvement_restitue",
+      "materiel.renouveler.devenir_affecte",
+      "materiel.renouveler.preparation_tableau_legende",
+    ]) {
+      assert.ok(frMateriel[cle], `Cle FR manquante : ${cle}`);
+      assert.ok(enMateriel[cle], `Cle EN manquante : ${cle}`);
+    }
+    assert.ok(frChartes["chartes.sign.preparation_bandeau_restitution"]);
+    assert.ok(enChartes["chartes.sign.preparation_bandeau_restitution"]);
+  });
+
+  it("lignesEchangePrepare fusionne remis puis restitues avec mouvement et devenir", () => {
+    const lignes = lignesEchangePrepare(
+      [{ id: 10, type: "PC", marque: "Nova", modele: "14" }],
+      [{ id: 5, type: "PC", marque: "Nova", modele: "12", destination: "stock" }],
+    );
+    assert.equal(lignes.length, 2);
+    assert.equal(lignes[0].mouvement, "remis");
+    assert.equal(lignes[0].devenir, null);
+    assert.equal(lignes[1].mouvement, "restitue");
+    assert.equal(lignes[1].devenir, "stock");
+  });
+
+  it("Renouveler.jsx affiche le bandeau, le temoin, le tableau unique et gere le 409 et le bouton annuler", () => {
+    const src = lire("./pages/Renouveler.jsx");
+    assert.ok(src.includes("lignesEchangePrepare"));
+    assert.ok(src.includes("preparation_bandeau_echange"));
+    assert.ok(src.includes("materiel.renouveler.temoin"));
+    assert.ok(src.includes('prepData.statut === "a_signer"'));
+    assert.ok(src.includes("ex?.status === 409"));
+    assert.ok(src.includes("ont chang[eé]"));
+  });
+
+  it("Sign.jsx affiche le bandeau, le temoin et recharge sur 409 pour une restitution preparee", () => {
+    const src = lire("./pages/Sign.jsx");
+    assert.ok(src.includes("preparation_bandeau_restitution"));
+    assert.ok(src.includes("materiel.renouveler.temoin"));
+    assert.ok(src.includes("ex?.status === 409"));
+    assert.ok(src.includes("ont chang[eé]"));
   });
 });

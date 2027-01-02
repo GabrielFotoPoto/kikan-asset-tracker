@@ -19,7 +19,7 @@ import { PASSAGE, apiGet, apiPost } from "../lib/session.js";
 
 test.describe.configure({ mode: "serial" });
 
-const DOSSIER_CAPTURES = `${process.env.KIKAN_E2E_SORTIE || "sortie"}/captures-745`;
+const DOSSIER_CAPTURES = `${process.env.KIKAN_E2E_SORTIE || "sortie"}/captures-745-suite`;
 const SOURCE_E2E = `e2e-prep-${PASSAGE.toLowerCase()}`;
 
 async function signerALaSouris(page) {
@@ -87,6 +87,36 @@ async function preparerEchangeAssistant(page, playwright, { assistant, salarieEx
   expect(val?.statut).toBe("validee");
   const preps = await apiGet(page.request, "/assignments/preparations");
   const prep = preps.find((p) => p.nouveaux?.some((a) => a.id === nouveau.id));
+  expect(prep?.id).toBeTruthy();
+  return prep.id;
+}
+
+async function preparerRestitutionAssistant(page, playwright, { assistant, salarieExt, asset, suffixe }) {
+  const externe = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL, ignoreHTTPSErrors: true });
+  let conf;
+  try {
+    const r = await externe.post("/api/v1/restitutions/preparations?dry_run=true", {
+      headers: { Authorization: `Bearer ${assistant.jeton}`, "X-Kikan-Delegation": assistant.delegation },
+      data: {
+        id_externe: `zz-test-rest-${PASSAGE.toLowerCase()}-${suffixe}`,
+        salarie_id_externe: salarieExt,
+        asset_ids: [asset.id],
+        note: `ZZ-TEST restitution ${suffixe}`,
+      },
+    });
+    expect(r.status(), `simulation POST /v1/restitutions/preparations: ${await r.text()}`).toBe(200);
+    const corps = await r.json();
+    expect(corps.resultat).toBe("cree");
+    conf = corps.confirmation;
+    expect(conf).toBeTruthy();
+  } finally {
+    await externe.dispose();
+  }
+
+  const val = await apiPost(page.request, `/confirmations/${conf.id}/valider`, { empreinte: conf.empreinte });
+  expect(val?.statut).toBe("validee");
+  const preps = await apiGet(page.request, "/assignments/preparations");
+  const prep = preps.find((p) => p.type === "restitution" && p.anciens?.some((a) => a.id === asset.id));
   expect(prep?.id).toBeTruthy();
   return prep.id;
 }
@@ -176,15 +206,23 @@ test("Preparation echange assistant : ouverture depuis /remises, captures et sig
   await ligne.getByRole("button", { name: "Signer" }).click();
 
   await expect(page).toHaveURL(new RegExp(`/renouveler\\?preparation=${prepId}$`));
+  await expect(page.getByText(`Renouvellement de matériel - Préparation #${prepId}`)).toBeVisible();
+  await expect(page.getByText(/Témoin : /)).toBeVisible();
   await expect(page.getByRole("heading", { name: `Alice FICTIF` })).toBeVisible();
+  const tableauPrep = page.getByRole("table", { name: "Matériel remis et restitué" });
+  await expect(tableauPrep).toBeVisible();
+  await expect(tableauPrep.getByRole("columnheader", { name: "Mouvement" })).toBeVisible();
+  await expect(tableauPrep.getByRole("columnheader", { name: "Devenir" })).toBeVisible();
+  await expect(tableauPrep).toContainText("Affecté");
+  await expect(tableauPrep).toContainText("remis en stock");
   await expect(page.getByLabel("Zone de signature")).toBeVisible();
 
   mkdirSync(DOSSIER_CAPTURES, { recursive: true });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.screenshot({ path: `${DOSSIER_CAPTURES}/01-preparation-signature-pc.png`, fullPage: true, animations: "disabled" });
+  await page.screenshot({ path: `${DOSSIER_CAPTURES}/01-echange-prepare-pc.png`, fullPage: true, animations: "disabled" });
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: `${DOSSIER_CAPTURES}/02-preparation-signature-mobile.png`, fullPage: true, animations: "disabled" });
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.screenshot({ path: `${DOSSIER_CAPTURES}/02-echange-prepare-tablette.png`, fullPage: true, animations: "disabled" });
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.getByRole("checkbox").check();
@@ -271,4 +309,160 @@ test("Preparation dont la situation a change : ni signature ni consentement prop
 
   const prepsApres = await apiGet(page.request, "/assignments/preparations");
   expect(prepsApres.some((p) => p.id === prepId)).toBe(true);
+});
+
+test("Refus 409 au clic pour echange prepare : rechargement, message unique, formulaire masque et captures", async ({ page, playwright }) => {
+  const suffixe = "3";
+  const ext = `zz-test-u3-${PASSAGE.toLowerCase()}`;
+  const assistant = await preparerAssistant(page);
+  const salarie = await creerSalarieLie(page, playwright, {
+    assistant,
+    nom: "FICTIF",
+    prenom: "Diane",
+    matricule: `ZZ-TEST-MAT-${PASSAGE}-4`,
+    ext,
+  });
+  const tiers = await apiPost(page.request, "/users", {
+    nom: "FICTIF",
+    prenom: "Eric",
+    matricule: `ZZ-TEST-MAT-${PASSAGE}-5`,
+    email: `eric.${PASSAGE.toLowerCase()}@exemple.test`,
+  });
+
+  const ancien = await apiPost(page.request, "/assets", {
+    identifiant_interne: `ZZ-TEST-ANC-${PASSAGE}-3`,
+    type: "PC portable",
+    marque: "Marque fictive",
+    modele: "Modele E",
+    numero_serie: `ZZ-TEST-SN-ANC-${PASSAGE}-3`,
+    statut: "stock",
+  });
+  await apiPost(page.request, "/assignments", {
+    user_id: salarie.id,
+    asset_ids: [ancien.id],
+    cree_par: "informatique",
+    sans_charte: true,
+  });
+
+  const nouveau = await apiPost(page.request, "/assets", {
+    identifiant_interne: `ZZ-TEST-NV-${PASSAGE}-3`,
+    type: "PC portable",
+    marque: "Marque fictive",
+    modele: "Modele F",
+    numero_serie: `ZZ-TEST-SN-NV-${PASSAGE}-3`,
+    statut: "stock",
+  });
+
+  const prepId = await preparerEchangeAssistant(page, playwright, {
+    assistant,
+    salarieExt: ext,
+    ancien,
+    nouveau,
+    suffixe,
+  });
+
+  await page.goto(`/renouveler?preparation=${prepId}`);
+  await expect(page.getByLabel("Zone de signature")).toBeVisible();
+  await page.getByRole("checkbox").check();
+  await signerALaSouris(page);
+
+  // La situation change APRES l'ouverture de l'ecran et la saisie de la signature.
+  await apiPost(page.request, "/assignments", {
+    user_id: tiers.id,
+    asset_ids: [nouveau.id],
+    cree_par: "informatique",
+    sans_charte: true,
+  });
+
+  await page.getByRole("button", { name: "Valider l'échange" }).click();
+
+  const bandeau = page.getByRole("region", { name: `Préparation #${prepId}` });
+  await expect(bandeau).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(1);
+  await expect(bandeau.getByRole("alert")).toContainText("aucune donnée n'a été enregistrée");
+  await expect(page.getByRole("button", { name: `Annuler la préparation #${prepId}` })).toBeVisible();
+  await expect(page.getByLabel("Zone de signature")).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Valider l'échange" })).toHaveCount(0);
+
+  mkdirSync(DOSSIER_CAPTURES, { recursive: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({ path: `${DOSSIER_CAPTURES}/03-refus-au-clic-pc.png`, fullPage: true, animations: "disabled" });
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.screenshot({ path: `${DOSSIER_CAPTURES}/04-refus-au-clic-tablette.png`, fullPage: true, animations: "disabled" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+});
+
+test("Preparation restitution assistant : bandeau temoin, signature depuis /remises, captures et cloture", async ({ page, playwright }) => {
+  const suffixe = "4";
+  const ext = `zz-test-u4-${PASSAGE.toLowerCase()}`;
+  const assistant = await preparerAssistant(page);
+  const salarie = await creerSalarieLie(page, playwright, {
+    assistant,
+    nom: "FICTIF",
+    prenom: "Fanny",
+    matricule: `ZZ-TEST-MAT-${PASSAGE}-6`,
+    ext,
+  });
+
+  const materiel = await apiPost(page.request, "/assets", {
+    identifiant_interne: `ZZ-TEST-REST-${PASSAGE}-4`,
+    type: "Telephone",
+    marque: "Marque fictive",
+    modele: "Modele G",
+    numero_serie: `ZZ-TEST-SN-REST-${PASSAGE}-4`,
+    statut: "stock",
+  });
+  await apiPost(page.request, "/assignments", {
+    user_id: salarie.id,
+    asset_ids: [materiel.id],
+    cree_par: "informatique",
+    sans_charte: true,
+  });
+
+  const prepId = await preparerRestitutionAssistant(page, playwright, {
+    assistant,
+    salarieExt: ext,
+    asset: materiel,
+    suffixe,
+  });
+
+  await page.goto("/remises");
+  const sectionPrep = page.locator("section").filter({ has: page.getByRole("heading", { name: /Préparations en attente de signature/ }) });
+  await expect(sectionPrep).toBeVisible();
+  const ligne = sectionPrep.getByRole("row").filter({ hasText: `ZZ-TEST-REST-${PASSAGE}-4` });
+  await expect(ligne).toBeVisible();
+  await ligne.getByRole("button", { name: "Signer" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/signer/preparation-restitution/${prepId}$`));
+  await expect(page.getByText(`Restitution de matériel - Préparation #${prepId}`)).toBeVisible();
+  await expect(page.getByText(/Témoin : /)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Fanny FICTIF" })).toBeVisible();
+
+  mkdirSync(DOSSIER_CAPTURES, { recursive: true });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({ path: `${DOSSIER_CAPTURES}/05-restitution-preparee-pc.png`, fullPage: true, animations: "disabled" });
+
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await page.screenshot({ path: `${DOSSIER_CAPTURES}/06-restitution-preparee-tablette.png`, fullPage: true, animations: "disabled" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+
+  await page.getByRole("checkbox").check();
+  await signerALaSouris(page);
+  await page.getByRole("button", { name: "Valider et signer" }).click();
+
+  await expect(page.getByRole("heading", { name: "Document signé" })).toBeVisible();
+
+  const matApres = await apiGet(page.request, `/assets/${materiel.id}`);
+  expect(matApres.statut).toBe("rendu");
+
+  const prepsApres = await apiGet(page.request, "/assignments/preparations");
+  expect(prepsApres.some((p) => p.id === prepId)).toBe(false);
+
+  const remises = await apiGet(page.request, `/assignments?user_id=${salarie.id}`);
+  const ouvertes = (Array.isArray(remises) ? remises : remises.items || []).filter(
+    (r) => r.asset_id === materiel.id && r.statut !== "clos" && !r.date_retour,
+  );
+  expect(ouvertes).toHaveLength(0);
 });
