@@ -37,6 +37,7 @@ from app import (  # noqa: E402
     tickets as svc,
 )
 from app.apitoken import ApiAuth  # noqa: E402
+from app.docname import jour_local  # noqa: E402
 from app.models import (  # noqa: E402
     Account,
     ApiDelegation,
@@ -184,7 +185,7 @@ def test_carte_deploiement_general_montre_ticket_nombres_et_effet_et_valide(base
     s = base["session"]
     auth, _ = _assistant(s, {"correctifs_deploiement_ecriture", "correctifs_lecture"}, responsable=base["it"])
     echec_id = base["lignes"][0].id
-    payload = Deploiement(echecs=[echec_id], date_deploiement=date.today(), outil="WSUS", corriges_attendus=2)
+    payload = Deploiement(echecs=[echec_id], date_deploiement=jour_local(), outil="WSUS", corriges_attendus=2)
 
     rep = api_v1_correctifs_appareils.post_deploiement_v1(
         None, payload, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
@@ -224,7 +225,7 @@ def test_carte_deploiement_general_montre_ticket_nombres_et_effet_et_valide(base
 def test_deploiement_general_conflit_409_si_liste_ou_ticket_change_apres_carte(base):
     s = base["session"]
     auth, _ = _assistant(s, {"correctifs_deploiement_ecriture", "correctifs_lecture"}, responsable=base["it"])
-    payload = Deploiement(echecs=[], date_deploiement=date.today(), outil="Intune", corriges_attendus=3)
+    payload = Deploiement(echecs=[], date_deploiement=jour_local(), outil="Intune", corriges_attendus=3)
 
     rep = api_v1_correctifs_appareils.post_deploiement_v1(
         None, payload, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
@@ -264,7 +265,7 @@ def test_deploiement_general_conflit_409_si_liste_ou_ticket_change_apres_carte(b
 
 def test_deploiement_general_refus_droits_et_tickets_interdits(base):
     s = base["session"]
-    payload = Deploiement(echecs=[], date_deploiement=date.today(), outil="WSUS", corriges_attendus=0)
+    payload = Deploiement(echecs=[], date_deploiement=jour_local(), outil="WSUS", corriges_attendus=0)
 
     # Sans correctifs_lecture -> 403
     sans_lec, _ = _assistant(s, {"correctifs_deploiement_ecriture"}, responsable=base["it"])
@@ -313,7 +314,7 @@ def test_carte_deploiement_apercu_echecs_et_compteur_strict(base):
     s.commit()
 
     auth, _ = _assistant(s, {"correctifs_deploiement_ecriture", "correctifs_lecture"}, responsable=base["it"])
-    payload = Deploiement(echecs=[l1.id, l2.id], date_deploiement=date.today(), outil="WSUS", corriges_attendus=0)
+    payload = Deploiement(echecs=[l1.id, l2.id], date_deploiement=jour_local(), outil="WSUS", corriges_attendus=0)
     rep = api_v1_correctifs_appareils.post_deploiement_v1(
         None, payload, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
     )
@@ -332,7 +333,7 @@ def test_carte_deploiement_apercu_echecs_et_compteur_strict(base):
     assert "DEMO-PC-1" not in recap.get("echecs.0", "") + recap.get("echecs.1", "")
 
     # Ancien echec seul non coche -> en_echec = "0"
-    payload_sans_echec = Deploiement(echecs=[], date_deploiement=date.today(), outil="WSUS", corriges_attendus=0)
+    payload_sans_echec = Deploiement(echecs=[], date_deploiement=jour_local(), outil="WSUS", corriges_attendus=0)
     rep_zero = api_v1_correctifs_appareils.post_deploiement_v1(
         None, payload_sans_echec, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
     )
@@ -349,7 +350,7 @@ def test_carte_deploiement_apercu_echecs_et_compteur_strict(base):
         appareils.ajouter(s, base["it"], t_grand.id, scope=GLOBAL, libelle=f"POSTE-{i:02d}", pilote=False)
     s.commit()
     lignes_grand = s.exec(select(TicketCorrectifAppareil).where(TicketCorrectifAppareil.ticket_id == t_grand.id)).all()
-    payload_grand = Deploiement(echecs=[l.id for l in lignes_grand], date_deploiement=date.today(),
+    payload_grand = Deploiement(echecs=[l.id for l in lignes_grand], date_deploiement=jour_local(),
                                 outil="WSUS", corriges_attendus=0)
     rep_grand = api_v1_correctifs_appareils.post_deploiement_v1(
         None, payload_grand, reference=t_grand.reference, dry_run=True, auth=auth, session=s,
@@ -365,7 +366,7 @@ def test_carte_deploiement_apercu_echecs_et_compteur_strict(base):
 def test_deploiement_identifiants_colles_figes_a_la_simulation(base):
     s = base["session"]
     auth, _ = _assistant(s, {"correctifs_deploiement_ecriture", "correctifs_lecture"}, responsable=base["it"])
-    payload = Deploiement(echecs=[], echecs_identifiants="DEMO-PC-1", date_deploiement=date.today(),
+    payload = Deploiement(echecs=[], echecs_identifiants="DEMO-PC-1", date_deploiement=jour_local(),
                           outil="WSUS", corriges_attendus=2)
     rep = api_v1_correctifs_appareils.post_deploiement_v1(
         None, payload, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
@@ -411,7 +412,7 @@ def test_deploiement_ancien_outil_sur_carte_et_conflit_409_si_modifie(base):
     import json
 
     # Outil different -> ancien_outil montre sur la carte
-    payload_diff = Deploiement(echecs=[], date_deploiement=date.today(), outil="WSUS", corriges_attendus=3)
+    payload_diff = Deploiement(echecs=[], date_deploiement=jour_local(), outil="WSUS", corriges_attendus=3)
     rep = api_v1_correctifs_appareils.post_deploiement_v1(
         None, payload_diff, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
     )
@@ -422,7 +423,7 @@ def test_deploiement_ancien_outil_sur_carte_et_conflit_409_si_modifie(base):
     assert recap["ancien_outil"] == "SCCM"
 
     # Meme outil -> ancien_outil absent de la carte
-    payload_meme = Deploiement(echecs=[], date_deploiement=date.today(), outil="SCCM", corriges_attendus=3)
+    payload_meme = Deploiement(echecs=[], date_deploiement=jour_local(), outil="SCCM", corriges_attendus=3)
     rep_meme = api_v1_correctifs_appareils.post_deploiement_v1(
         None, payload_meme, reference=base["t_cor"].reference, dry_run=True, auth=auth, session=s,
     )
