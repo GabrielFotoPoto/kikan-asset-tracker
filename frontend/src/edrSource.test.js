@@ -560,6 +560,10 @@ test("avecVerrouSynchrone : deux appels immediats ne declenchent qu'un seul envo
 
 test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages sans effet et garde informatique", () => {
   const source = readFileSync(join(ici, "pages/SourceEdr.jsx"), "utf-8");
+  const synchro = readFileSync(join(ici, "components/edr/SynchroApiEdr.jsx"), "utf-8");
+  const importCsv = readFileSync(join(ici, "components/edr/ImportCsvEdr.jsx"), "utf-8");
+  const tableSources = readFileSync(join(ici, "components/edr/TableSourcesEdr.jsx"), "utf-8");
+
   assert.match(source, /user\?\.role === "informatique"/);
   assert.match(source, /if \(!autorise\) return null;/);
   assert.match(source, /<Loading/);
@@ -570,11 +574,41 @@ test("SourceEdr.jsx : chargement protege, saisie preservee, retrait reglages san
   assert.match(source, /enregistrerReglagesEdr/);
   assert.match(source, /avecVerrouSynchrone/);
   assert.match(source, /verrouReglagesRef/);
-  assert.match(source, /verrouImportRef/);
-  assert.match(source, /peutLancerApercuEdr/);
   assert.match(source, /option value="api"/);
-  assert.doesNotMatch(source, /type="password"/, "aucun champ de saisie de secret en mode API");
-  assert.doesNotMatch(source, /mode_libelle|note_reglages_api/);
+  assert.match(source, /<SynchroApiEdr\b/);
+  assert.match(source, /<ImportCsvEdr\b/);
+  assert.match(source, /<TableSourcesEdr\b/);
+
+  // Controles deplaces dans les composants extraits (aucun retire ni affaibli).
+  assert.match(importCsv, /avecVerrouSynchrone/);
+  assert.match(importCsv, /verrouImportRef/);
+  assert.match(importCsv, /peutLancerApercuEdr/);
+  assert.match(importCsv, /peutValiderImportEdr/);
+  assert.match(importCsv, /executerAvecRechargementSources/);
+
+  assert.match(synchro, /avecVerrouSynchrone/);
+  assert.match(synchro, /verrouApiRef/);
+  assert.match(synchro, /sonderEtatApiEdr/);
+  assert.match(synchro, /corpsSynchroApiEdr/);
+  assert.match(synchro, /peutTesterOuSynchroniserApi/);
+  assert.match(synchro, /doitDemarrerSondageApi/);
+  assert.match(synchro, /edr-bilan-ou/);
+
+  assert.match(tableSources, /sourcesDuModeEdr/);
+  assert.match(tableSources, /totauxSources/);
+  assert.match(tableSources, /derniereLectureSources/);
+  assert.match(tableSources, /errRechargementSources/);
+  assert.match(tableSources, /onSupprimerSource/);
+
+  for (const [nom, contenu] of [
+    ["SourceEdr.jsx", source],
+    ["SynchroApiEdr.jsx", synchro],
+    ["ImportCsvEdr.jsx", importCsv],
+    ["TableSourcesEdr.jsx", tableSources],
+  ]) {
+    assert.doesNotMatch(contenu, /type="password"/, `aucun champ de saisie de secret en mode API (${nom})`);
+    assert.doesNotMatch(contenu, /mode_libelle|note_reglages_api/, `aucune cle retiree (${nom})`);
+  }
 });
 
 test("E4b : validation reglages mode API (bornes, url_api HTTPS, lire_cves, lire_logiciels) et diff sans inchanges", () => {
