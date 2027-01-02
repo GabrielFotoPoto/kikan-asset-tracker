@@ -21547,7 +21547,7 @@
   "info": {
     "description": "API d'integration de Kikan, pour un outil externe ou un assistant. Authentification par jeton d'API uniquement (en-tete Authorization: Bearer kik_...), cree par l'informatique dans Integrations ; chaque route exige un droit du jeton (x-kikan-droit). Un objet hors du perimetre du jeton repond 404 (refuse dans un lot), sans reveler son existence. Ecritures idempotentes par id_externe, jamais de suppression, lots de 100 elements au plus, simulation avec ?dry_run=1. Les tickets de securite (signale, incident) sont masques en lecture et refuses en ecriture (403). Jeton assistant (usage assistant) : en-tete X-Kikan-Delegation obligatoire, aucune ecriture directe ; une simulation unitaire cree une confirmation que seule la personne qui a delegue la conversation valide dans Kikan. Erreurs : corps {\"detail\": ...} ; en 422, detail est un message ou la liste des erreurs de validation. Ecriture annulee parce qu'une autre etait en cours : 409 (ou element refuse dans un lot) avec code modification_concurrente, rien n'est ecrit, renvoyer la requete. Mode d'emploi : docs/API.md.",
     "title": "Kikan API v1",
-    "version": "1.102.0"
+    "version": "1.103.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -26941,6 +26941,7 @@
     },
     "/v1/edr/reglages": {
       "get": {
+        "description": "Jeton outil a portee globale, droit edr_lecture. La liste comptes_ignores n'est pas renvoyee sur /v1 (consultable a l'ecran uniquement).",
         "operationId": "get_reglages_edr_v1_v1_edr_reglages_get",
         "parameters": [
           {
@@ -27047,7 +27048,7 @@
         "x-kikan-droit": "edr_lecture"
       },
       "put": {
-        "description": "Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. conservation_jours et conservation_sans_lecture_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422). suivre_dernier_utilisateur : coupure (false) seulement par /v1 (l'activation se fait a l'ecran apres confirmation d'information des salaries, 422).",
+        "description": "Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. conservation_jours et conservation_sans_lecture_jours : allongement seulement par /v1 (une baisse se fait a l'ecran, 422). suivre_dernier_utilisateur : coupure (false) seulement par /v1 (l'activation se fait a l'ecran apres confirmation d'information des salaries, 422). comptes_ignores reste accepte en entree (absent de la requete : liste inchangee) mais n'est pas renvoye dans la reponse /v1, simulation comprise.",
         "operationId": "put_reglages_edr_v1_v1_edr_reglages_put",
         "parameters": [
           {

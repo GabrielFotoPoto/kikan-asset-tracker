@@ -133,7 +133,7 @@ export const CATALOGUE_DROITS = [
     modeAssistant: "interdit",
     outilPermis: true,
     rolesAssistant: [],
-    libelle: "Lire les changements proposés par l'EDR : noms de machines et numéros de série (jeton outil, portée globale, lecture tracée)",
+    libelle: "Lire les changements proposés par l'EDR : noms de machines (un nom de mobile peut contenir un nom de personne) et numéros de série (jeton outil, portée globale, lecture tracée)",
     court: "Lire les changements EDR",
   },
 

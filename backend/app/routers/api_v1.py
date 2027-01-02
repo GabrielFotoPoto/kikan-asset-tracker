@@ -82,7 +82,7 @@ router = APIRouter(prefix="/v1", tags=["api-v1"])
 # Version du contrat /v1 (docs/api/openapi-v1.json), distincte de la version de l'application. Majeure : rupture
 # (champ retire, type change, route retiree) ; mineure : ajout compatible ; correctif : documentation seule.
 # La CI (tache "Contrat API v1") refuse une rupture sans montee majeure et un ajout sans montee mineure.
-API_V1_VERSION = "1.102.0"
+API_V1_VERSION = "1.103.0"
 
 
 def _verifier_decalage(v: int) -> int:
@@ -7318,7 +7318,9 @@ _DESCRIPTION_IMPORT_EDR = ("Jeton outil a portee globale, avec edr_ecriture ET e
 
 
 @router.get("/edr/reglages", response_model=edr_import.ReglagesEdrOut,
+            response_model_exclude={"comptes_ignores"},
             summary="Lire les reglages globaux de la source EDR",
+            description="Jeton outil a portee globale, droit edr_lecture. La liste comptes_ignores n'est pas renvoyee sur /v1 (consultable a l'ecran uniquement).",
             responses=_erreurs({403: DROIT_INSUFFISANT}), openapi_extra=_droit("edr_lecture"))
 def get_reglages_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = Depends(get_session)):
     auth.need("edr_lecture")
@@ -7327,11 +7329,14 @@ def get_reglages_edr_v1(auth: ApiAuth = Depends(api_auth), session: Session = De
 
 
 @router.put("/edr/reglages", response_model=edr_import.ReglagesEdrV1Out,
+            response_model_exclude={"comptes_ignores"},
             summary="Modifier les reglages globaux de la source EDR",
             description="Jeton outil a portee globale, droit edr_ecriture. ?dry_run=true valide sans ecrire. "
                         "conservation_jours et conservation_sans_lecture_jours : allongement seulement par /v1 "
                         "(une baisse se fait a l'ecran, 422). suivre_dernier_utilisateur : coupure (false) seulement "
-                        "par /v1 (l'activation se fait a l'ecran apres confirmation d'information des salaries, 422).",
+                        "par /v1 (l'activation se fait a l'ecran apres confirmation d'information des salaries, 422). "
+                        "comptes_ignores reste accepte en entree (absent de la requete : liste inchangee) mais n'est "
+                        "pas renvoye dans la reponse /v1, simulation comprise.",
             responses=_erreurs({403: ECRITURE_REFUSEE, 422: "Reglages invalides, baisse de conservation ou activation dernier utilisateur refusee", 503: LECTURE_503}),
             openapi_extra=_droit("edr_ecriture"))
 def put_reglages_edr_v1(request: Request, data: edr_import.ReglagesEdrIn, dry_run: bool = False,

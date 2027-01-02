@@ -79,7 +79,7 @@ export default {
   "jetons.droit.edr_lecture.court": "Read EDR sources",
   "jetons.droit.edr_ecriture.libelle": "Import EDR CSV files and update settings (tool token, global scope)",
   "jetons.droit.edr_ecriture.court": "Manage EDR sources",
-  "jetons.droit.edr_changements_lecture.libelle": "Read changes proposed by the EDR: machine names and serial numbers (tool token, global scope, audited read)",
+  "jetons.droit.edr_changements_lecture.libelle": "Read changes proposed by the EDR: machine names (a mobile device name may contain a person's name) and serial numbers (tool token, global scope, audited read)",
   "jetons.droit.edr_changements_lecture.court": "Read EDR changes",
   "jetons.droit.chartes_lecture.libelle": "Read IT policies within scope and download normalised PDF (source file reserved for an IT assistant; audited read)",
   "jetons.droit.chartes_lecture.court": "Read policies",

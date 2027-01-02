@@ -79,7 +79,7 @@ export default {
   "jetons.droit.edr_lecture.court": "Lire les sources EDR",
   "jetons.droit.edr_ecriture.libelle": "Importer des fichiers CSV EDR et modifier les réglages (jeton outil, portée globale)",
   "jetons.droit.edr_ecriture.court": "Gérer les sources EDR",
-  "jetons.droit.edr_changements_lecture.libelle": "Lire les changements proposés par l'EDR : noms de machines et numéros de série (jeton outil, portée globale, lecture tracée)",
+  "jetons.droit.edr_changements_lecture.libelle": "Lire les changements proposés par l'EDR : noms de machines (un nom de mobile peut contenir un nom de personne) et numéros de série (jeton outil, portée globale, lecture tracée)",
   "jetons.droit.edr_changements_lecture.court": "Lire les changements EDR",
   "jetons.droit.chartes_lecture.libelle": "Lire les chartes informatiques du périmètre et télécharger leur PDF normalisé (fichier source réservé à un assistant informatique ; lecture tracée)",
   "jetons.droit.chartes_lecture.court": "Lire les chartes",
