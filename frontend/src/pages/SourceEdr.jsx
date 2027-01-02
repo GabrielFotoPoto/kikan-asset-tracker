@@ -18,17 +18,18 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { api, errorText, postForm } from "../api.js";
+import { api, errorText } from "../api.js";
 import { useAuth } from "../auth.jsx";
 import { fusionnerServeurEtSaisie } from "../baisseConservation.js";
 import { useConfirm } from "../components/ConfirmDialog.jsx";
+import ImportCsvEdr from "../components/edr/ImportCsvEdr.jsx";
+import SynchroApiEdr from "../components/edr/SynchroApiEdr.jsx";
+import TableSourcesEdr from "../components/edr/TableSourcesEdr.jsx";
 import CarteParametre from "../components/parametres/CarteParametre.jsx";
 import { Loading, MessageErreur } from "../components/State.jsx";
 import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Bouton from "../components/charte/Bouton.jsx";
 import Champ from "../components/charte/Champ.jsx";
-import Tableau from "../components/charte/Tableau.jsx";
-import { Donnee } from "../donnee.js";
 import {
   BORNES_DERNIER_UTILISATEUR_EDR,
   BORNES_REGLAGES_API_EDR,
@@ -36,39 +37,21 @@ import {
   CHAMPS_REGLAGES_API,
   CHAMPS_REGLAGES_CSV,
   COMPTES_IGNORES_DEFAUT_EDR,
+  MAX_LONGUEUR_MOTIF_OU_EDR,
   MAX_LONGUEUR_URL_API_EDR,
-  NOUVELLE_SOURCE,
-  afficherBadgesCompteApi,
+  MAX_REGLES_OU_EDR,
   avecVerrouSynchrone,
-  champsImportEdr,
-  corpsSynchroApiEdr,
-  estErreurAlerteChangeeApiEdr,
+  correspondanceOuModifiee,
   derniereLectureSources,
-  doitDemarrerSondageApi,
   enregistrerReglagesEdr,
-  etatPartieCompteApi,
   executerAvecRechargementSources,
-  libelleBadgePartieEdr,
-  messageAlerteReductionApi,
-  messageErreurActionApiEdr,
-  messageFinSynchroApi,
-  parserComptesIgnoresEdr,
-  peutLancerApercuEdr,
-  peutTesterOuSynchroniserApi,
-  peutValiderImportEdr,
-  sonderEtatApiEdr,
+  normaliserCorrespondanceOuEdr,
   sourcesAnciennes,
   sourcesDuModeEdr,
-  totauxSources,
-  MAX_LONGUEUR_MOTIF_OU_EDR,
-  MAX_REGLES_OU_EDR,
-  correspondanceOuModifiee,
-  normaliserCorrespondanceOuEdr,
   typesMaterielAffichablesEdr,
   validerCorrespondanceOuEdr,
   validerReglagesDernierUtilisateurEdr,
   validerReglagesEdr,
-  variablesEnvManquantesEdr,
 } from "../edrSource.js";
 import { formaterDateHeure } from "../format.js";
 import { t, tn } from "../i18n.js";
@@ -109,11 +92,6 @@ function formUserDepuisReglages(r) {
   };
 }
 
-function sourceParDefaut(listeSources) {
-  const csv = (listeSources || []).filter((s) => s.mode === "csv");
-  return csv.length === 1 ? String(csv[0].id) : NOUVELLE_SOURCE;
-}
-
 // Reglages de la source d'inventaire et de vulnerabilites (EDR, lot E2b).
 // Reserve au role informatique ; un echec de chargement n'affiche jamais les valeurs par defaut.
 export default function SourceEdr({ setErr, setMsg }) {
@@ -124,9 +102,6 @@ export default function SourceEdr({ setErr, setMsg }) {
   const verrouReglagesRef = useRef(false);
   const verrouOuRef = useRef(false);
   const verrouUserRef = useRef(false);
-  const verrouImportRef = useRef(false);
-  const verrouApiRef = useRef(false);
-  const sondageCtrlRef = useRef(null);
 
   const [etat, setEtat] = useState("chargement"); // "chargement" | "pret" | "erreur"
   const [errChargement, setErrChargement] = useState(null);
@@ -152,67 +127,11 @@ export default function SourceEdr({ setErr, setMsg }) {
   const [sources, setSources] = useState([]);
   const [errRechargementSources, setErrRechargementSources] = useState(null);
   const [rechargementOccupe, setRechargementOccupe] = useState(false);
-  const [fichier, setFichier] = useState(null);
-  const [importCfg, setImportCfg] = useState({ source: NOUVELLE_SOURCE, nom: "", confirmer: false });
-  const [apercu, setApercu] = useState(null);
-  const [errImport, setErrImport] = useState(null);
-  const [importOccupe, setImportOccupe] = useState(false);
-
-  const [actionApiOccupe, setActionApiOccupe] = useState(false);
-  const [testApiOccupe, setTestApiOccupe] = useState(false);
-  const [msgApi, setMsgApi] = useState(null);
-  const [errApi, setErrApi] = useState(null);
 
   const autorise = user?.role === "informatique";
   const charge = etat === "pret" && reglagesServeur !== null && form !== null;
 
-  const arreterSondage = () => {
-    if (sondageCtrlRef.current) {
-      sondageCtrlRef.current.abort();
-      sondageCtrlRef.current = null;
-    }
-  };
-
-  const demarrerSondageEtatApi = ({ avecMessageFin = false, dernierEssaiAvant = null } = {}) => {
-    arreterSondage();
-    const ctrl = new AbortController();
-    sondageCtrlRef.current = ctrl;
-    sonderEtatApiEdr({
-      lireEtat: () => api.get("/edr/api/etat"),
-      onEtat: (maj) => setEtatApi(maj),
-      onTermine: async (maj) => {
-        if (sondageCtrlRef.current === ctrl) sondageCtrlRef.current = null;
-        try {
-          await rechargerSources();
-        } catch (ex) {
-          setErrRechargementSources(errorText(ex));
-        }
-        if (avecMessageFin) {
-          const retour = messageFinSynchroApi(maj, dernierEssaiAvant);
-          if (retour?.type === "ok") {
-            setErrApi(null);
-            setMsgApi(retour.texte);
-          } else if (retour?.type === "erreur") {
-            setMsgApi(null);
-            setErrApi(retour.texte);
-          } else {
-            setMsgApi(null);
-            setErrApi(null);
-          }
-        }
-      },
-      onErreur: () => {
-        if (sondageCtrlRef.current === ctrl) sondageCtrlRef.current = null;
-        setEtatApi((prev) => (prev ? { ...prev, en_cours: false } : prev));
-        setMsgApi(null);
-        setErrApi(t("jetons.edr.api_sondage_interrompu"));
-      },
-      signal: ctrl.signal,
-    });
-  };
-
   const chargerTout = async () => {
-    arreterSondage();
     setEtat("chargement");
     setErrChargement(null);
     try {
@@ -242,11 +161,7 @@ export default function SourceEdr({ setErr, setMsg }) {
       setUserErr(null);
       setSources(srcs);
       setErrRechargementSources(null);
-      setImportCfg((cur) => ({ ...cur, source: sourceParDefaut(srcs) }));
       setEtat("pret");
-      if (doitDemarrerSondageApi({ etatApi: apiEtat })) {
-        demarrerSondageEtatApi({ avecMessageFin: false });
-      }
     } catch (ex) {
       setErrChargement(errorText(ex));
       setEtat("erreur");
@@ -259,12 +174,6 @@ export default function SourceEdr({ setErr, setMsg }) {
     const srcs = await api.get("/edr/sources");
     setSources(srcs);
     setErrRechargementSources(null);
-    setImportCfg((cur) => {
-      if (cur.source !== NOUVELLE_SOURCE && !srcs.some((s) => String(s.id) === String(cur.source))) {
-        return { ...cur, source: sourceParDefaut(srcs), confirmer: false };
-      }
-      return cur;
-    });
   };
 
   const reessayerRechargementSources = async () => {
@@ -281,7 +190,6 @@ export default function SourceEdr({ setErr, setMsg }) {
 
   useEffect(() => {
     if (autorise) chargerTout();
-    return () => arreterSondage();
   }, [autorise]);
 
   useEffect(() => {
@@ -375,9 +283,6 @@ export default function SourceEdr({ setErr, setMsg }) {
         try {
           const apiEtat = await api.get("/edr/api/etat");
           setEtatApi(apiEtat);
-          if (doitDemarrerSondageApi({ etatApi: apiEtat })) {
-            demarrerSondageEtatApi({ avecMessageFin: false });
-          }
         } catch {
           // Etat API rafraichi au prochain chargement ou clic.
         }
@@ -393,79 +298,7 @@ export default function SourceEdr({ setErr, setMsg }) {
     setErreursChamps({});
   };
 
-  const envoyerImport = (chemin, file, cfg, attendu = null) => {
-    const fd = new FormData();
-    Object.entries(champsImportEdr(cfg, attendu)).forEach(([k, v]) => fd.append(k, v));
-    fd.append("file", file);
-    return postForm(chemin, fd);
-  };
-
-  const perimerApercu = () => setApercu((vu) => (vu ? { ...vu, empreinte: null } : null));
-
-  const choisirFichier = (file) => {
-    setFichier(file);
-    setApercu(null);
-    setErrImport(null);
-    setImportCfg((cur) => ({ ...cur, confirmer: false }));
-  };
-
   const listeDesynchronisee = Boolean(errRechargementSources);
-
-  const lancerApercu = async () => {
-    if (!peutLancerApercuEdr(fichier, { occupe: importOccupe, listeDesynchronisee })) return;
-    await avecVerrouSynchrone(verrouImportRef, async () => {
-      setErrImport(null);
-      setErr(null);
-      setMsg(null);
-      setImportOccupe(true);
-      try {
-        const vu = await envoyerImport("/edr/import/apercu", fichier, { ...importCfg, confirmer: false });
-        setApercu(vu);
-        setImportCfg((cur) => ({
-          ...cur,
-          source: vu.source?.id ? String(vu.source.id) : NOUVELLE_SOURCE,
-          nom: vu.source?.id ? "" : (cur.nom || vu.source?.nom || ""),
-          confirmer: false,
-        }));
-      } catch (ex) {
-        setErrImport(errorText(ex));
-        setApercu(null);
-      } finally {
-        setImportOccupe(false);
-      }
-    });
-  };
-
-  const validerImport = async () => {
-    if (!fichier || !apercu?.empreinte || importOccupe || listeDesynchronisee) return;
-    await avecVerrouSynchrone(verrouImportRef, async () => {
-      setErrImport(null);
-      setErrRechargementSources(null);
-      setErr(null);
-      setMsg(null);
-      setImportOccupe(true);
-      try {
-        const { resultat: fait, erreurRechargement } = await executerAvecRechargementSources(
-          () => envoyerImport("/edr/import", fichier, importCfg, apercu.empreinte),
-          rechargerSources,
-        );
-        setApercu(null);
-        setFichier(null);
-        setImportCfg((cur) => ({
-          source: fait.source?.id ? String(fait.source.id) : cur.source,
-          nom: "",
-          confirmer: false,
-        }));
-        setMsg(tn("jetons.edr.msg_import_ok", fait.compte.lues, { nom: fait.source.nom }));
-        if (erreurRechargement) setErrRechargementSources(errorText(erreurRechargement));
-      } catch (ex) {
-        setErrImport(errorText(ex));
-        perimerApercu();
-      } finally {
-        setImportOccupe(false);
-      }
-    });
-  };
 
   const supprimerSource = async (src) => {
     const ok = await confirm({
@@ -494,103 +327,14 @@ export default function SourceEdr({ setErr, setMsg }) {
     }
   };
 
-  const testerConnexionApi = async () => {
-    await avecVerrouSynchrone(verrouApiRef, async () => {
-      setErrApi(null);
-      setMsgApi(null);
-      setActionApiOccupe(true);
-      setTestApiOccupe(true);
-      try {
-        const res = await api.post("/edr/api/tester");
-        if (res.ok) {
-          setMsgApi(t("jetons.edr.api_test_ok", {
-            cves: res.etat_cves === "non_lue" ? t("jetons.edr.api_non_lue") : t("jetons.edr.api_lue"),
-            logiciels: res.etat_logiciels === "non_lue" ? t("jetons.edr.api_non_lue") : t("jetons.edr.api_lue"),
-          }));
-        } else {
-          setErrApi(t("jetons.edr.api_test_echec", { motif: res.motif || "" }));
-        }
-      } catch (ex) {
-        setErrApi(messageErreurActionApiEdr(ex, "tester"));
-      } finally {
-        setTestApiOccupe(false);
-        setActionApiOccupe(false);
-      }
-    });
-  };
-
-  const lancerSynchroApi = async (confirmerDisparitions = false, alerteVue = null) => {
-    const corps = corpsSynchroApiEdr(confirmerDisparitions, alerteVue);
-    if (!corps) return;
-    await avecVerrouSynchrone(verrouApiRef, async () => {
-      setErrApi(null);
-      setMsgApi(null);
-      setActionApiOccupe(true);
-      const dernierEssaiAvant = etatApi?.dernier_essai_le ?? null;
-      try {
-        await api.post("/edr/api/synchroniser", corps);
-        setEtatApi((prev) => (prev ? { ...prev, en_cours: true } : prev));
-        demarrerSondageEtatApi({ avecMessageFin: true, dernierEssaiAvant });
-      } catch (ex) {
-        setErrApi(messageErreurActionApiEdr(ex, "synchroniser"));
-        if (estErreurAlerteChangeeApiEdr(ex)) {
-          try {
-            const maj = await api.get("/edr/api/etat");
-            setEtatApi(maj);
-          } catch {
-            // L'erreur 409 reste affichee meme si le rechargement de l'etat echoue.
-          }
-        } else if (doitDemarrerSondageApi({ erreur: ex })) {
-          setEtatApi((prev) => (prev ? { ...prev, en_cours: true } : prev));
-          demarrerSondageEtatApi({ avecMessageFin: false });
-        }
-      } finally {
-        setActionApiOccupe(false);
-      }
-    });
-  };
-
-  const confirmerRemplacementApi = async () => {
-    const alerteVue = etatApi?.alerte_reduction;
-    if (!alerteVue) return;
-    const detail = messageAlerteReductionApi(alerteVue);
-    const ok = await confirm({
-      title: t("jetons.edr.api_confirm_remplacement_titre"),
-      message: t("jetons.edr.api_confirm_remplacement_msg", { detail }),
-      confirmLabel: t("jetons.edr.api_confirm_remplacement_btn"),
-      danger: true,
-    });
-    if (!ok) return;
-    await lancerSynchroApi(true, alerteVue);
-  };
-
   const modeApi = form.mode === "api";
   const modeEnregistre = reglagesServeur.mode === "api" ? "api" : "csv";
   const reglagesModifies = estModifie(refReglages, form);
-  const varsManquantes = variablesEnvManquantesEdr(etatApi);
-  const peutActionsApi = peutTesterOuSynchroniserApi(reglagesServeur, etatApi, {
-    modifie: reglagesModifies,
-    occupe: actionApiOccupe,
-  });
 
-  const sourcesCsv = sources.filter((s) => s.mode === "csv");
   const sourcesMode = sourcesDuModeEdr(sources, modeEnregistre);
   const derniereLecture = derniereLectureSources(sourcesMode)
     || (modeEnregistre === "api" ? etatApi?.derniere_lecture_le || null : null);
   const anciennes = sourcesAnciennes(sourcesMode, reglagesServeur.seuil_alerte_heures);
-  const totaux = totauxSources(sourcesMode);
-  const actives = Math.max(0, totaux.nb_machines - totaux.nb_disparues);
-  const c = apercu?.compte;
-  const peutApercu = peutLancerApercuEdr(fichier, { occupe: importOccupe, listeDesynchronisee });
-  const validePourEnvoi = peutValiderImportEdr(apercu, importCfg, { listeDesynchronisee });
-
-  const statutApiBadge = () => {
-    if (etatApi?.en_cours) return { ton: "info", libelle: t("jetons.edr.api_statut_en_cours") };
-    if (etatApi?.dernier_statut === "ok") return { ton: "ok", libelle: t("jetons.edr.api_statut_ok") };
-    if (etatApi?.dernier_statut === "a_confirmer") return { ton: "attention", libelle: t("jetons.edr.api_statut_a_confirmer") };
-    if (etatApi?.dernier_statut === "erreur") return { ton: "danger", libelle: t("jetons.edr.api_statut_erreur") };
-    return { ton: "neutre", libelle: t("jetons.edr.api_statut_aucun") };
-  };
 
   const basculerTypeSuivi = (typeId) => {
     setForm((prev) => {
@@ -664,44 +408,6 @@ export default function SourceEdr({ setErr, setMsg }) {
       }
     });
   };
-
-  const colonnesSources = [
-    { cle: "nom", titre: t("jetons.edr.col_nom"), classe: "k-edr-col-nom", rendu: (s) => <Donnee>{s.nom}</Donnee> },
-    { cle: "derniere_lecture_le", titre: t("jetons.edr.col_derniere_lecture"), rendu: (s) => formaterDateHeure(s.derniere_lecture_le, t("jetons.edr.aucun_import")) },
-    { cle: "nb_machines", titre: t("jetons.edr.col_machines"), classe: "k-nombre", rendu: (s) => `${Math.max(0, s.nb_machines - s.nb_disparues)} / ${s.nb_machines}` },
-    {
-      cle: "nb_cves",
-      titre: t("jetons.edr.col_cves"),
-      classe: "k-nombre",
-      rendu: (s) => (s.mode === "api" && etatApi?.etat_cves === "non_lue" ? t("jetons.edr.api_non_lue") : s.nb_cves),
-    },
-    {
-      cle: "nb_logiciels",
-      titre: t("jetons.edr.col_logiciels"),
-      classe: "k-nombre",
-      rendu: (s) => (s.mode === "api" && etatApi?.etat_logiciels === "non_lue" ? t("jetons.edr.api_non_lue") : s.nb_logiciels),
-    },
-    {
-      cle: "actions",
-      titre: t("jetons.edr.col_actions"),
-      classe: "k-actions",
-      rendu: (s) => (
-        <Bouton variante="danger-discret" className="k-edr-btn-supprimer" onClick={() => supprimerSource(s)}>
-          {t("jetons.edr.btn_supprimer")}
-        </Bouton>
-      ),
-    },
-  ];
-
-  const badgeApi = statutApiBadge();
-  const etatCvesCompte = etatPartieCompteApi(etatApi, "cves");
-  const etatLogicielsCompte = etatPartieCompteApi(etatApi, "logiciels");
-  const cvesTuile = modeEnregistre === "api" && etatApi?.etat_cves === "non_lue"
-    ? t("jetons.edr.api_non_lue")
-    : totaux.nb_cves;
-  const logicielsTuile = modeEnregistre === "api" && etatApi?.etat_logiciels === "non_lue"
-    ? t("jetons.edr.api_non_lue")
-    : totaux.nb_logiciels;
 
   return (
     <>
@@ -1165,323 +871,35 @@ export default function SourceEdr({ setErr, setMsg }) {
       })()}
 
       {modeApi ? (
-        <CarteParametre
-          titre={t("jetons.edr.carte_api_titre")}
-          aide={t("jetons.edr.carte_api_aide")}
-        >
-          <div className="k-edr-api-config" role="region" aria-label={t("jetons.edr.api_config_titre")}>
-            <div className="k-edr-api-config-ligne">
-              <span>{t("jetons.edr.api_config_hote")}</span>
-              <BadgeStatut ton={etatApi?.hote_autorise_configure ? "ok" : "danger"}>
-                {etatApi?.hote_autorise_configure ? t("jetons.edr.api_config_oui") : t("jetons.edr.api_config_non")}
-              </BadgeStatut>
-            </div>
-            <div className="k-edr-api-config-ligne">
-              <span>{t("jetons.edr.api_config_secrets")}</span>
-              <BadgeStatut ton={etatApi?.secrets_configures ? "ok" : "danger"}>
-                {etatApi?.secrets_configures ? t("jetons.edr.api_config_oui") : t("jetons.edr.api_config_non")}
-              </BadgeStatut>
-            </div>
-          </div>
-
-          {varsManquantes.length > 0 && (
-            <p className="k-encadre attention" role="alert">
-              {t("jetons.edr.api_config_manquante", { vars: varsManquantes.join(", ") })}
-            </p>
-          )}
-
-          {varsManquantes.length === 0 && reglagesModifies && (
-            <p className="k-aide" role="status">{t("jetons.edr.api_enregistrer_avant_action")}</p>
-          )}
-
-          {varsManquantes.length === 0 && !reglagesModifies && (!reglagesServeur.actif || !reglagesServeur.url_api) && (
-            <p className="k-aide" role="status">{t("jetons.edr.api_config_inactif_ou_url")}</p>
-          )}
-
-          <div className="k-rangee">
-            <Bouton onClick={testerConnexionApi} disabled={!peutActionsApi}>
-              {t("jetons.edr.btn_tester_connexion")}
-            </Bouton>
-            <Bouton variante="principal" onClick={() => lancerSynchroApi(false)} disabled={!peutActionsApi}>
-              {t("jetons.edr.btn_synchroniser")}
-            </Bouton>
-          </div>
-
-          {testApiOccupe && <p className="muted" role="status">{t("jetons.edr.api_test_en_cours")}</p>}
-          {etatApi?.en_cours && <p className="muted" role="status">{t("jetons.edr.api_sync_en_cours")}</p>}
-          {msgApi && <p className="k-encadre ok" role="status">{msgApi}</p>}
-          {errApi && <p className="k-encadre danger" role="alert">{errApi}</p>}
-
-          {etatApi && (
-            <div className="k-edr-apercu" role="region" aria-label={t("jetons.edr.api_etat_titre")}>
-              <div className="k-edr-api-etat-entete">
-                <h4>{t("jetons.edr.api_etat_titre")}</h4>
-                <BadgeStatut ton={badgeApi.ton}>{badgeApi.libelle}</BadgeStatut>
-              </div>
-
-              <p className="k-aide k-edr-prop-p">
-                {t("jetons.edr.api_derniere_lecture")} :{" "}
-                {etatApi.derniere_lecture_le ? formaterDateHeure(etatApi.derniere_lecture_le) : t("jetons.edr.api_statut_aucun")}
-              </p>
-
-              {afficherBadgesCompteApi(etatApi) && (
-                <>
-                  {etatApi.dernier_statut === "a_confirmer" && (
-                    <p className="k-aide k-edr-prop-p k-espace-haut">
-                      <strong>{t("jetons.edr.api_lecture_recue_non_enregistree")}</strong>
-                    </p>
-                  )}
-                  <div className="k-badges k-espace-haut" role="status">
-                    <BadgeStatut ton="info">{tn("jetons.edr.nb_lues", etatApi.compte.lues)}</BadgeStatut>
-                    <BadgeStatut ton="ok">{tn("jetons.edr.nb_nouvelles", etatApi.compte.nouvelles)}</BadgeStatut>
-                    <BadgeStatut ton="neutre">{tn("jetons.edr.nb_maj", etatApi.compte.mises_a_jour)}</BadgeStatut>
-                    <BadgeStatut ton={etatApi.compte.disparues > 0 ? "attention" : "neutre"}>
-                      {tn("jetons.edr.nb_disparues", etatApi.compte.disparues)}
-                    </BadgeStatut>
-                    {etatApi.compte.reapparues > 0 && (
-                      <BadgeStatut ton="ok">{tn("jetons.edr.nb_reapparues", etatApi.compte.reapparues)}</BadgeStatut>
-                    )}
-                    <BadgeStatut ton={etatCvesCompte === "non_lue" ? "neutre" : "info"}>
-                      {libelleBadgePartieEdr("cves", etatCvesCompte, etatApi.compte.cves)}
-                    </BadgeStatut>
-                    {etatApi.compte.cves_ignorees > 0 && (
-                      <BadgeStatut ton="attention">{tn("jetons.edr.nb_cves_ignorees", etatApi.compte.cves_ignorees)}</BadgeStatut>
-                    )}
-                    <BadgeStatut ton="neutre">
-                      {libelleBadgePartieEdr("logiciels", etatLogicielsCompte, etatApi.compte.logiciels)}
-                    </BadgeStatut>
-                    {etatApi.compte.sans_date > 0 && (
-                      <BadgeStatut ton="attention">{tn("jetons.edr.nb_sans_date", etatApi.compte.sans_date)}</BadgeStatut>
-                    )}
-                  </div>
-                </>
-              )}
-
-              <div className="k-edr-api-details">
-                {etatApi.dernier_essai_le && (
-                  <p className="k-aide k-edr-prop-p">
-                    {t("jetons.edr.api_dernier_essai")} : {formaterDateHeure(etatApi.dernier_essai_le)}
-                  </p>
-                )}
-                {etatApi.prochain_essai_le && (
-                  <p className="k-aide k-edr-prop-p">
-                    {t("jetons.edr.api_prochain_essai")} : {formaterDateHeure(etatApi.prochain_essai_le)}
-                  </p>
-                )}
-                {etatApi.cves_machine_inconnue !== null && etatApi.cves_machine_inconnue !== undefined && etatCvesCompte !== "non_lue" && (
-                  <p className="k-aide k-edr-prop-p">
-                    {t("jetons.edr.api_cves_machine_inconnue")} : {etatApi.cves_machine_inconnue}
-                  </p>
-                )}
-                {etatApi.logiciels_machine_inconnue !== null && etatApi.logiciels_machine_inconnue !== undefined && etatLogicielsCompte !== "non_lue" && (
-                  <p className="k-aide k-edr-prop-p">
-                    {t("jetons.edr.api_logiciels_machine_inconnue")} : {etatApi.logiciels_machine_inconnue}
-                  </p>
-                )}
-                {etatApi.ou_avec_unite !== null && etatApi.ou_avec_unite !== undefined
-                  && etatApi.ou_reconnues !== null && etatApi.ou_reconnues !== undefined
-                  && etatApi.ou_sans_unite !== null && etatApi.ou_sans_unite !== undefined && (
-                  <>
-                    <p className="k-edr-bilan-ou" data-testid="edr-bilan-ou">
-                      <strong>{t("jetons.edr.api_ou_bilan_titre")}</strong>
-                      <span>{tn("jetons.edr.api_ou_avec_unite", etatApi.ou_avec_unite)}</span>
-                      <span className="k-edr-bilan-ou-sep">-</span>
-                      <span>{tn("jetons.edr.api_ou_reconnues", etatApi.ou_reconnues)}</span>
-                      <span className="k-edr-bilan-ou-sep">-</span>
-                      <span>{t("jetons.edr.api_ou_sans_unite", { n: etatApi.ou_sans_unite })}</span>
-                    </p>
-                    {etatApi.ou_avec_unite > 0
-                      && etatApi.ou_reconnues === 0
-                      && (reglagesServeur?.correspondance_ou?.length || 0) > 0 && (
-                      <p className="k-encadre attention k-edr-prop-p" role="status">
-                        {t("jetons.edr.api_ou_aucune_reconnue")}
-                      </p>
-                    )}
-                  </>
-                )}
-                {etatApi.dernier_motif && etatApi.dernier_statut === "erreur" && (
-                  <p className="k-encadre danger k-edr-prop-p" role="alert">
-                    <strong>{t("jetons.edr.api_motif_echec")} :</strong> {etatApi.dernier_motif}
-                  </p>
-                )}
-              </div>
-
-              {etatApi.dernier_statut === "a_confirmer" && etatApi.alerte_reduction && (
-                <div className="k-encadre attention k-edr-api-confirmer" role="alert">
-                  <p className="k-edr-prop-p"><strong>{t("jetons.edr.api_a_confirmer_titre")}</strong></p>
-                  <p className="k-edr-prop-p">{messageAlerteReductionApi(etatApi.alerte_reduction)}</p>
-                  <p className="k-aide k-edr-prop-p">{t("jetons.edr.api_a_confirmer_aide")}</p>
-                  <div className="k-rangee">
-                    <Bouton variante="danger" onClick={confirmerRemplacementApi} disabled={!peutActionsApi}>
-                      {t("jetons.edr.api_btn_confirmer_remplacement")}
-                    </Bouton>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </CarteParametre>
+        <SynchroApiEdr
+          reglagesServeur={reglagesServeur}
+          etatApi={etatApi}
+          onEtatApiChange={setEtatApi}
+          onRechargerSources={rechargerSources}
+          onErreurRechargementSources={setErrRechargementSources}
+          reglagesModifies={reglagesModifies}
+          avecTestConnexion
+        />
       ) : (
-        <CarteParametre
-          titre={t("jetons.edr.carte_import_titre")}
-          aide={t("jetons.edr.carte_import_aide")}
-        >
-        <p className="k-aide">{t("jetons.edr.colonnes_aide")}</p>
-        <p className="k-aide">{t("jetons.edr.colonnes_ignorees_note")}</p>
-
-        <div className="k-grille-form">
-          <Champ
-            libelle={t("jetons.edr.champ_source")}
-            element="select"
-            value={importCfg.source}
-            disabled={importOccupe}
-            onChange={(e) => {
-              setImportCfg((cur) => ({ ...cur, source: e.target.value, nom: "", confirmer: false }));
-              perimerApercu();
-            }}
-          >
-            <option value={NOUVELLE_SOURCE}>{t("jetons.edr.nouvelle_source")}</option>
-            {sourcesCsv.map((s) => (
-              <option key={s.id} value={String(s.id)}>{s.nom}</option>
-            ))}
-          </Champ>
-          {importCfg.source === NOUVELLE_SOURCE && (
-            <Champ
-              libelle={t("jetons.edr.champ_nom_source")}
-              aide={t("jetons.edr.aide_nom_source")}
-              maxLength={120}
-              value={importCfg.nom}
-              disabled={importOccupe}
-              onChange={(e) => {
-                setImportCfg((cur) => ({ ...cur, nom: e.target.value, confirmer: false }));
-                perimerApercu();
-              }}
-            />
-          )}
-        </div>
-
-        <div className="k-rangee">
-          <label className={`k-btn k-btn-secondaire k-depot${importOccupe ? " k-depot-occupe" : ""}`}>
-            <input
-              type="file"
-              className="visually-hidden"
-              disabled={importOccupe}
-              accept=".csv,text/csv"
-              aria-label={t("jetons.edr.fichier_aria")}
-              onChange={(e) => { choisirFichier(e.target.files[0] || null); e.target.value = ""; }}
-            />
-            {t("jetons.edr.choisir_fichier")}
-          </label>
-          <a href="/modele-source-edr.csv" download>{t("jetons.edr.telecharger_modele")}</a>
-          {fichier && <span className="k-coupe">{fichier.name}</span>}
-        </div>
-
-        <div className="k-rangee">
-          <Bouton onClick={lancerApercu} disabled={!peutApercu}>
-            {t("jetons.edr.btn_apercu")}
-          </Bouton>
-          <Bouton variante="principal" onClick={validerImport} disabled={!validePourEnvoi || importOccupe}>
-            {t("jetons.edr.btn_valider")}
-          </Bouton>
-        </div>
-
-        {importOccupe && <p className="muted" role="status">{t("jetons.edr.import_en_cours")}</p>}
-        {errImport && <p className="k-encadre danger" role="alert">{errImport}</p>}
-
-        {apercu && c && (
-          <div className="k-edr-apercu" role="region" aria-label={t("jetons.edr.apercu_titre")}>
-            <h4>{t("jetons.edr.apercu_titre")}</h4>
-            <div className="k-badges" role="status">
-              <BadgeStatut ton="info">{tn("jetons.edr.nb_lues", c.lues)}</BadgeStatut>
-              <BadgeStatut ton="ok">{tn("jetons.edr.nb_nouvelles", c.nouvelles)}</BadgeStatut>
-              <BadgeStatut ton="neutre">{tn("jetons.edr.nb_maj", c.mises_a_jour)}</BadgeStatut>
-              <BadgeStatut ton={c.disparues > 0 ? "attention" : "neutre"}>{tn("jetons.edr.nb_disparues", c.disparues)}</BadgeStatut>
-              {c.reapparues > 0 && <BadgeStatut ton="ok">{tn("jetons.edr.nb_reapparues", c.reapparues)}</BadgeStatut>}
-              <BadgeStatut ton="info">{tn("jetons.edr.nb_cves", c.cves)}</BadgeStatut>
-              {c.cves_ignorees > 0 && <BadgeStatut ton="attention">{tn("jetons.edr.nb_cves_ignorees", c.cves_ignorees)}</BadgeStatut>}
-              <BadgeStatut ton="neutre">{tn("jetons.edr.nb_logiciels", c.logiciels)}</BadgeStatut>
-              {c.colonnes_ignorees > 0 && <BadgeStatut ton="neutre">{tn("jetons.edr.nb_colonnes_ignorees", c.colonnes_ignorees)}</BadgeStatut>}
-              {c.sans_date > 0 && <BadgeStatut ton="attention">{tn("jetons.edr.nb_sans_date", c.sans_date)}</BadgeStatut>}
-            </div>
-
-            {apercu.alerte_reduction && (
-              <p className="k-encadre attention k-espace-haut" role="alert">
-                {apercu.alerte_reduction.code === "fichier_vide"
-                  ? tn("jetons.edr.alerte_reduction_vide", apercu.alerte_reduction.disparues, {
-                    actives: apercu.alerte_reduction.actives,
-                  })
-                  : tn("jetons.edr.alerte_reduction_chute", apercu.alerte_reduction.disparues, {
-                    actives: apercu.alerte_reduction.actives,
-                  })}
-              </p>
-            )}
-
-            {apercu.confirmation_requise && (
-              <label className="k-case k-encadre attention k-espace-haut">
-                <input
-                  type="checkbox"
-                  checked={importCfg.confirmer}
-                  onChange={(e) => setImportCfg((cur) => ({ ...cur, confirmer: e.target.checked }))}
-                />
-                <span>{tn("jetons.edr.confirmer_disparitions", c.disparues)}</span>
-              </label>
-            )}
-
-            {importCfg.source === NOUVELLE_SOURCE && !importCfg.nom.trim() && (
-              <p className="k-aide k-espace-haut">{t("jetons.edr.nom_requis_pour_valider")}</p>
-            )}
-            {!apercu.empreinte && (
-              <p className="k-aide k-espace-haut">{t("jetons.edr.apercu_a_relancer")}</p>
-            )}
-          </div>
-        )}
-      </CarteParametre>
+        <ImportCsvEdr
+          sources={sources}
+          listeDesynchronisee={listeDesynchronisee}
+          onRechargerSources={rechargerSources}
+          onErreurRechargementSources={setErrRechargementSources}
+          setErr={setErr}
+          setMsg={setMsg}
+        />
       )}
 
-      <CarteParametre titre={t("jetons.edr.carte_etat_titre")}>
-        {errRechargementSources && (
-          <div className="k-encadre attention k-edr-rechargement" role="alert">
-            <span>{t("jetons.edr.erreur_rechargement_sources", { detail: errRechargementSources })}</span>
-            <Bouton onClick={reessayerRechargementSources} disabled={rechargementOccupe}>
-              {t("jetons.edr.reessayer")}
-            </Bouton>
-          </div>
-        )}
-        <div className="k-edr-tuiles">
-          <div className="k-edr-tuile">
-            <span className="k-edr-tuile-valeur">
-              {derniereLecture ? formaterDateHeure(derniereLecture) : t("jetons.edr.aucun_import")}
-            </span>
-            <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_derniere_lecture")}</span>
-          </div>
-          <div className="k-edr-tuile">
-            <span className="k-edr-tuile-valeur">{actives}</span>
-            <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_actives")}</span>
-          </div>
-          <div className="k-edr-tuile">
-            <span className="k-edr-tuile-valeur">{totaux.nb_disparues}</span>
-            <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_machines_disparues")}</span>
-          </div>
-          <div className="k-edr-tuile">
-            <span className="k-edr-tuile-valeur">{cvesTuile}</span>
-            <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_cves")}</span>
-          </div>
-          <div className="k-edr-tuile">
-            <span className="k-edr-tuile-valeur">{logicielsTuile}</span>
-            <span className="k-edr-tuile-libelle">{t("jetons.edr.tuile_logiciels")}</span>
-          </div>
-        </div>
-        <p className="k-aide">{t("jetons.edr.mention_minimisation")}</p>
-        <Tableau
-          legende={t("jetons.edr.sources_legende")}
-          legendeMasquee
-          colonnes={colonnesSources}
-          lignes={sources}
-          cleLigne={(s) => s.id}
-          empilable
-          vide={t("jetons.edr.sources_vide")}
-        />
-      </CarteParametre>
+      <TableSourcesEdr
+        sources={sources}
+        mode={modeEnregistre}
+        etatApi={etatApi}
+        errRechargementSources={errRechargementSources}
+        rechargementOccupe={rechargementOccupe}
+        onReessayerRechargement={reessayerRechargementSources}
+        onSupprimerSource={supprimerSource}
+      />
     </>
   );
 }
