@@ -108,11 +108,13 @@ export default function Renouveler() {
   const [err, setErr] = useState(null);
   const [errEnvoi, setErrEnvoi] = useState(null);   // erreur de soumission seule : seule elle declenche le focus
   const [champErr, setChampErr] = useState(null);
+  const [rechargementEchoue, setRechargementEchoue] = useState(false);
   useFocusErreur(errEnvoi, champErr);
 
   const chargerPreparation = () => {
     if (!prepId) return Promise.resolve();
     return api.get(`/assignments/preparations/${prepId}`).then((p) => {
+      setRechargementEchoue(false);
       setPrepData(p);
       setCharte(!!p.joindre_charte);
       setNote(p.note || "");
@@ -130,6 +132,7 @@ export default function Renouveler() {
   };
 
   useEffect(() => {
+    setRechargementEchoue(false);
     if (prepId) {
       chargerPreparation();
       api.get("/auth/me").then((a) => setTemoin(a.username || "")).catch(() => {});
@@ -197,7 +200,14 @@ export default function Renouveler() {
       const m = errorText(ex);
       if (prepId && ex?.status === 409) {
         const p = await chargerPreparation();
-        if (!p || p.situation_valide === false || p.statut !== "a_signer") {
+        if (!p) {
+          setRechargementEchoue(true);
+          setErr(m);
+          setErrEnvoi(m);
+          setChampErr(champErreur(ex));
+          return;
+        }
+        if (p.situation_valide === false || p.statut !== "a_signer") {
           setErr(null);
           setErrEnvoi(null);
           return;
@@ -354,13 +364,15 @@ export default function Renouveler() {
             <h2 id="titre-salarie">{s.prenom} {s.nom}</h2>
             <p className="muted">{[s.matricule && t("materiel.renouveler.matricule", { matricule: s.matricule }), s.entite, s.service].filter(Boolean).join(" - ")}</p>
             {prepData ? (
-              <Tableau
-                legende={t("materiel.renouveler.preparation_tableau_legende")}
-                colonnes={colonnesPreparation()}
-                lignes={lignesEchangePrepare(remis, choisis)}
-                cleLigne={(a) => a.cleLigne}
-                empilable
-              />
+              <div className="k-prep-echange-tableau">
+                <Tableau
+                  legende={t("materiel.renouveler.preparation_tableau_legende")}
+                  colonnes={colonnesPreparation()}
+                  lignes={lignesEchangePrepare(remis, choisis)}
+                  cleLigne={(a) => a.cleLigne}
+                  empilable
+                />
+              </div>
             ) : (
               <>
                 <Tableau legende={t("materiel.renouveler.materiel_remis")} colonnes={colsMateriel} lignes={remis} empilable />
@@ -405,7 +417,7 @@ export default function Renouveler() {
               <div className="k-rangee">
                 <Bouton onClick={() => pad.current.clear()} disabled={busy || vide}>{t("materiel.renouveler.effacer")}</Bouton>
                 <Bouton onClick={() => (prepId ? navigate("/remises") : setEtape("preparer"))} disabled={busy}>{t("materiel.renouveler.retour")}</Bouton>
-                <Bouton variante="principal" onClick={valider} disabled={busy || !consent || prepInvalide || (recap.signature_obligatoire && vide)}>{busy ? t("materiel.renouveler.enregistrement") : t("materiel.renouveler.valider")}</Bouton>
+                <Bouton variante="principal" onClick={valider} disabled={busy || !consent || prepInvalide || rechargementEchoue || (recap.signature_obligatoire && vide)}>{busy ? t("materiel.renouveler.enregistrement") : t("materiel.renouveler.valider")}</Bouton>
               </div>
               <p className="muted">{t("materiel.renouveler.note_validation")}</p>
             </section>

@@ -144,4 +144,21 @@ describe("ecrans preparations d'echange et de restitution (#745)", () => {
     assert.ok(src.includes("ex?.status === 409"));
     assert.ok(src.includes("ont chang[eé]"));
   });
+
+  it("Renouveler.jsx et Sign.jsx conservent l'erreur et bloquent la validation si le rechargement apres 409 echoue", () => {
+    for (const fichier of ["./pages/Renouveler.jsx", "./pages/Sign.jsx"]) {
+      const src = lire(fichier);
+      assert.ok(src.includes("rechargementEchoue"), `${fichier} doit gerer rechargementEchoue`);
+      assert.match(src, /if \(!p\)\s*\{[^}]*setRechargementEchoue\(true\)/s, `${fichier} doit bloquer la validation si !p`);
+      assert.ok(!/if \(!p \|\|/.test(src), `${fichier} ne doit pas effacer l'erreur quand !p`);
+    }
+  });
+
+  it("styles.css et Renouveler.jsx declenchent les cartes empilees du tableau d'echange prepare selon la largeur disponible", () => {
+    const ren = lire("./pages/Renouveler.jsx");
+    assert.ok(ren.includes("k-prep-echange-tableau"));
+    const css = lire("./styles.css");
+    assert.match(css, /\.k-prep-echange-tableau\s*\{\s*container-type:\s*inline-size;/);
+    assert.match(css, /@container\s*\(max-width:/);
+  });
 });

@@ -221,8 +221,15 @@ test("Preparation echange assistant : ouverture depuis /remises, captures et sig
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: `${DOSSIER_CAPTURES}/01-echange-prepare-pc.png`, fullPage: true, animations: "disabled" });
 
-  await page.setViewportSize({ width: 768, height: 1024 });
-  await page.screenshot({ path: `${DOSSIER_CAPTURES}/02-echange-prepare-tablette.png`, fullPage: true, animations: "disabled" });
+  const conteneurDefile = page.locator(".k-prep-echange-tableau .k-defile");
+  await expect(conteneurDefile).toBeVisible();
+  for (const largeur of [1024, 768]) {
+    await page.setViewportSize({ width: largeur, height: 1024 });
+    const debordement = await conteneurDefile.evaluate((el) => el.scrollWidth > el.clientWidth);
+    expect(debordement, `debordement horizontal .k-defile a ${largeur} px`).toBe(false);
+    const nomCapture = largeur === 1024 ? "02b-echange-prepare-1024.png" : "02-echange-prepare-tablette.png";
+    await page.screenshot({ path: `${DOSSIER_CAPTURES}/${nomCapture}`, fullPage: true, animations: "disabled" });
+  }
   await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.getByRole("checkbox").check();
@@ -414,12 +421,20 @@ test("Preparation restitution assistant : bandeau temoin, signature depuis /remi
     numero_serie: `ZZ-TEST-SN-REST-${PASSAGE}-4`,
     statut: "stock",
   });
-  await apiPost(page.request, "/assignments", {
+  const remise = await apiPost(page.request, "/assignments", {
     user_id: salarie.id,
     asset_ids: [materiel.id],
     cree_par: "informatique",
     sans_charte: true,
   });
+
+  const remisesAvant = await apiGet(page.request, `/assignments?user_id=${salarie.id}`);
+  const attributionAvant = (Array.isArray(remisesAvant) ? remisesAvant : remisesAvant.items || []).find(
+    (r) => r.id === remise.id,
+  );
+  expect(attributionAvant).toBeTruthy();
+  expect(attributionAvant.statut).toBe("en_cours");
+  expect(attributionAvant.date_restitution).toBeFalsy();
 
   const prepId = await preparerRestitutionAssistant(page, playwright, {
     assistant,
@@ -460,9 +475,11 @@ test("Preparation restitution assistant : bandeau temoin, signature depuis /remi
   const prepsApres = await apiGet(page.request, "/assignments/preparations");
   expect(prepsApres.some((p) => p.id === prepId)).toBe(false);
 
-  const remises = await apiGet(page.request, `/assignments?user_id=${salarie.id}`);
-  const ouvertes = (Array.isArray(remises) ? remises : remises.items || []).filter(
-    (r) => r.asset_id === materiel.id && r.statut !== "clos" && !r.date_retour,
+  const remisesApres = await apiGet(page.request, `/assignments?user_id=${salarie.id}`);
+  const attributionApres = (Array.isArray(remisesApres) ? remisesApres : remisesApres.items || []).find(
+    (r) => r.id === remise.id,
   );
-  expect(ouvertes).toHaveLength(0);
+  expect(attributionApres).toBeTruthy();
+  expect(attributionApres.statut).toBe("restitue");
+  expect(attributionApres.date_restitution).toBeTruthy();
 });

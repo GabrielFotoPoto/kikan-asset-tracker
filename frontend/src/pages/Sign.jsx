@@ -60,6 +60,7 @@ export default function Sign() {
   const [err, setErr] = useState(null);
   const [errEnvoi, setErrEnvoi] = useState(null);   // erreur de soumission seule : seule elle declenche le focus
   const [champErr, setChampErr] = useState(null);
+  const [rechargementEchoue, setRechargementEchoue] = useState(false);
   useFocusErreur(errEnvoi, champErr);
 
   const isPrepRestitution = mode === "preparation-restitution";
@@ -69,6 +70,7 @@ export default function Sign() {
   const loadRecap = () => {
     if (isPrepRestitution) {
       return api.get(`/assignments/preparations/${id}`).then((p) => {
+        setRechargementEchoue(false);
         const next = {
           statut: p.statut,
           salarie: p.salarie_detail,
@@ -86,6 +88,7 @@ export default function Sign() {
     return api.get(path).then((r) => { setRecap(r); return r; }).catch((e) => { setErr(e.message); return null; });
   };
   useEffect(() => {
+    setRechargementEchoue(false);
     loadRecap();
     if (isPrepRestitution) {
       api.get("/auth/me").then((a) => setTemoin(a.username || "")).catch(() => {});
@@ -116,7 +119,14 @@ export default function Sign() {
       const m = errorText(ex);
       if (isPrepRestitution && ex?.status === 409) {
         const p = await loadRecap();
-        if (!p || p.situation_valide === false || p.statut !== "a_signer") {
+        if (!p) {
+          setRechargementEchoue(true);
+          setErr(m);
+          setErrEnvoi(m);
+          setChampErr(champErreur(ex));
+          return;
+        }
+        if (p.situation_valide === false || p.statut !== "a_signer") {
           setErr(null);
           setErrEnvoi(null);
           return;
@@ -251,7 +261,7 @@ export default function Sign() {
           <SignaturePad ref={pad} onChange={setEmpty} />
           <div className="k-rangee">
             <Bouton onClick={() => pad.current.clear()} disabled={busy || empty}>{t("chartes.sign.effacer")}</Bouton>
-            <Bouton variante="principal" onClick={submit} disabled={busy || !consent || (recap.signature_obligatoire && empty) || (isPrepRestitution && recap.situation_valide === false)}>
+            <Bouton variante="principal" onClick={submit} disabled={busy || !consent || rechargementEchoue || (recap.signature_obligatoire && empty) || (isPrepRestitution && recap.situation_valide === false)}>
               {busy ? t("chartes.sign.en_cours") : t("chartes.sign.valider_signer")}
             </Bouton>
             <Bouton variante="discret" onClick={() => navigate(retour)} disabled={busy}>{t("chartes.commun.annuler")}</Bouton>
