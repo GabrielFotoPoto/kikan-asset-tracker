@@ -29,7 +29,7 @@ import BadgeStatut from "../components/charte/BadgeStatut.jsx";
 import Tableau from "../components/charte/Tableau.jsx";
 import { declarationSignature } from "../cycle.js";
 import { t, tn } from "../i18n.js";
-import { messageSituationPreparation } from "../preparationsUi.js";
+import { estErreurAccesModifies, messageSituationPreparation } from "../preparationsUi.js";
 
 const colonnesMateriel = () => [
   { cle: "type", titre: t("chartes.sign.col_type"), rendu: (a) => a.type || "-" },
@@ -50,6 +50,7 @@ export default function Sign() {
   const { mode, id } = useParams();
   const navigate = useNavigate();
   const pad = useRef(null);
+  const bandeauPrepRef = useRef(null);
   const [recap, setRecap] = useState(null);
   const [temoin, setTemoin] = useState("");
   const [consent, setConsent] = useState(false);
@@ -66,6 +67,9 @@ export default function Sign() {
   const isPrepRestitution = mode === "preparation-restitution";
   const isRestitution = mode === "restitution" || isPrepRestitution;
   const retour = isPrepRestitution ? "/remises" : (isRestitution ? "/sorties" : "/remises");
+  useEffect(() => {
+    if (isPrepRestitution && recap?.situation_valide === false) bandeauPrepRef.current?.focus();
+  }, [isPrepRestitution, recap?.situation_valide]);
 
   const loadRecap = () => {
     if (isPrepRestitution) {
@@ -132,8 +136,9 @@ export default function Sign() {
           return;
         }
         setConsent(false);
-      } else if (/ont chang[eé]/.test(m)) {
+      } else if (estErreurAccesModifies(ex)) {
         loadRecap();  // acces modifies pendant l'affichage : on recharge la liste
+        setConsent(false);
       }
       setErr(m); setErrEnvoi(m);
       setChampErr(champErreur(ex));
@@ -200,10 +205,10 @@ export default function Sign() {
       <h1>{titre}</h1>
       <MessageErreur>{err}</MessageErreur>
       {isPrepRestitution && recap.situation_valide === false && (
-        <>
-          <MessageErreur>{messageSituationPreparation(recap.erreur_situation, t)}</MessageErreur>
+        <div ref={bandeauPrepRef} tabIndex={-1}>
+          <MessageErreur>{messageSituationPreparation(recap.erreur_situation, t, recap.statut)}</MessageErreur>
           <div className="k-rangee"><Bouton onClick={() => navigate(retour)}>{t("chartes.commun.retour")}</Bouton></div>
-        </>
+        </div>
       )}
 
       <section className="card" aria-labelledby="titre-salarie">

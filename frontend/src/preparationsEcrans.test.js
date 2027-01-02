@@ -28,7 +28,7 @@ import frExploitation from "./i18n/fr/exploitation.js";
 import enExploitation from "./i18n/en/exploitation.js";
 import frChartes from "./i18n/fr/chartes.js";
 import enChartes from "./i18n/en/chartes.js";
-import { cleDevenirPreparation, lignesEchangePrepare, messageSituationPreparation } from "./preparationsUi.js";
+import { cleDevenirPreparation, estErreurAccesModifies, filtrerBesoinsOuverts, lignesEchangePrepare, messageSituationPreparation } from "./preparationsUi.js";
 
 const lire = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
 
@@ -61,12 +61,28 @@ describe("ecrans preparations d'echange et de restitution (#745)", () => {
     assert.equal(cleDevenirPreparation("reforme"), "materiel.remises.devenir_reforme");
   });
 
-  it("messageSituationPreparation masque le prefixe technique preparation_situation_modifiee :", () => {
-    const t = (cle) => frErreurs[cle] || frMateriel[cle] || cle;
-    const msg = messageSituationPreparation("preparation_situation_modifiee : la situation a changé depuis la préparation", t);
+  it("messageSituationPreparation traduit selon statut et masque le prefixe technique", () => {
+    const tFr = (cle) => frErreurs[cle] || frMateriel[cle] || cle;
+    const tEn = (cle) => enErreurs[cle] || enMateriel[cle] || cle;
+    assert.equal(messageSituationPreparation("Cette préparation a expiré", tEn, "expiree"), enErreurs["erreurs.code.preparation_expiree"]);
+    assert.equal(messageSituationPreparation("Cette préparation a déjà été signée ou annulée", tEn, "annulee"), enErreurs["erreurs.code.preparation_deja_traitee"]);
+    assert.equal(messageSituationPreparation("Cette préparation a déjà été signée ou annulée", tEn, "signee"), enErreurs["erreurs.code.preparation_deja_traitee"]);
+    const msg = messageSituationPreparation("preparation_situation_modifiee : la situation a changé depuis la préparation", tFr, "a_signer");
     assert.equal(msg.includes("preparation_situation_modifiee"), false);
     assert.equal(msg, frErreurs["erreurs.code.preparation_situation_modifiee"]);
-    assert.equal(messageSituationPreparation("", t), frMateriel["materiel.renouveler.preparation_invalide"]);
+    assert.equal(messageSituationPreparation("message brut inattendu", tEn, "a_signer"), enMateriel["materiel.renouveler.preparation_invalide"]);
+    assert.equal(messageSituationPreparation("", tFr), frMateriel["materiel.renouveler.preparation_invalide"]);
+  });
+
+  it("filtrerBesoinsOuverts conserve uniquement les besoins coches encore ouverts", () => {
+    assert.deepEqual(filtrerBesoinsOuverts([2, 99], [{ id: 1 }, { id: 2 }, { id: 3 }]), [2]);
+    assert.deepEqual(filtrerBesoinsOuverts([], [{ id: 1 }, { id: 2 }]), []);
+  });
+
+  it("estErreurAccesModifies detecte le code remise_acces_modifies quelle que soit la langue", () => {
+    assert.equal(estErreurAccesModifies({ message: JSON.stringify({ code: "remise_acces_modifies", detail: "Application access has changed" }) }), true);
+    assert.equal(estErreurAccesModifies({ message: JSON.stringify({ code: "autre_code", detail: "ont changé" }) }), false);
+    assert.equal(estErreurAccesModifies({ message: "Les accès ont changé" }), false);
   });
 
   it("Assignments.jsx ne masque pas l'echec de chargement des preparations et traduit les devenirs", () => {
@@ -134,7 +150,11 @@ describe("ecrans preparations d'echange et de restitution (#745)", () => {
     assert.ok(src.includes("materiel.renouveler.temoin"));
     assert.ok(src.includes('prepData.statut === "a_signer"'));
     assert.ok(src.includes("ex?.status === 409"));
-    assert.ok(src.includes("ont chang[eé]"));
+    assert.ok(src.includes("estErreurAccesModifies(ex)"));
+    assert.equal(src.includes("ont chang[eé]"), false);
+    assert.ok(src.includes("conserverBesoins: true"));
+    assert.ok(src.includes("bandeauPrepRef"));
+    assert.ok(src.includes("prepData.statut)"));
   });
 
   it("Sign.jsx affiche le bandeau, le temoin et recharge sur 409 pour une restitution preparee", () => {
@@ -142,7 +162,10 @@ describe("ecrans preparations d'echange et de restitution (#745)", () => {
     assert.ok(src.includes("preparation_bandeau_restitution"));
     assert.ok(src.includes("materiel.renouveler.temoin"));
     assert.ok(src.includes("ex?.status === 409"));
-    assert.ok(src.includes("ont chang[eé]"));
+    assert.ok(src.includes("estErreurAccesModifies(ex)"));
+    assert.equal(src.includes("ont chang[eé]"), false);
+    assert.ok(src.includes("bandeauPrepRef"));
+    assert.ok(src.includes("recap.statut)"));
   });
 
   it("Renouveler.jsx et Sign.jsx conservent l'erreur et bloquent la validation si le rechargement apres 409 echoue", () => {

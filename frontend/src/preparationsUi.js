@@ -54,10 +54,25 @@ export function lignesEchangePrepare(remis = [], choisis = []) {
   ];
 }
 
-export function messageSituationPreparation(erreurSituation, t) {
-  if (!erreurSituation) return t("materiel.renouveler.preparation_invalide");
-  if (erreurSituation.startsWith("preparation_situation_modifiee")) {
+export function filtrerBesoinsOuverts(actuels = [], besoins = []) {
+  const ouverts = new Set(besoins.map((b) => b.id));
+  return actuels.filter((id) => ouverts.has(id));
+}
+
+export function estErreurAccesModifies(ex) {
+  if (!ex || typeof ex.message !== "string") return false;
+  try {
+    return JSON.parse(ex.message).code === "remise_acces_modifies";
+  } catch {
+    return false;
+  }
+}
+
+export function messageSituationPreparation(erreurSituation, t, statut = null) {
+  if (statut === "expiree") return t("erreurs.code.preparation_expiree");
+  if (statut === "signee" || statut === "annulee") return t("erreurs.code.preparation_deja_traitee");
+  if (typeof erreurSituation === "string" && erreurSituation.startsWith("preparation_situation_modifiee")) {
     return t("erreurs.code.preparation_situation_modifiee");
   }
-  return erreurSituation;
+  return t("materiel.renouveler.preparation_invalide");
 }

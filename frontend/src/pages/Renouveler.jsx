@@ -32,7 +32,7 @@ import Tableau from "../components/charte/Tableau.jsx";
 import { formaterDate } from "../format.js";
 import { t, tn } from "../i18n.js";
 import { identifiantMateriel } from "../parc.js";
-import { cleDevenirPreparation, lignesEchangePrepare, messageSituationPreparation, tonDevenirPreparation } from "../preparationsUi.js";
+import { cleDevenirPreparation, estErreurAccesModifies, filtrerBesoinsOuverts, lignesEchangePrepare, messageSituationPreparation, tonDevenirPreparation } from "../preparationsUi.js";
 
 const DEVENIRS = [
   ["rendu", "materiel.renouveler.devenir_rendu"],
@@ -108,8 +108,13 @@ export default function Renouveler() {
   const [err, setErr] = useState(null);
   const [errEnvoi, setErrEnvoi] = useState(null);   // erreur de soumission seule : seule elle declenche le focus
   const [champErr, setChampErr] = useState(null);
+  const bandeauPrepRef = useRef(null);
   const [rechargementEchoue, setRechargementEchoue] = useState(false);
   useFocusErreur(errEnvoi, champErr);
+  const prepInvalide = !!(prepData && prepData.situation_valide === false);
+  useEffect(() => {
+    if (prepInvalide) bandeauPrepRef.current?.focus();
+  }, [prepInvalide]);
 
   const chargerPreparation = () => {
     if (!prepId) return Promise.resolve();
@@ -149,12 +154,12 @@ export default function Renouveler() {
     }
   }, [prepId]);
 
-  const chargerRecap = () => {
+  const chargerRecap = ({ conserverBesoins = false } = {}) => {
     if (prepId) return chargerPreparation();
     if (!userId) { setRecap(null); return Promise.resolve(); }
     return api.get(`/assignments/echange/recap?user_id=${userId}`).then((r) => {
       setRecap(r);
-      setBesoinIds(r.besoins.map((b) => b.id));
+      setBesoinIds((cur) => (conserverBesoins ? filtrerBesoinsOuverts(cur, r.besoins) : r.besoins.map((b) => b.id)));
       setAnciens((cur) => Object.fromEntries(Object.entries(cur).filter(([id]) => r.detenus.some((d) => d.id === Number(id)))));
     }).catch((e) => { setRecap(null); setErr(errorText(e)); });
   };
@@ -213,8 +218,9 @@ export default function Renouveler() {
           return;
         }
         setConsent(false);
-      } else if (/ont chang[eé]/.test(m)) {
-        chargerRecap();   // acces modifies pendant l'affichage : on recharge
+      } else if (estErreurAccesModifies(ex)) {
+        chargerRecap({ conserverBesoins: true });   // acces modifies pendant l'affichage : on recharge sans recocher les besoins decoches
+        setConsent(false);
       }
       setErr(m); setErrEnvoi(m);
       setChampErr(champErreur(ex));
@@ -247,7 +253,6 @@ export default function Renouveler() {
 
   const choisis = prepData ? (prepData.anciens || []) : (recap ? recap.detenus.filter((d) => d.id in anciens) : []);
   const remis = prepData ? (prepData.nouveaux || []) : stock.filter((a) => nouveaux.includes(a.id));
-  const prepInvalide = !!(prepData && prepData.situation_valide === false);
   const s = recap?.salarie;
   const colsMateriel = colonnesMateriel();
 
@@ -268,9 +273,9 @@ export default function Renouveler() {
       )}
 
       {prepData && prepInvalide && (
-        <section className="card k-pile" aria-label={t("materiel.renouveler.preparation_bandeau", { id: prepData.id })}>
+        <section ref={bandeauPrepRef} tabIndex={-1} className="card k-pile" aria-label={t("materiel.renouveler.preparation_bandeau", { id: prepData.id })}>
           <p className="k-msg-erreur" role="alert">
-            <strong>{messageSituationPreparation(prepData.erreur_situation, t)}</strong>
+            <strong>{messageSituationPreparation(prepData.erreur_situation, t, prepData.statut)}</strong>
           </p>
           <div className="k-rangee">
             {prepData.statut === "a_signer" && (

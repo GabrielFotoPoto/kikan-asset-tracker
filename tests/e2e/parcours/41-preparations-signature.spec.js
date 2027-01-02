@@ -385,6 +385,7 @@ test("Refus 409 au clic pour echange prepare : rechargement, message unique, for
 
   const bandeau = page.getByRole("region", { name: `Préparation #${prepId}` });
   await expect(bandeau).toBeVisible();
+  await expect(bandeau).toBeFocused();
   await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(1);
   await expect(bandeau.getByRole("alert")).toContainText("aucune donnée n'a été enregistrée");
   await expect(page.getByRole("button", { name: `Annuler la préparation #${prepId}` })).toBeVisible();
@@ -482,4 +483,57 @@ test("Preparation restitution assistant : bandeau temoin, signature depuis /remi
   expect(attributionApres).toBeTruthy();
   expect(attributionApres.statut).toBe("restitue");
   expect(attributionApres.date_restitution).toBeTruthy();
+});
+
+test("Refus 409 au clic pour restitution preparee annulee apres ouverture : message unique, focus bandeau et formulaire masque", async ({ page, playwright }) => {
+  const suffixe = "5";
+  const ext = `zz-test-u5-${PASSAGE.toLowerCase()}`;
+  const assistant = await preparerAssistant(page);
+  const salarie = await creerSalarieLie(page, playwright, {
+    assistant,
+    nom: "FICTIF",
+    prenom: "Gilles",
+    matricule: `ZZ-TEST-MAT-${PASSAGE}-7`,
+    ext,
+  });
+
+  const materiel = await apiPost(page.request, "/assets", {
+    identifiant_interne: `ZZ-TEST-REST-${PASSAGE}-5`,
+    type: "Telephone",
+    marque: "Marque fictive",
+    modele: "Modele H",
+    numero_serie: `ZZ-TEST-SN-REST-${PASSAGE}-5`,
+    statut: "stock",
+  });
+  await apiPost(page.request, "/assignments", {
+    user_id: salarie.id,
+    asset_ids: [materiel.id],
+    cree_par: "informatique",
+    sans_charte: true,
+  });
+
+  const prepId = await preparerRestitutionAssistant(page, playwright, {
+    assistant,
+    salarieExt: ext,
+    asset: materiel,
+    suffixe,
+  });
+
+  await page.goto(`/signer/preparation-restitution/${prepId}`);
+  await expect(page.getByLabel("Zone de signature")).toBeVisible();
+  await page.getByRole("checkbox").check();
+  await signerALaSouris(page);
+
+  // La preparation est annulee APRES l'ouverture de l'ecran et la saisie de la signature.
+  await apiPost(page.request, `/assignments/preparations/${prepId}/annuler`);
+
+  await page.getByRole("button", { name: "Valider et signer" }).click();
+
+  await expect(page.getByRole("alert").filter({ hasText: /\S/ })).toHaveCount(1);
+  const alerte = page.getByRole("alert").filter({ hasText: "déjà été signée ou annulée" });
+  await expect(alerte).toBeVisible();
+  await expect(page.locator("main div[tabindex='-1']").filter({ has: alerte })).toBeFocused();
+  await expect(page.getByLabel("Zone de signature")).toHaveCount(0);
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Valider et signer" })).toHaveCount(0);
 });
