@@ -19,7 +19,9 @@
 
 Par fenetre d'une minute et par processus, les premiers echecs sont detailles (60 par adresse, comme les refus de main.py, et 120
 toutes adresses confondues) ; les suivants sont comptes, et leur total est toujours ecrit. Le premier echec de chaque compte existant
-est detaille meme au-dela.
+est detaille meme au-dela. Une seconde instance (`plafond_oubli`, budget separe) applique le meme mecanisme aux demandes
+« Mot de passe oublie » refusees (`POST /auth/forgot`, statut >= 300), sans detail par compte et avec l'action totale
+`mdp_oublie_refus_total`.
 
 Aucune difference de duree entre compte existant et inconnu : sous le plafond la requete ecrit elle-meme dans les deux cas ;
 au-dela elle n'ecrit dans aucun, et un fil dedie ecrit a rythme fixe. Journal occupe, ce qu'il ecrit part en file d'attente
@@ -36,7 +38,7 @@ from . import journal_securise
 from .audit import ecrire_ou_ranger
 from .audit_attente import CHAMPS
 from .auth import LoginLimiter
-from .db import engine_annexe
+from .db import engine_annexe, entier_env
 from .models import utcnow
 
 log = logging.getLogger("kikan.audit")
@@ -45,6 +47,10 @@ FENETRE_SEC = 60
 PLAFOND_PAR_IP = 60
 PLAFOND_TOTAL = 120  # deux adresses au plafond : une seule ne peut pas masquer le detail des autres
 ACTION_TOTAL = "connexion_echecs_total"
+ACTION_TOTAL_OUBLI = "mdp_oublie_refus_total"
+OUBLI_FENETRE_SEC = 300
+OUBLI_PLAFOND_PAR_IP = 10
+OUBLI_PLAFOND_TOTAL = 60
 _RYTHME_SEC = 1
 _REPRISE_SEC = 10  # base indisponible : une erreur au journal technique toutes les 10 s, pas chaque seconde
 _LOT = 50  # entrees par transaction : le verrou de la chaine n'est jamais tenu longtemps
@@ -52,7 +58,12 @@ _ARRET_MAX_SEC = 5
 
 
 class PlafondEchecs:
-    def __init__(self) -> None:
+    def __init__(self, *, action_total: str = ACTION_TOTAL, plafond_par_ip: int = PLAFOND_PAR_IP,
+                 plafond_total: int = PLAFOND_TOTAL, fenetre_sec: int = FENETRE_SEC) -> None:
+        self._action_total = action_total
+        self._plafond_par_ip = plafond_par_ip
+        self._plafond_total = plafond_total
+        self._fenetre_sec = fenetre_sec
         self._verrou = threading.Lock()
         self._arret = threading.Event()
         self._fil: threading.Thread | None = None
@@ -66,8 +77,8 @@ class PlafondEchecs:
         self._debut = debut
         self._comptes: set[int] = set()
         # Remplace a chaque fenetre : les adresses passees ne restent pas en memoire.
-        self._limite = LoginLimiter(max_per_account=PLAFOND_PAR_IP, max_per_ip=PLAFOND_PAR_IP, max_global_account=PLAFOND_TOTAL,
-                                    window=FENETRE_SEC)
+        self._limite = LoginLimiter(max_per_account=self._plafond_par_ip, max_per_ip=self._plafond_par_ip,
+                                    max_global_account=self._plafond_total, window=self._fenetre_sec)
 
     def a_detailler(self, acteur: str, action: str, *, ip: str, status: int | None, detail: str | None = None,
                     compte_id: int | None = None) -> bool:
@@ -76,7 +87,7 @@ class PlafondEchecs:
         with self._verrou:
             if self._fil is not None and not self._fil.is_alive() and not self._arret.is_set():
                 self._lancer()   # fil mort par accident : ce qui attend serait garde sans jamais etre ecrit
-            if maintenant - self._debut >= FENETRE_SEC:
+            if maintenant - self._debut >= self._fenetre_sec:
                 self._ouvrir_fenetre(maintenant)
             premier = compte_id is not None and compte_id not in self._comptes
             if premier:
@@ -106,10 +117,10 @@ class PlafondEchecs:
         maintenant = time.monotonic()
         with self._verrou:
             total, debut = Counter(self._total), self._total_debut
-            fin_fenetre = max(min(maintenant, debut + FENETRE_SEC), self._total_dernier)
-        if not total or not (fin or maintenant >= debut + FENETRE_SEC):
+            fin_fenetre = max(min(maintenant, debut + self._fenetre_sec), self._total_dernier)
+        if not total or not (fin or maintenant >= debut + self._fenetre_sec):
             return True
-        if not self._ecrire([{"actor": "systeme", "action": ACTION_TOTAL, "status": 429,
+        if not self._ecrire([{"actor": "systeme", "action": self._action_total, "status": 429,
                               "target": f"nombre={total.total()} fenetre_s={max(1, math.ceil(fin_fenetre - debut))}",  # `detail` ne part pas au SIEM
                               "detail": " ".join(f"{action}={n}" for action, n in sorted(total.items())),
                               "ts": utcnow()}]):   # datee avant d'ecrire : une coupure a la validation ne la double pas
@@ -152,4 +163,14 @@ class PlafondEchecs:
             self._fil.join(timeout=_ARRET_MAX_SEC)
 
 
+def creer_plafond_oubli() -> PlafondEchecs:
+    return PlafondEchecs(
+        action_total=ACTION_TOTAL_OUBLI,
+        plafond_par_ip=entier_env("KIKAN_OUBLI_REFUS_MAX_IP", OUBLI_PLAFOND_PAR_IP, 1, 1000),
+        plafond_total=entier_env("KIKAN_OUBLI_REFUS_MAX_TOTAL", OUBLI_PLAFOND_TOTAL, 1, 10000),
+        fenetre_sec=entier_env("KIKAN_OUBLI_REFUS_WINDOW_SEC", OUBLI_FENETRE_SEC, 30, 86400),
+    )
+
+
 plafond = PlafondEchecs()
+plafond_oubli = creer_plafond_oubli()

@@ -53,6 +53,9 @@ Renseignez au minimum :
 | `KIKAN_ENV` | `production` (valeur par défaut, à garder en exploitation) ; `development` réservé au poste de développement | refuse de démarrer sans clé solide, masque la documentation interactive de l'API et impose le cookie de session sécurisé |
 | `KIKAN_PUBLIC_URL` | adresse publique en HTTPS, par exemple `https://kikan.exemple.local` | **nécessaire** pour les liens des e-mails et « Mot de passe oublié ? » |
 | `KIKAN_ADMIN_USER` / `KIKAN_ADMIN_PASSWORD` | premier compte | facultatif : sinon un mot de passe aléatoire est généré (voir étape 5) |
+| `KIKAN_OUBLI_REFUS_MAX_IP` | plafond par adresse des demandes « Mot de passe oublié » refusées détaillées au journal | facultatif : `10` par défaut (`1` à `1000`) |
+| `KIKAN_OUBLI_REFUS_MAX_TOTAL` | plafond total des demandes « Mot de passe oublié » refusées détaillées au journal | facultatif : `60` par défaut (`1` à `10000`) |
+| `KIKAN_OUBLI_REFUS_WINDOW_SEC` | durée de la fenêtre de ce plafond (secondes) | facultatif : `300` par défaut (`30` à `86400`) |
 
 Autres réglages utiles (tous facultatifs, commentés dans `.env.example`) : `KIKAN_BIND` et `KIKAN_TLS_SAN` (accès depuis le réseau, étape 6),
 `KIKAN_TIMEZONE` (fuseau de l'organisation : dates des noms de fichier, jours et mois des statistiques et du rapport mensuel, calcul des échéances - renouvellements, prévisions, revue des accès, purge RGPD et rappels - et heure d'envoi des rappels par e-mail ; `Europe/Paris` par défaut), `KIKAN_STORAGE_BACKEND` (étape 8), `KIKAN_TOKEN_TTL_MIN` (durée de session, 240 min par défaut ; réglable ensuite dans Paramétrage).

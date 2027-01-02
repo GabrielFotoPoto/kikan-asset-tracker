@@ -1,0 +1,2 @@
+### Sécurité
+- Les demandes « Mot de passe oublié » refusées (`POST /auth/forgot`, statut >= 300) sont désormais plafonnées au journal d'audit sur un budget séparé des échecs de connexion (`KIKAN_OUBLI_REFUS_MAX_IP=10`, `KIKAN_OUBLI_REFUS_MAX_TOTAL=60`, `KIKAN_OUBLI_REFUS_WINDOW_SEC=300`) ; au-delà, le surplus est compté dans une entrée `mdp_oublie_refus_total` sans adresse IP ni identifiant. Les demandes acceptées (202) restent tracées comme avant. Aucune donnée nouvelle.

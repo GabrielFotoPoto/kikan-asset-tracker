@@ -139,6 +139,7 @@ async def lifespan(app: FastAPI):
     proxies_confiance.signaler_au_demarrage(auth_mod._TRUSTED_PROXIES)  # confiance X-Real-IP trop large : avertie
     versement_audit.demarrer()
     echecs_connexion.plafond.demarrer()
+    echecs_connexion.plafond_oubli.demarrer()
     siem.demarrer()
     horloge.demarrer()
     webhooks.demarrer()
@@ -147,6 +148,7 @@ async def lifespan(app: FastAPI):
         reminders.start_scheduler()
     yield
     echecs_connexion.plafond.arreter()  # avant le SIEM : le dernier total est au journal quand il s'arrete
+    echecs_connexion.plafond_oubli.arreter()  # avant le SIEM : le dernier total est au journal quand il s'arrete
     versement_audit.arreter()
     siem.arreter()
     horloge.arreter()
@@ -341,6 +343,13 @@ class _JournalAccesSansRequete(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(_JournalAccesSansRequete())
 
 
+def _action_refus_oubli(status_code: int) -> str:
+    """Action bornee comptee pour les refus sur POST /auth/forgot (jamais le chemin recu)."""
+    if status_code in (422, 429):
+        return f"refus_{status_code}"
+    return f"refus_{status_code // 100}xx" if 300 <= status_code < 600 else "refus_autre"
+
+
 @app.middleware("http")
 async def audit_and_headers(request: Request, call_next):
     trace_export.debut_requete.set(time.monotonic())
@@ -351,7 +360,16 @@ async def audit_and_headers(request: Request, call_next):
     # corps de requete (mots de passe, donnees personnelles). Les connexions sont journalisees dans /auth/login.
     denied = response.status_code in (401, 403) or bool(request.scope.get(SCOPE_REFUS_PORTAIL))
     lecture_par_post = getattr(request.scope.get("route"), "path", None) in LECTURES_PAR_POST  # recherche : une lecture, comme un GET
-    if path != "/health" and path != "/auth/login" and (
+    if request.method in MUTATING and path.rstrip("/") == "/auth/forgot" and response.status_code >= 300:
+        if echecs_connexion.plafond_oubli.a_detailler(
+            actor_from_request(request), _action_refus_oubli(response.status_code),
+            ip=client_ip(request), status=response.status_code,
+        ):
+            await run_in_threadpool(
+                audit, actor_from_request(request), f"{request.method} {path}",
+                status=response.status_code, ip=client_ip(request), sans_attendre=bool(request.scope.get(SCOPE_TRACE_EN_FILE)),
+            )
+    elif path != "/health" and path != "/auth/login" and (
         (request.method in MUTATING and not denied and not lecture_par_post) or (denied and _denial_loggable(client_ip(request), actor_from_request(request)))
     ):
         await run_in_threadpool(
